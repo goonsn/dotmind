@@ -19,6 +19,7 @@
 .shade { position: fixed; z-index: 42; inset: 0; background: rgb(0 0 0 / 0.55); }
 .sheet-up { position: fixed; z-index: 43; left: 0; right: 0; bottom: var(--bar); background: var(--bg); border-top: 1px solid var(--ink); animation: up 0.22s cubic-bezier(0.2, 0.9, 0.25, 1); }
 @keyframes up { from { transform: translateY(40%); opacity: 0; } }
+.more { max-height: calc(100% - var(--top) - var(--bar) - 24px); overflow-y: auto; }
 .more > button { position: relative; display: grid; width: 100%; padding: 13px 20px; border-top: 1px solid var(--rule); }
 .more > button b { font-size: 16px; }
 .more > button span { color: var(--ink2); font-size: 13.5px; }
@@ -136,8 +137,12 @@
 .phone .log .quiet { min-height: 36px; }
 .phone .howto { display: none; }
 
+.phone .tour { width: auto; padding: 16px; gap: 8px; }
+.phone .tour h2 { font-size: 17px; }
+
 /* A new version. It lies over the picture and under every sheet. */
 .phone .afloat { position: fixed; z-index: 13; left: 12px; right: 12px; bottom: calc(var(--bar) + 12px); padding: 14px; gap: 9px; font-size: 14.5px; background: var(--bg); border-color: var(--ink); animation: up 0.22s cubic-bezier(0.2, 0.9, 0.25, 1); }
+.phone:has(.tour) .afloat { display: none; }
 .phone .afloat b { padding-right: 36px; }
 .phone .afloat .x { top: 2px; right: 2px; width: 44px; height: 44px; }
 .phone .afloat .solid { min-height: 44px; }

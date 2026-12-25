@@ -14,7 +14,7 @@ interface Droid {
   look(): void; renew(size: number, sha512: string): void;
 }
 /** The same three things the window knows from the computer. */
-interface Updater { updates(hear: (u: UpdateState) => void): void; checkUpdate(): void; installUpdate(): void }
+interface Updater { version: string; updates(hear: (u: UpdateState) => void): void; checkUpdate(): void; installUpdate(): void }
 interface Phone { tint(color: string, ink: string): void; back?: () => boolean; answer(id: number, ok: boolean, value: string): void; tell(m: object): void; goBack(): boolean; updater: Updater; fresh(what: string, value: string): void }
 declare global { interface Window { Droid: Droid; dotmindPhone?: Phone } }
 
@@ -57,6 +57,7 @@ setTimeout(() => look(false), 6000);
 window.dotmindPhone = {
   fresh,
   updater: {
+    version,
     updates: (hear) => { hearing.add(hear); hear(update); },
     checkUpdate: () => look(true),
     installUpdate: () => {

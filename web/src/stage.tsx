@@ -171,7 +171,7 @@ export function Stage({ awake, trip, landed }: { awake: boolean; trip: Trip; lan
       {PHONE && !entry && !filming && <SearchButton />}
       {!entry && !flying && !filming && !empty && !broken && <FlyButton />}
       {menu && !entry && !flying && !filming && <ViewMenu />}
-      {!flying && !filming && <Tour />}
+      {!flying && !filming && !menu && !panel && !(PHONE && (entry || chat)) && <Tour />}
       {!flying && hover && hover.aim !== null && hover.aim !== entry && <PeekTip id={hover.aim} x={hover.x} y={hover.y} />}
       {way && !hover && <WayTip {...way} />}
     </section>

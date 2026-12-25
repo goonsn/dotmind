@@ -113,11 +113,15 @@ class Board {
   walls: { a: At; e: At; nx: number; ny: number; z: number; t: number; want: number; own: (f: number) => number }[] = [];
   /** Puts the grain on every wall. They share one amount, so a graph of a thousand ribbons is no heavier than one of ten. */
   plaster() {
-    // Where two pieces touch, the walls between them can never be seen.
-    const seen = new Map<string, number>(), spot = (p: At, z: number) => `${Math.round(p[0] / this.px)},${Math.round(p[1] / this.px)},${Math.round(z * 500)}`;
-    const key = (w: (typeof this.walls)[0]) => { const p = spot(w.a, w.z), q = spot(w.e, w.z); return p < q ? `${p}|${q}` : `${q}|${p}`; };
-    const keys = this.walls.map(key); for (const k of keys) seen.set(k, (seen.get(k) ?? 0) + 1);
-    this.walls = this.walls.filter((_, i) => seen.get(keys[i]) === 1);
+    // Where two pieces touch, the walls between them can never be seen. Where layers of one shape end together, the thickest wall is the outside.
+    type Wall = (typeof this.walls)[0];
+    const same = new Map<string, Wall[]>(), spot = (p: At, z: number) => `${Math.round(p[0] / this.px)},${Math.round(p[1] / this.px)},${Math.round(z * 500)}`;
+    for (const w of this.walls) { const p = spot(w.a, w.z), q = spot(w.e, w.z), key = p < q ? `${p}|${q}` : `${q}|${p}`, l = same.get(key); if (l) l.push(w); else same.set(key, [w]); }
+    this.walls = [...same.values()].flatMap((l) => {
+      if (l.length === 1) return l;
+      const out = l.reduce((m, w) => (w.t > m.t ? w : m));
+      return l.some((w) => w.nx * out.nx + w.ny * out.ny < 0 && w.t > out.t - 1e-6) ? [] : [out];
+    });
     const most = (0.6 * this.w * this.h) / this.grit ** 2, share = Math.min(1, most / (sum(this.walls.map((w) => w.want)) || 1));
     for (const w of this.walls) for (let c = Math.floor(w.want * share + this.rnd()); c > 0; c--) { const f = this.rnd(); this.grain.push(lerp(w.a[0], w.e[0], f), lerp(w.a[1], w.e[1], f), w.z + (this.rnd() * 2 - 1) * w.t); this.grainFace.push(w.nx, w.ny, 0); this.grainOf.push(w.own(f)); }
     this.walls = [];

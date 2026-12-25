@@ -61,7 +61,7 @@ export function ViewMenu() {
       </div>
       {more && (
         <footer>
-          <button className="link" onClick={() => set({ tour: 1, viewMenu: false })}>Walkthrough</button>
+          <button className="link" onClick={() => set({ tour: 1, viewMenu: false, shut: true })}>Walkthrough</button>
           <button className="link" onClick={() => api("setting", { key: "sample", value: sample ? "off" : "on" }).catch(fail)}>{sample ? "Back to my brain" : "Show a demo brain"}</button>
           <button className="link" onClick={resetView}>Reset</button>
         </footer>
@@ -285,7 +285,17 @@ function Fold({ dim, of, merge }: { dim: Dim; of: { key: unknown; label: string;
   );
 }
 
-const STEPS: { title: string; text: string; at: React.CSSProperties }[] = [
+type Step = { title: string; text: string; at: React.CSSProperties };
+/** On the phone each step lies as wide as the screen, next to what it is about. */
+const LOW = { left: 16, right: 16, bottom: 138 };
+const PHONE_STEPS: Step[] = [
+  { title: "Every dot is something you said", text: "Each message, note or thought is one dot. Its colour is the project it belongs to. Tap one to open it.", at: LOW },
+  { title: "Projects", text: "Tap a project to see only its dots. Tap it again to see everything.", at: LOW },
+  { title: "Time", text: "Each bar is a week. Drag across a few to look at just that stretch.", at: LOW },
+  { title: "Make it yours", text: "The button with the sliders opens the View menu. Turn on dotsight there to pick a shape, a graph and every colour.", at: { left: 16, right: 16, top: 72 } },
+  { title: "Everything else", text: "Write a note, ask your AI, or press More to sync with your computer and look for updates.", at: { left: 16, right: 16, bottom: 14 } },
+];
+const STEPS: Step[] = PHONE ? PHONE_STEPS : [
   { title: "Every dot is something you said", text: "Each message, note or thought is one dot. Its colour is the project it belongs to. Rest the pointer on one to read it, click it to open it.", at: { left: "50%", top: "42%", transform: "translate(-50%, -50%)" } },
   { title: "Projects", text: "Point at a project to see only its dots. Click it to stay on it.", at: { left: 246, bottom: 120 } },
   { title: "Time", text: "Each bar is a week. Drag across a few to look at just that stretch.", at: { left: "50%", bottom: 100, transform: "translateX(-50%)" } },

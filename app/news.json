@@ -1,4 +1,9 @@
 {
+  "0.6.4": [
+    "The walkthrough fits on the phone, tells you what to tap, and makes room for open menus",
+    "Horizon no longer has a black patch on top",
+    "More on the phone shows which version you have"
+  ],
   "0.6.3": [
     "Dotmind finds its own updates on every computer, not only on phones"
   ],
