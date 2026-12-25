@@ -6,6 +6,9 @@
     <!-- Lets another phone find this one while you connect them. -->
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
 
+    <!-- Lets Dotmind hand its own new versions to Android, which asks you before it installs one. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
     <!-- The devices talk plain http on the home network because everything they say is encrypted before it is sent. -->
     <application
         android:label="Dotmind"
@@ -29,5 +32,6 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <receiver android:name=".Installed" android:exported="false" />
     </application>
 </manifest>

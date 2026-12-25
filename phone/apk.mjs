@@ -1,6 +1,6 @@
 /** Makes the Android app out of phone/www: node phone/apk.mjs. It needs Android's own tools and a JDK, and no Gradle. */
 import { execFileSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, relative } from "node:path";
@@ -51,4 +51,7 @@ for (const f of readdirSync(join(here, "www"), { recursive: true, withFileTypes:
   if (f.isFile() && !inside.has(name)) throw new Error(`${name} is missing from the app`);
 }
 copyFileSync(join(out, "Dotmind.apk"), join(root, "release/Dotmind.apk"));
+// What installed copies read to see that there is a new one. Both files go into a GitHub release together.
+const made = readFileSync(join(root, "release/Dotmind.apk")), news = JSON.parse(readFileSync(join(root, "app/news.json"), "utf8"))[version] ?? [];
+writeFileSync(join(root, "release/phone.json"), JSON.stringify({ version, file: "Dotmind.apk", size: made.length, sha512: createHash("sha512").update(made).digest("hex"), news }, null, 2));
 console.log(`release/Dotmind.apk ${version}`);

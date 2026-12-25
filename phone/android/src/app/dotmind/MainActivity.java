@@ -1,7 +1,11 @@
 package app.dotmind;
 
 import android.app.Activity;
+import android.app.PendingIntent;
 import android.content.Intent;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageInstaller;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
@@ -55,10 +59,13 @@ public final class MainActivity extends Activity {
     /** A file that waits for somebody to say where it goes, and the question it answers. */
     private byte[] writing;
     private int asked;
+    /** The window that is there, for word about an update. */
+    static MainActivity now;
 
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        now = this;
         wifi = new Wifi(this);
         door = new Door(wifi, this::tell);
         root = new FrameLayout(this);
@@ -103,6 +110,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (now == this) now = null;
         door.shut();
         root.removeAllViews();
         web.destroy();
@@ -141,7 +149,7 @@ public final class MainActivity extends Activity {
         public String about() {
             String name = Settings.Global.getString(getContentResolver(), "device_name");
             if (name == null || name.trim().isEmpty()) name = Build.MODEL;
-            try { return new JSONObject().put("name", name.trim()).toString(); } catch (org.json.JSONException e) { return "{\"name\":\"Phone\"}"; }
+            try { return new JSONObject().put("name", name.trim()).put("version", getPackageManager().getPackageInfo(getPackageName(), 0).versionName).toString(); } catch (org.json.JSONException | PackageManager.NameNotFoundException e) { return "{\"name\":\"Phone\"}"; }
         }
 
         @JavascriptInterface
@@ -208,6 +216,55 @@ public final class MainActivity extends Activity {
 
         @JavascriptInterface
         public void say(int heard, String text) { door.say(heard, text); }
+
+        @JavascriptInterface
+        public void look() {
+            work.execute(() -> {
+                try { fresh("list", Fresh.list(Fresh.PLACE)); } catch (IOException | RuntimeException e) { fresh("nolist", ""); }
+            });
+        }
+
+        @JavascriptInterface
+        public void renew(int size, String sha512) {
+            work.execute(() -> {
+                try { install(size, sha512); } catch (IOException | RuntimeException e) { fresh("failed", e instanceof java.net.UnknownHostException || e instanceof java.net.SocketException || e instanceof java.net.SocketTimeoutException ? "The download stopped. Check your internet and try again." : e.getMessage() == null ? "The new version did not install." : e.getMessage()); }
+            });
+        }
+    }
+
+    // ---- new versions ----
+
+    void fresh(String what, String value) { run("window.dotmindPhone && dotmindPhone.fresh(" + JSONObject.quote(what) + "," + JSONObject.quote(value) + ")"); }
+
+    /** Hands the new version to Android, which asks the person first and only takes it when it is signed with the same key. */
+    private void install(int size, String sha512) throws IOException {
+        File f = new File(getCacheDir(), "update.apk");
+        try {
+            Fresh.bring(Fresh.PLACE, f, size, sha512, p -> fresh("part", String.valueOf(p / 100.0)));
+            PackageInfo in = getPackageManager().getPackageArchiveInfo(f.getPath(), 0);
+            if (in == null || !getPackageName().equals(in.packageName)) throw new IOException("The new version is not the file it should be, so it was not installed.");
+            PackageInstaller to = getPackageManager().getPackageInstaller();
+            // What an earlier try left behind.
+            for (PackageInstaller.SessionInfo old : to.getMySessions()) try { to.abandonSession(old.getSessionId()); } catch (SecurityException e) { /* already gone */ }
+            PackageInstaller.SessionParams how = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+            how.setAppPackageName(getPackageName());
+            how.setSize(size);
+            int id = to.createSession(how);
+            try (PackageInstaller.Session s = to.openSession(id)) {
+                try (OutputStream out = s.openWrite("Dotmind.apk", 0, size)) { Files.copy(f.toPath(), out); s.fsync(out); }
+                // Android fills in the answer, so this one may be changed. It names its receiver, so it can go nowhere else.
+                PendingIntent then = PendingIntent.getBroadcast(this, id, new Intent(this, Installed.class), PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0));
+                fresh("ready", "");
+                s.commit(then.getIntentSender());
+            } catch (IOException | RuntimeException e) { try { to.abandonSession(id); } catch (SecurityException gone) { /* already gone */ } throw e; }
+        } finally { f.delete(); }
+    }
+
+    /** Android's own question whether the new version may be installed. */
+    void confirm(Intent question) {
+        root.post(() -> {
+            try { if (question != null) startActivity(question); } catch (android.content.ActivityNotFoundException | SecurityException e) { fresh("failed", "This phone does not let Dotmind install the new version."); }
+        });
     }
 
     @SuppressWarnings("deprecation")

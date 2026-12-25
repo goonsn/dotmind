@@ -1,4 +1,4 @@
-import type { UpdateState } from "../../app/update.ts";
+import type { UpdateState } from "../../shared/release.ts";
 import { leavePast, play } from "./past.ts";
 import { Component, type ReactNode, useEffect, useState } from "react";
 import { SPACES } from "../../shared/spaces.ts";
@@ -7,7 +7,7 @@ import { Chat, engineName } from "./chat.tsx";
 import { EntryPanel } from "./entry.tsx";
 import { Reviewing } from "./reviewing.tsx";
 import { Palette } from "./palette.tsx";
-import { PHONE } from "./device.ts";
+import { PHONE, UPDATER } from "./device.ts";
 import { Tabs } from "./phone.tsx";
 import { brain, calm, clear, setSky } from "./flight.ts";
 import { Stage, type Trip } from "./stage.tsx";
@@ -90,7 +90,7 @@ function TableTab() {
 /** Shows only when there is something to say about updates. */
 function Update({ busy }: { busy: boolean }) {
   const [u, setU] = useState<UpdateState | null>(null), [shut, setShut] = useState("");
-  useEffect(() => window.desktop?.updates?.(setU), []);
+  useEffect(() => UPDATER?.updates?.(setU), []);
   const key = u ? `${u.now}${u.to ?? ""}` : "";
   // "Nothing new" goes away by itself.
   useEffect(() => { if (u?.now !== "newest") return; const t = setTimeout(() => setShut(key), 6000); return () => clearTimeout(t); }, [u]);
@@ -98,14 +98,14 @@ function Update({ busy }: { busy: boolean }) {
   if (!u || u.now === "none" || shut === key) return null;
   const going = u.now === "fetching" || u.now === "starting", p = u.now === "starting" ? 1 : u.part ?? 0;
   return (
-    <div className="update" role="status">
+    <div className={PHONE ? "update afloat" : "update"} role="status">
       {!going && u.now !== "checking" && <button className="x" aria-label="Close" title="Close" onClick={() => setShut(key)}><svg width="9" height="9" viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" strokeWidth="1.6" /></svg></button>}
-      <b>{{ checking: "Looking for updates", newest: "You have the newest version", found: `Version ${u.to} is here`, fetching: `Getting version ${u.to}`, starting: "Closing to update", updated: `Updated to ${u.version}`, failed: "Update problem", none: "" }[u.now]}</b>
+      <b>{{ checking: "Looking for updates", newest: "You have the newest version", found: `Version ${u.to} is here`, fetching: `Getting version ${u.to}`, starting: PHONE ? "Ready to install" : "Closing to update", updated: `Updated to ${u.version}`, failed: "Update problem", none: "" }[u.now]}</b>
       {u.now === "newest" && <p>Dotmind {u.version}</p>}
       {u.now === "failed" && <p>{u.why}</p>}
       {u.now === "found" && !!u.news?.length && <ul>{u.news.map((n) => <li key={n}>{n}</li>)}</ul>}
-      {going && <><div className="bar"><i style={{ transform: `scaleX(${p})` }} /></div><p>{u.now === "starting" ? "It opens again by itself." : `${Math.round(p * 100)}%`}</p></>}
-      {(u.now === "found" || (u.now === "failed" && u.to)) && <button className="solid" disabled={busy} title={busy ? "Wait until your chats are in" : undefined} onClick={() => window.desktop!.installUpdate!()}>{u.now === "failed" ? "Try again" : "Update"}</button>}
+      {going && <><div className="bar"><i style={{ transform: `scaleX(${p})` }} /></div><p>{u.now === "starting" ? PHONE ? "Android asks you to confirm. If it says Dotmind may not install apps, allow it there and go back." : "It opens again by itself." : `${Math.round(p * 100)}%`}</p></>}
+      {(u.now === "found" || (u.now === "failed" && u.to)) && <button className="solid" disabled={busy} title={busy ? "Wait until your chats are in" : undefined} onClick={() => UPDATER!.installUpdate!()}>{u.now === "failed" ? "Try again" : "Update"}</button>}
     </div>
   );
 }
@@ -134,7 +134,7 @@ function Nav() {
       <div className="nav-group">
         {page("bring-in", "Add")}
         <button aria-expanded={more} onClick={() => setWide(!wide)}>More{!more && stale > 0 && <em>{stale}</em>}</button>
-        {more && <div className="nav-more">{MORE.map(([id, label]) => page(id, label, id === "review" ? stale : 0))}{window.desktop?.checkUpdate && <button title="Look for a new version of Dotmind" onClick={() => window.desktop!.checkUpdate!()}>Check for updates</button>}</div>}
+        {more && <div className="nav-more">{MORE.map(([id, label]) => page(id, label, id === "review" ? stale : 0))}{UPDATER?.checkUpdate && <button title="Look for a new version of Dotmind" onClick={() => UPDATER!.checkUpdate!()}>Check for updates</button>}</div>}
       </div>
       <div className="nav-foot">
         <Update busy={!!imp || !!sorting} />
@@ -199,7 +199,7 @@ export function App() {
   const s = view.screen;
   return (
     <div className={`app ${chatOpen ? "with-chat" : ""}`}>
-      {PHONE ? <Tabs /> : <Nav />}
+      {PHONE ? <><Update busy={false} /><Tabs /></> : <Nav />}
       <main className="main">
         {offline && <div className="offline" role="alert">Lost the connection to Dotmind. Trying again.</div>}
         <Stage awake={s === "brain"} trip={way.trip} landed={landed} />

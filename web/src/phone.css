@@ -135,3 +135,9 @@
 .phone .log time { width: 100%; }
 .phone .log .quiet { min-height: 36px; }
 .phone .howto { display: none; }
+
+/* A new version. It lies over the picture and under every sheet. */
+.phone .afloat { position: fixed; z-index: 13; left: 12px; right: 12px; bottom: calc(var(--bar) + 12px); padding: 14px; gap: 9px; font-size: 14.5px; background: var(--bg); border-color: var(--ink); animation: up 0.22s cubic-bezier(0.2, 0.9, 0.25, 1); }
+.phone .afloat b { padding-right: 36px; }
+.phone .afloat .x { top: 2px; right: 2px; width: 44px; height: 44px; }
+.phone .afloat .solid { min-height: 44px; }

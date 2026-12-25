@@ -14,7 +14,9 @@ The installer isn't signed, so Windows may ask before it opens the first time.
 
 There is an Android app with everything in it, and all your notes are on the phone itself. It syncs with your computer, or with another phone, over your own Wi-Fi: More, then Connections on the computer and Devices on the phone. Away from home you can save all your notes to one file, with a password if you like, and open it on the other device.
 
-`npm run phone` makes `release/Dotmind.apk`. It needs Android's build tools and a JDK, and no Gradle. Set `ANDROID_HOME` and `JAVA_HOME` to where yours are.
+[Download it here](https://github.com/goonsn/dotmind/releases/latest/download/Dotmind.apk) and open the file on your phone. After that it finds new versions by itself, and you press Update.
+
+`npm run phone` makes `release/Dotmind.apk`, and `release/phone.json`, which tells installed copies about it. Both go into the newest GitHub release. It needs Android's build tools and a JDK, and no Gradle. Set `ANDROID_HOME` and `JAVA_HOME` to where yours are.
 
 ## Making it yours
 

@@ -6,32 +6,14 @@ import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { type Latest, readLatest } from "../shared/release.ts";
 
-export type Latest = { version: string; file: string; size: number; sha512: string; news: string[] };
-export type UpdateState = {
-  version: string;
-  now: "none" | "checking" | "newest" | "found" | "fetching" | "starting" | "updated" | "failed";
-  to?: string; news?: string[]; part?: number; why?: string;
-};
-
-const parts = (v: string) => v.split(".").map(Number);
-export function newer(a: string, b: string) {
-  const x = parts(a), y = parts(b);
-  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i];
-  return false;
-}
+export { type Latest, type UpdateState, newer, readLatest } from "../shared/release.ts";
 
 /** Updates come from a folder on this computer or from a secure web address, nothing else. */
 export function isPlace(p: string) { return /^https:\/\/[^\s]+$/.test(p) || (isAbsolute(p) && !/[\r\n]/.test(p)); }
 const onWeb = (place: string) => place.startsWith("https://");
 const inside = (place: string, name: string) => (onWeb(place) ? `${place.replace(/\/+$/, "")}/${encodeURIComponent(name)}` : join(place, name));
-
-export function readLatest(text: string): Latest {
-  const j = JSON.parse(text);
-  const good = /^\d+\.\d+\.\d+$/.test(j.version) && /^[\w][\w .-]*\.exe$/.test(j.file) && Number.isSafeInteger(j.size) && j.size > 0 && j.size < 1e9 && /^[0-9a-f]{128}$/.test(j.sha512);
-  if (!good) throw new Error("The update list could not be read.");
-  return { version: j.version, file: j.file, size: j.size, sha512: j.sha512, news: (Array.isArray(j.news) ? j.news : []).filter((n: unknown) => typeof n === "string").slice(0, 6).map((n: string) => n.slice(0, 140)) };
-}
 
 export async function latest(place: string): Promise<Latest> {
   if (!onWeb(place)) return readLatest(await readFile(inside(place, "latest.json"), "utf8"));

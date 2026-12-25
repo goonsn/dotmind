@@ -1,4 +1,6 @@
 /** Starts before the window. What the window asks the server for, it gets from the phone itself. */
+import { type Latest, type UpdateState, newer, readLatest } from "../shared/release.ts";
+
 interface Droid {
   about(): string; tint(color: string, dark: boolean): void;
   post(id: number, url: string, body: string, wait: number): void; find(id: number, text: string): void;
@@ -8,8 +10,12 @@ interface Droid {
   /** Lets other devices reach this phone while the app is open. */
   listen(id: number): void; unlisten(): void;
   reply(knock: number, status: number, body: string): void; say(heard: number, text: string): void;
+  /** Fetches the note about the newest version, or that version itself. Both report to `fresh`. */
+  look(): void; renew(size: number, sha512: string): void;
 }
-interface Phone { tint(color: string, ink: string): void; back?: () => boolean; answer(id: number, ok: boolean, value: string): void; tell(m: object): void; goBack(): boolean }
+/** The same three things the window knows from the computer. */
+interface Updater { updates(hear: (u: UpdateState) => void): void; checkUpdate(): void; installUpdate(): void }
+interface Phone { tint(color: string, ink: string): void; back?: () => boolean; answer(id: number, ok: boolean, value: string): void; tell(m: object): void; goBack(): boolean; updater: Updater; fresh(what: string, value: string): void }
 declare global { interface Window { Droid: Droid; dotmindPhone?: Phone } }
 
 const worker = new Worker("/worker.js", { type: "module" }), waiting = new Map<number, (m: any) => void>(), ears = new Set<Ear>();
@@ -17,7 +23,49 @@ let n = 0, broken = "";
 
 const hears = (id: number, ok: boolean, value: string) => worker.postMessage(ok ? { native: id, value } : { native: id, error: value });
 const light = (c: string) => { const [r, g, b] = c.match(/[0-9a-f]{2}/gi)?.map((x) => parseInt(x, 16)) ?? [0, 0, 0]; return r * 0.3 + g * 0.6 + b * 0.1 > 140; };
+
+// ---- new versions ----
+
+const version: string = JSON.parse(window.Droid.about()).version ?? "0.0.0", hearing = new Set<(u: UpdateState) => void>();
+let update: UpdateState = { version, now: "none" }, found: Latest | null = null, asked = false, lookedAt = 0;
+const say = (u: Partial<UpdateState>) => { update = { version, now: update.now, to: update.to, news: update.news, ...u }; for (const h of hearing) h(update); };
+const busy = () => ["checking", "fetching", "starting"].includes(update.now);
+function look(byHand: boolean) {
+  if (busy()) return;
+  asked = byHand; lookedAt = Date.now();
+  if (byHand) say({ now: "checking" });
+  window.Droid.look();
+}
+function fresh(what: string, value: string) {
+  if (what === "list") {
+    try {
+      const l = readLatest(value, "apk");
+      if (newer(l.version, version)) { found = l; say({ now: "found", to: l.version, news: l.news }); } else if (asked) say({ now: "newest" });
+    } catch (e) { if (asked) say({ now: "failed", to: undefined, why: (e as Error).message }); }
+  } else if (what === "nolist") { if (asked) say({ now: "failed", to: undefined, why: "Could not look for updates. Check your internet and try again." }); }
+  else if (what === "part") say({ now: "fetching", part: +value });
+  else if (what === "ready") say({ now: "starting" });
+  else if (what === "stopped") say({ now: "found" });
+  else if (what === "failed") say({ now: "failed", why: value });
+}
+// Said once, the first time a new version runs.
+const before = localStorage.getItem("dotmind.version");
+if (before && newer(version, before)) update = { version, now: "updated" };
+localStorage.setItem("dotmind.version", version);
+setTimeout(() => look(false), 6000);
+
 window.dotmindPhone = {
+  fresh,
+  updater: {
+    updates: (hear) => { hearing.add(hear); hear(update); },
+    checkUpdate: () => look(true),
+    installUpdate: () => {
+      if (!found || busy()) return;
+      worker.postMessage({ save: true }); // Android closes the app to replace it
+      say({ now: "fetching", part: 0 });
+      window.Droid.renew(found.size, found.sha512);
+    },
+  },
   tint: (color) => window.Droid.tint(color, !light(color)),
   answer: hears,
   /** Another device is at the door. */
@@ -83,7 +131,13 @@ class Ear extends EventTarget {
 }
 (window as any).EventSource = Ear;
 
-document.addEventListener("visibilitychange", () => worker.postMessage(document.hidden ? { save: true } : { tick: true }));
+document.addEventListener("visibilitychange", () => {
+  worker.postMessage(document.hidden ? { save: true } : { tick: true });
+  if (document.hidden) return;
+  // Back here without the new version, so whoever holds the phone thought better of it.
+  if (update.now === "starting") setTimeout(() => { if (update.now === "starting" && !document.hidden) say({ now: "found" }); }, 2500);
+  else if (Date.now() - lookedAt > 6 * 3600_000) look(false);
+});
 setInterval(() => { if (!document.hidden) worker.postMessage({ tick: true }); }, 60_000);
 setTimeout(() => worker.postMessage({ tick: true }), 1200);
 export {};

@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import type { Screen } from "../../shared/types.ts";
 import { engineName } from "./chat.tsx";
-import { PHONE } from "./device.ts";
+import { PHONE, UPDATER } from "./device.ts";
 import { standing, syncNow } from "./devices.tsx";
 import { leavePast } from "./past.ts";
 import { get, go, set, useApp } from "./store.ts";
@@ -60,6 +60,7 @@ function More({ to, stale, close }: { to: (s: Screen) => void; stale: number; cl
         {row("Review", "Notes with newer entries", () => to("review"), stale)}
         {row("Add", "A chat export or a file", () => to("bring-in"))}
         {row("AI", server.engine !== "none" ? `${engineName(server.engine, server.claudeModel)}, through ${main!.name}` : main?.id ? "Off. Plain commands still work" : "Connect your computer to use its Claude", () => { to("brain"); set({ chatOpen: true }); })}
+        {UPDATER?.checkUpdate && row("Check for updates", "Look for a new version of Dotmind", () => { close(); UPDATER!.checkUpdate!(); })}
       </section>
     </>
   );

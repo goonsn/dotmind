@@ -1,4 +1,4 @@
-import type { UpdateState } from "../../app/update.ts";
+import type { UpdateState } from "../../shared/release.ts";
 import { useMemo, useSyncExternalStore } from "react";
 import { passes } from "../../shared/table.ts";
 import { findPeriod } from "../../shared/period.ts";

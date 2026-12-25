@@ -46,3 +46,12 @@ test("a web address works the same way, and never over an unsafe one", async () 
     await assert.rejects(latest("https://example.com/new")); await assert.rejects(bring("https://example.com/new", l, () => {}));
   } finally { globalThis.fetch = real; }
 });
+
+test("the phone only takes an app for phones, and the computer only a setup file", () => {
+  const list = { version: "0.6.2", file: "Dotmind.apk", size: 1000, sha512: "a".repeat(128), news: ["One"] };
+  assert.deepEqual(readLatest(JSON.stringify(list), "apk"), list);
+  assert.throws(() => readLatest(JSON.stringify(list)));
+  for (const no of ["<html>", "null", "[]"]) assert.throws(() => readLatest(no, "apk"), /could not be read/);
+  assert.throws(() => readLatest(JSON.stringify({ ...list, file: "Dotmind Setup.exe" }), "apk"));
+  assert.throws(() => readLatest(JSON.stringify({ ...list, file: "../Dotmind.apk" }), "apk"));
+});
