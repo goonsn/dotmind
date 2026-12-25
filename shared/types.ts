@@ -1,0 +1,111 @@
+export type Speaker = "me" | "ai" | "other";
+
+export interface Folder {
+  id: number;
+  name: string;
+  color: number;
+  aliases: string[];
+  count: number;
+}
+
+export interface Entry {
+  id: number;
+  threadId: number | null;
+  threadTitle: string | null;
+  source: string;
+  kind: string;
+  speaker: Speaker;
+  author: string;
+  ts: number;
+  folderId: number | null;
+  text: string;
+  version: number;
+  private: boolean;
+  tags: string[];
+}
+
+/** One thing an assistant did, shown for you to keep or undo. */
+export interface ReviewItem {
+  key: string; kind: "note" | "entry" | "other"; id: number; did: string; title: string; was?: string; folderId: number | null;
+  before: NoteLine[] | null; after: NoteLine[] | null; changes: number[];
+  /** Changed again since, so undoing it would lose something newer. */
+  later: boolean;
+}
+export interface NoteLine {
+  text: string;
+  cites: number[];
+  by: string;
+}
+
+export interface NoteMeta {
+  id: number;
+  title: string;
+  folderId: number | null;
+  updated: number;
+  reviewed: number;
+  by: string;
+  stale: number;
+}
+
+export interface Period {
+  from: number;
+  to: number;
+  label: string;
+}
+
+export interface Filter {
+  folders?: number[];
+  period?: Period;
+  speaker?: Speaker;
+  ids?: number[];
+  label?: string;
+}
+
+export type Dim = "folder" | "year" | "month" | "week" | "day" | "weekday" | "hour" | "source" | "speaker" | "tag";
+export type Form = "dots" | "heat" | "bars" | "numbers";
+
+export interface TableSpec {
+  rows: Dim;
+  cols: Dim;
+  form: Form;
+}
+
+export type Screen =
+  | "brain" | "table" | "waves" | "timeline" | "notes" | "write" | "review" | "bring-in" | "connections";
+
+export interface View {
+  screen: Screen;
+  filter: Filter;
+  table?: TableSpec;
+  entry?: number;
+  note?: number;
+}
+
+/** Column arrays, one slot per entry, so tens of thousands of dots stay cheap to send. */
+export interface BrainData {
+  ids: number[];
+  folder: number[];
+  ts: number[];
+  speaker: number[];
+  thread: number[];
+  source: number[];
+  tags: number[];
+  /** Letters in each entry. */
+  size: number[];
+  sources: string[];
+  tagNames: string[];
+}
+
+export const SPEAKERS: Speaker[] = ["me", "ai", "other"];
+
+export const SOURCE_NAMES: Record<string, string> = {
+  "claude-code": "Claude Code",
+  codex: "Codex",
+  chatgpt: "ChatGPT",
+  claude: "Claude",
+  folder: "Notes folder",
+  file: "Files",
+  written: "Written here",
+  assistant: "Saved by an assistant",
+  sample: "Sample",
+};

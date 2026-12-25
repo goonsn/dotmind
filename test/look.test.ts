@@ -1,0 +1,187 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { BODIES, PLAIN, PULSING, RANGES, THEMES, cleanLook, colour, parseLook, worn } from "../shared/look.ts";
+import { colorOf, shadesOf, soften, usePalette } from "../shared/palette.ts";
+import { gather, groupNames, guessGroups } from "../shared/groups.ts";
+import { KINDS, SIGHT, cleanSight, kindOf } from "../shared/sight.ts";
+import { SPACES, guessSpaces } from "../shared/spaces.ts";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Ctx } from "../server/actions.ts";
+import { noteLinks, catchUp } from "../server/importers.ts";
+import { act, understand } from "../server/intent.ts";
+import { fillSample } from "../server/sample.ts";
+import { Store } from "../server/store.ts";
+import { arrange, strings } from "../web/src/brain/arrange.ts";
+import { bodyOf } from "../web/src/brain/bodies.ts";
+
+const store = new Store(":memory:");
+fillSample(store);
+const data = store.brain(), folders = store.folders();
+const room = { w: 2.4, h: 1.7, px: 1.7 / 640 };
+
+test("every graph places every entry inside the page", () => {
+  for (const kind of Object.keys(KINDS) as (keyof typeof KINDS)[]) {
+    const a = arrange(data, folders, { ...SIGHT, on: true, kind }, null, room);
+    assert.ok(a.pos.every(Number.isFinite) && a.lines.every(Number.isFinite), `${kind} has a broken number`);
+    assert.ok(a.labels.every((l) => Number.isFinite(l.x + l.y)), `${kind} has a lost label`);
+    assert.ok(a.on.reduce((n, v) => n + v, 0) > 0, `${kind} is empty`);
+    // The grain that fills a shape belongs to entries that are in it. Forms are solid, answers lie flat.
+    assert.ok(a.grain.length > 3000 && a.grain.every(Number.isFinite) && a.grainFace.every(Number.isFinite), `${kind} has broken grain`);
+    assert.ok(a.grain.length === a.grainOf.length * 3 && a.grainFace.length === a.grain.length, `${kind} lost a speck`);
+    assert.ok(a.grainOf.every((i) => i < 0 || a.on[i]), `${kind} has grain that belongs to nothing`);
+    assert.equal(a.deep, !!kindOf(kind).form, kind);
+    assert.equal(a.pos.some((v, i) => i % 3 === 2 && Math.abs(v) > 0.02), a.deep, `${kind} should be ${a.deep ? "solid" : "flat"}`);
+    for (let i = 0; i < a.on.length; i++) if (a.on[i]) {
+      assert.ok(Math.abs(a.pos[i * 3]) < 1.32, `${kind} runs off the side`);
+      assert.ok(Math.abs(a.pos[i * 3 + 1]) < 0.98, `${kind} runs off the top or bottom`);
+    }
+    assert.ok(a.answer.length > 5, `${kind} says nothing`);
+  }
+});
+
+test("graphs cope with nothing, and with a single entry", () => {
+  const one = new Store(":memory:");
+  const run = () => { for (const kind of Object.keys(KINDS) as (keyof typeof KINDS)[]) { const a = arrange(one.brain(), one.folders(), { ...SIGHT, on: true, kind }, null, room); assert.ok(a.pos.every(Number.isFinite), kind); } };
+  run();
+  one.add({ source: "written", sourceId: "1", speaker: "me", author: "You", ts: Date.now(), text: "Only this" } as any);
+  assert.equal(one.brain().ids.length, 1);
+  run();
+});
+
+test("folding two projects together leaves one group fewer", () => {
+  const plain = arrange(data, folders, { ...SIGHT, on: true, kind: "bars" }, null, room);
+  const merge = folders.filter((f) => f.count).slice(0, 2).map((f) => `folder:${f.id}`);
+  const folded = arrange(data, folders, { ...SIGHT, on: true, kind: "bars", merge }, null, room);
+  assert.equal(folded.on.reduce((a, b) => a + b, 0), plain.on.reduce((a, b) => a + b, 0));
+  assert.ok(folded.labels.length <= plain.labels.length);
+});
+
+test("every body has room for any number of entries", () => {
+  for (const name of Object.keys(BODIES) as (keyof typeof BODIES)[]) for (const n of [900, 2800]) {
+    const b = bodyOf(name, n);
+    assert.equal(b.pos.length, n * 3, name);
+    for (const a of [b.pos, b.along, b.strands.a, b.strands.b, b.dust.pos, b.dust.speck]) assert.ok(a.every(Number.isFinite), name);
+    assert.ok(b.reach > 0 && b.tall > 0 && b.wide > 0, name);
+  }
+});
+
+test("the nervous system is broad, has a head, and stays off without its shape", () => {
+  const b = bodyOf("nerves", 1600);
+  assert.ok(b.wide > b.tall * 0.6, "too slim");
+  assert.ok(b.dust.n > 3000);
+  assert.equal(bodyOf("brain", 1600).dust.n, 0);
+});
+
+test("strings never point at a dot that isn't there", () => {
+  const all = strings(data);
+  assert.ok(all.length > data.ids.length / 2);
+  for (const [a, b] of all) assert.ok(a !== b && a < data.ids.length && b < data.ids.length && a >= 0 && b >= 0);
+});
+
+test("a broken or hostile look falls back instead of breaking the window", () => {
+  assert.deepEqual(parseLook("{nope"), PLAIN);
+  const l = cleanLook({ body: "constructor", page: "url(javascript:1)", spin: 1e9, dotSize: "x", nerveFaint: -4, stem: "yes" });
+  assert.equal(l.body, PLAIN.body);
+  assert.equal(l.page, PLAIN.page);
+  assert.ok(l.spin <= RANGES.spin[1]);
+  assert.equal(l.dotSize, PLAIN.dotSize);
+  assert.equal(l.nerveFaint, 0);
+  assert.equal(typeof l.stem, "boolean");
+  assert.equal(cleanSight({ kind: "__proto__", merge: [1, "folder:2"] }).kind, SIGHT.kind);
+  for (const t of Object.values(THEMES)) assert.deepEqual(cleanLook({ ...PLAIN, ...t }), { ...PLAIN, ...t });
+  assert.equal(colour("dark blue"), "#081330");
+  assert.equal(colour("#ABCDEF")?.toLowerCase(), "#abcdef");
+});
+
+test("spaces sort projects by their names and leave the rest alone", () => {
+  const f = (id: number, name: string) => ({ id, name, color: 0, count: 1, aliases: [] }) as any;
+  const m = guessSpaces([f(1, "Tax return"), f(2, "Capri mods"), f(3, "Zzyzx")]);
+  assert.ok(m.money.includes(1) && m.build.includes(2));
+  assert.ok(!Object.values(m).flat().includes(3));
+  assert.equal(new Set(SPACES.map((s) => s.color)).size, SPACES.length);
+});
+
+test("the look and the graphs answer to plain words", () => {
+  const say = (text: string) => {
+    const c: Ctx = { store, actor: "You", view: { screen: "brain", filter: {} } }, out: any[] = [];
+    act(understand(text, c), c, (_, __, run) => { const r = run(); out.push(r); return r; });
+    return out.at(-1);
+  };
+  assert.equal(say("show the nervous system").look.body, "nerves");
+  assert.equal(say("brain stem on").look.stem, true);
+  assert.equal(say("make the background dark blue").look.page, "#081330");
+  assert.equal(say("connections on").look.links, true);
+  assert.equal(say("show the names").look.names, true);
+  assert.equal(say("names off").look.names, false);
+  assert.equal(say("show candles").sight.kind, "candles");
+});
+
+test("an Obsidian vault comes in by project, once, and is never written to", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "vault-"));
+  try {
+    const note = (path: string, text: string) => { mkdirSync(join(dir, path, ".."), { recursive: true }); writeFileSync(join(dir, path), text); };
+    note("Projects/Kite shop.md", "---\ntags: [a]\n---\nSee [[Tail lengths|tails]] first.");
+    note("Parts/Kite shop/Tail lengths.md", "Eight times the height.");
+    note("Recipes/Soup.md", "Leek and potato.");
+    note(".obsidian/app.json", "{}");
+    const s = new Store(":memory:");
+    s.setSetting("follow", JSON.stringify([{ path: dir, whose: "me" }]));
+    assert.equal(await catchUp(s), 3);
+    assert.equal(await catchUp(s), 0);
+    const names = s.folders().filter((f) => f.count).map((f) => `${f.name} ${f.count}`).sort();
+    assert.deepEqual(names, ["Kite shop 2", "Recipes 1"]);
+    assert.match(s.search("tails first")[0].text, /See tails first\./);
+    const files = s.files(), at = (name: string) => files.find((f) => f.path.endsWith(name))!.id, links = noteLinks(files);
+    assert.deepEqual([links.get(at("Kite shop.md")), links.get(at("Tail lengths.md")), links.get(at("Soup.md"))], [[at("Tail lengths.md")], [at("Kite shop.md")], undefined]);
+    assert.match(readFileSync(join(dir, "Projects/Kite shop.md"), "utf8"), /\[\[Tail lengths\|tails\]\]/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("softer colours keep their brightness, and hand-picked ones stay exact", () => {
+  const strong = "#ff5a4e", soft = soften(strong, 0.4), spread = (c: string) => { const v = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)); return Math.max(...v) - Math.min(...v); };
+  assert.ok(spread(soft) < spread(strong) * 0.5);
+  assert.equal(soften(strong, 1), strong);
+  usePalette("dotmind", { 0: strong }, "#000000", 0);
+  assert.equal(colorOf(0), strong);
+  assert.ok(spread(colorOf(1)) < 3);
+  usePalette("dotmind", {}, "#000000");
+});
+
+test("only shapes with a beat pulse, and solid ones hide their far side", () => {
+  for (const still of ["virus", "blood", "cell", "dna", "lungs", "eye", "brain"] as const) assert.ok(!PULSING.includes(still));
+  for (const name of ["heart", "lungs", "eye", "cell", "blood", "virus"] as const) {
+    const b = bodyOf(name, 900);
+    assert.equal(b.dust.face.length, b.dust.n * 3);
+    assert.ok(b.dust.face.every(Number.isFinite) && b.dust.pos.every(Number.isFinite));
+    assert.ok(b.dust.n > 3000);
+  }
+});
+
+test("shades of one colour stay that colour and can be told apart", () => {
+  const all = shadesOf("#2f8bff"), rgbOf = (c: string) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
+  assert.equal(new Set(all).size, 20);
+  for (const c of all) { const [r, , b] = rgbOf(c); assert.ok(b > r, c); }
+  const first = all.slice(0, 5);
+  for (const a of first) for (const b of first) if (a !== b) assert.ok(Math.hypot(...rgbOf(a).map((v, i) => v - rgbOf(b)[i])) > 45, `${a} ${b}`);
+  for (const c of shadesOf("#808080")) { const [r, g, b] = rgbOf(c); assert.ok(r === g && g === b); }
+  const look = cleanLook({ one: "#2f8bff", own: { 0: "#ff0000" } }, PLAIN);
+  assert.equal(look.one, "#2f8bff");
+  assert.equal(cleanLook({ one: "blue; }" }, PLAIN).one, "");
+  // Switching it off brings every other colour back.
+  assert.equal(worn(look).mark, "#2f8bff"); assert.deepEqual(worn({ ...look, one: "" }).own, look.own);
+});
+
+test("big folders are five, can be renamed and take in every project", () => {
+  const folders = ["Minecraft mods", "Rust CLI", "Cooking", "Homework", "Ideas", "Zzz"].map((name, i) => ({ id: i + 10, name, color: 7, aliases: [], count: 2 }));
+  const map = guessGroups(folders, new Map()), brain = { ids: [1, 2, 3, 4, 5, 6, 7], folder: [10, 11, 12, 13, 14, 15, 0] } as any;
+  const is = gather(brain, folders, map);
+  assert.equal(groupNames(map).length, 5);
+  assert.deepEqual(is.folders.map((f) => f.name).sort(), ["Apps and making", "Games and shows", "Life and home", "Notes and the rest", "School and work"]);
+  assert.equal(is.folders.reduce((n, f) => n + f.count, 0), 12);
+  assert.equal(is.brain.folder[6], 0); assert.ok(is.brain.folder.slice(0, 6).every((f) => f > 0));
+  const own = { ...map, 15: "Secret plans", "as:Games and shows": "Play" }, then = gather(brain, folders, own);
+  assert.ok(then.folders.some((f) => f.name === "Play") && then.folders.some((f) => f.name === "Secret plans"));
+  assert.equal(then.folders.find((f) => f.name === "Play")!.color, is.folders.find((f) => f.name === "Games and shows")!.color);
+});

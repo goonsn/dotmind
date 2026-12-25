@@ -1,0 +1,24 @@
+const STOP = new Set(("a about above after again all also am an and any are as at be because been before being below between both but by can could did do does doing done down during each else ever every everything few for from further get getting give go going gonna got had has have having he her here hers him his how i if im in into is it its itself just know last least less let lets like look make makes making many may maybe me might mine more most much must my need never new no nor not nothing now of off ok okay on once one only or other our out over own please put really right said same say see she should show so some something still stuff such sure take tell than that thats the their them then there these they thing things think this those through to too try two under until up us use used using very want was way we well were what when where which while who why will with wont work working would yeah yes you your youre").split(" "));
+
+export function words(text: string): string[] {
+  return (text.toLowerCase().match(/[\p{L}][\p{L}\p{N}]{2,}/gu) ?? []).filter((w) => !STOP.has(w) && w.length < 30);
+}
+
+/** Folds simple English endings so "logger" and "loggers", or "filed" and "files", meet. */
+export const stem = (w: string) => w.length > 5 ? w.replace(/(?:ies|ing|ed|es|s)$/, "") : w.length > 3 ? w.replace(/s$/, "") : w;
+
+export const terms = (text: string) => words(text).map(stem);
+
+const TAG_RULES: [string, RegExp][] = [
+  ["decision", /\b(?:decided|we(?:'ll| will) go with|i(?:'ll| will) go with|going with|settled on|let'?s (?:go with|use|do)|final answer|chose|from now on)\b/i],
+  ["question", /\?\s*$|\?\s|^(?:how|what|why|when|where|who|which|can|could|should|is|are|do|does)\b/i],
+  ["idea", /\b(?:idea|what if|maybe we could|could be cool|it would be (?:cool|nice)|imagine)\b/i],
+  ["problem", /\b(?:bug|broken|error|crash(?:es|ed|ing)?|doesn'?t work|not working|wrong|fails?|failed|stuck|glitch)\b/i],
+  ["to do", /\b(?:todo|to do|need to|have to|remember to|don'?t forget|next step)\b/i],
+];
+export const TAGS = [...TAG_RULES.map((r) => r[0]), "important"];
+
+export const guessTags = (text: string) => {
+  const head = text.slice(0, 1200);
+  return TAG_RULES.filter(([, re]) => re.test(head)).map(([t]) => t);
+};

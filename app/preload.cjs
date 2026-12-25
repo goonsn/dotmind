@@ -1,0 +1,2 @@
+const { contextBridge, ipcRenderer, webUtils } = require("electron");
+contextBridge.exposeInMainWorld("desktop", { pathOf: (file) => webUtils.getPathForFile(file), pickFolder: () => ipcRenderer.invoke("pick-folder"), keepDrawing: (on) => ipcRenderer.send("keep-drawing", on), updates: (hear) => { ipcRenderer.on("update", (_e, u) => hear(u)); void ipcRenderer.invoke("update").then(hear); }, checkUpdate: () => ipcRenderer.send("update-check"), installUpdate: () => ipcRenderer.send("update-install"), tint: (color, symbols) => ipcRenderer.send("tint", color, symbols) });

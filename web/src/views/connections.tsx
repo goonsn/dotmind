@@ -1,0 +1,65 @@
+import { useEffect, useState } from "react";
+import { api, clock, count, day, detect, fail, num, set, toast, useApp } from "../store.ts";
+import { SignIn } from "../chat.tsx";
+import { Switch } from "../ui.tsx";
+import { AutoSave } from "./auto-save.tsx";
+
+interface Req { id: number; at: number; agent: string; tool: string; detail: string; entries: number }
+const DID: Record<string, string> = { look_around: "looked around", search: "searched", first_mention: "looked for a first mention", read_entry: "read an entry", timeline: "read a stretch of time", organise: "organised your chats", read_note: "read a note", stale_notes: "checked the notes", unsorted: "read unsorted entries", show: "lit entries", table: "made a table", open_view: "opened a view", save_chat: "saved a chat", remember: "kept something", correct_entry: "corrected an entry", write_note: "wrote a note", review_note: "reviewed a note" };
+const said = (d: string) => { try { return Object.values(JSON.parse(d)).filter((v) => typeof v === "string").join(", ").slice(0, 90); } catch { return d; } };
+
+export function Connections() {
+  const s = useApp((a) => a.server)!;
+  const found = useApp((a) => a.found);
+  const asked = useApp((a) => a.asked);
+  const [log, setLog] = useState<Req[] | null>(null);
+  const [seal, setSeal] = useState<{ ok: boolean; seals: number; head: string } | null>(null);
+  const [linking, setLinking] = useState(false);
+  useEffect(() => { void detect(); api("requests").then(setLog).catch(() => setLog([])); }, [s]);
+  const read = (on: boolean) => { set({ asked: "" }); api("setting", { key: "reading", value: on ? "on" : "off" }).catch(fail); };
+  const link = (on: boolean) => { setLinking(true); api(on ? "link" : "unlink", {}).then(() => { toast(on ? "Connected. Start a new Claude Code session to use it." : "Disconnected"); void detect(); }).catch(fail).finally(() => setLinking(false)); };
+  const config = found && JSON.stringify({ mcpServers: { dotmind: { ...found.mcp, env: { ...found.mcp.env, DOTMIND_KEEP: "1" } } } }, null, 2);
+  const copy = (t: string, what: string) => navigator.clipboard.writeText(t).then(() => toast(`${what} copied`), () => toast("The clipboard is blocked here."));
+  return (
+    <section className="view">
+      <div className="page">
+        <header className="page-head"><div><h1>Connections</h1><p>Connected assistants can keep things here, find what you said before, and move this window.</p></div></header>
+
+        <h2>Saved by itself</h2>
+        <AutoSave />
+
+        <h2>What assistants may do</h2>
+        {asked && !s.reading && <div className="callout"><p><b>{asked}</b> asked to read your record. Reading is off, so it got nothing.</p><button className="solid" onClick={() => read(true)}>Allow reading</button></div>}
+        <ul className="sources-list">
+          <li><div><b>Let assistants read my record</b><p>What an assistant reads goes to the company that runs it. While this is off they can only add to the record. Private entries are never given out.</p></div><Switch on={s.reading} label="Let assistants read my record" onChange={read} /></li>
+        </ul>
+
+        <h2>Assistants</h2>
+        <ul className="sources-list">
+          {found?.claude && <li><div><b>Claude in this window</b><p>{s.claude.in ? `Signed in${s.claude.plan && ` on Claude ${s.claude.plan}`}. Pick it at the bottom of the chat.` : "Answers in the chat, on your own plan."}</p></div>{!s.claude.in && <SignIn />}</li>}
+          <li>
+            <div><b>Claude Code</b><p>{!found ? "Looking" : !found.claude ? "Not installed on this computer." : found.claudeLinked ? "Can look things up here, in every project." : "Lets Claude Code look things up here, and saves its chats. It adds Dotmind to your Claude Code settings."}</p></div>
+            {found?.claude && <button className={found.claudeLinked ? "line" : "solid"} disabled={linking} onClick={() => link(!found.claudeLinked)}>{linking ? "One moment" : found.claudeLinked ? "Disconnect" : "Connect"}</button>}
+          </li>
+          <li><div><b>Cursor, Windsurf and others</b><p>Paste this into the app's MCP settings. It is asked to save its chats here too.</p></div><button className="line" disabled={!config} onClick={() => copy(config!, "Settings")}>Copy settings</button></li>
+          <li><div><b>Codex</b><p>Run one command in a terminal.</p></div><button className="line" disabled={!found} onClick={() => copy(`codex mcp add dotmind ${Object.entries(found!.mcp.env ?? {}).map(([k, v]) => `--env ${k}=${v} `).join("")}-- "${found!.mcp.command}" "${found!.mcp.args[0]}"`, "Command")}>Copy command</button></li>
+        </ul>
+
+        <h2>What they asked for</h2>
+        {log && !log.length && <p className="soft">No assistant has asked for anything yet.</p>}
+        {!!log?.length && <ul className="log">{log.slice(0, 14).map((r) => <li key={r.id}><time>{day(r.at, false)}, {clock(r.at)}</time><span><b>{r.agent}</b> {r.detail.startsWith("refused") ? "was refused, reading is off" : <>{DID[r.tool] ?? r.tool.replaceAll("_", " ")} <i>{said(r.detail)}</i></>}</span><em>{r.entries ? count(r.entries) : ""}</em></li>)}</ul>}
+
+        {s.rules.length > 0 && <><h2>Kept out of the record</h2><ul className="sources-list">{s.rules.map((r) => <li key={r.id}><div><b>{r.kind === "word" ? `Anything containing “${r.value}”` : r.value}</b></div><button className="line" onClick={() => api("rule/drop", { id: r.id }).catch(fail)}>Allow again</button></li>)}</ul></>}
+
+        <h2>Changes</h2>
+        {!s.changes.length ? <p className="soft">Nothing has been changed yet.</p> : (
+          <ul className="log">{s.changes.slice(0, 12).map((c) => <li key={c.id} className={c.undone ? "off" : ""}><time>{day(c.at, false)}, {clock(c.at)}</time><span><b>{c.actor}</b> {c.summary}</span>{c.undone ? <em>Taken back</em> : <button className="quiet" onClick={() => api("undo", { id: c.id }).catch(fail)}>Undo</button>}</li>)}</ul>
+        )}
+
+        <h2>Seals</h2>
+        <ul className="sources-list"><li><div><b>Check that nothing was altered</b><p>{seal ? seal.ok ? `All ${num(seal.seals)} seals fit. The latest is ${seal.head.slice(0, 16)}.` : `The chain breaks after ${num(seal.seals)} seals. Something changed the file outside Dotmind.` : "Each entry is sealed to the one before it when it comes in, so a quiet edit to the file would show."}</p></div><button className="line" onClick={() => api("verify").then(setSeal).catch(fail)}>Check</button></li></ul>
+        {found && <p className="soft small">Your record is one file: {found.home.replaceAll("/", "\\")}\record.db</p>}
+      </div>
+    </section>
+  );
+}

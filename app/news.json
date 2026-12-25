@@ -1,0 +1,13 @@
+{
+  "0.3.1": [
+    "The dotsight panel is lined up again"
+  ],
+  "0.3.0": [
+    "Tell your AI to add, change or remove notes in the chat",
+    "A Review window shows every change, to keep, edit or undo"
+  ],
+  "0.2.0": [
+    "Click a note and only it and its connections stay",
+    "Dotmind updates itself from inside the app"
+  ]
+}

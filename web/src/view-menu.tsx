@@ -1,0 +1,305 @@
+import { useMemo, useState } from "react";
+import { calledIn, groupNames, homeOf } from "../../shared/groups.ts";
+import { BODIES, PULSING, type BodyName, type DotForm, FORMS, type Look, ONES, RANGES, THEMES, inkOn } from "../../shared/look.ts";
+import { PALETTES, luminance, type PaletteName, colorOf, soften, stripOf } from "../../shared/palette.ts";
+import { DIMS, KINDS, type KindName, type Order, type Sight, type Tint, kindOf } from "../../shared/sight.ts";
+import type { Dim } from "../../shared/types.ts";
+import { axesOf, tinting, valuesOf } from "./brain/arrange.ts";
+import { Choices, Choose, Colour, Slide, Toggle } from "./controls.tsx";
+import { api, fail, filterBy, get, matcher, num, resetView, set, setBig, setGroup, setLook, setSight, useApp, useGroups } from "./store.ts";
+
+const X = () => <svg width="11" height="11" viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" strokeWidth="1.4" /></svg>;
+
+
+/** Three lines with a knob on each. Opens the view menu. */
+export function SlidersButton() {
+  const on = useApp((a) => a.viewMenu);
+  return (
+    <button className="sliders" aria-label="View settings" title="View settings" aria-expanded={on} onClick={() => set({ viewMenu: !on })}>
+      <svg width="17" height="15" viewBox="0 0 17 15" fill="none" stroke="currentColor" strokeWidth="1.3">
+        <path d="M0 2.5h9.4M13 2.5h4M0 7.5h3M6.6 7.5H17M0 12.5h7.4M11 12.5h6" /><circle cx="11.2" cy="2.5" r="1.7" /><circle cx="4.8" cy="7.5" r="1.7" /><circle cx="9.2" cy="12.5" r="1.7" />
+      </svg>
+    </button>
+  );
+}
+
+export function ViewMenu() {
+  const look = useApp((a) => a.look), sight = useApp((a) => a.sight), sample = useApp((a) => a.server!.record === "sample");
+  const [more, setMore] = useState(() => localStorage.getItem("dotmind.fewer") !== "1");
+  const fold = () => { localStorage.setItem("dotmind.fewer", more ? "1" : ""); setMore(!more); };
+  return (
+    <aside className="side view-menu" aria-label="View settings">
+      <header><h2>View</h2><button className="quiet icon" aria-label="Close view settings" onClick={() => set({ viewMenu: false })}><X /></button></header>
+      <div className="side-body">
+        <Toggle label="dotsight" on={sight.on} set={(on) => { setSight({ on }); set({ shut: false }); }} />
+        <h3>Dots</h3>
+        <Knob label="Dot size" k="dotSize" />
+        <h3>Connections</h3>
+        <Toggle label="Show every connection" on={look.links} set={(links) => setLook({ links })} />
+        {look.links && (sight.on && sight.mix > 0.5 && (sight.kind === "wheel" || !kindOf(sight.kind).form)
+          ? <p className="small soft">{sight.kind === "wheel" ? "The wheel already draws its own connections. You see these in the brain and the other forms." : "You see these in the brain and the forms, not on a chart."}</p>
+          : <Knob label="Brightness" k="linkFaint" />)}
+        <Toggle label="Show when hovering" on={look.ties} set={(ties) => setLook({ ties })} />
+        <DataColours />
+        <h3>Projects</h3>
+        <Toggle label="Show names" on={look.names} set={(names) => setLook({ names })} />
+        <Grouping />
+        {sight.mode === "groups" && <Sorter />}
+        {more && (
+          <>
+            <h3>Show</h3>
+            <Toggle label="Notes" on={sight.notes} set={(notes) => setSight({ notes })} />
+            <Toggle label="Record" on={sight.record} set={(record) => setSight({ record })} />
+            <h3>Motion</h3>
+            <Toggle label="Turning" on={look.turning} set={(turning) => setLook({ turning })} />
+            {look.turning && <Slide label="Rotation speed" value={look.spin} range={RANGES.spin} set={(spin) => setLook({ spin })} />}
+            <Toggle label="Limit rotation" on={look.limit} set={(limit) => setLook({ limit })} />
+          </>
+        )}
+        <button className="link" style={{ marginTop: 12 }} aria-expanded={more} onClick={fold}>{more ? "Fewer options" : "More options"}</button>
+      </div>
+      {more && (
+        <footer>
+          <button className="link" onClick={() => set({ tour: 1, viewMenu: false })}>Walkthrough</button>
+          <button className="link" onClick={() => api("setting", { key: "sample", value: sample ? "off" : "on" }).catch(fail)}>{sample ? "Back to my brain" : "Show a demo brain"}</button>
+          <button className="link" onClick={resetView}>Reset</button>
+        </footer>
+      )}
+    </aside>
+  );
+}
+
+/** Every project on its own, or a few big folders. */
+function Grouping() {
+  const big = useApp((a) => a.sight.mode === "groups");
+  return <Choices label="Projects" value={big ? "big" : "all"} of={[["all", "Every project"], ["big", "Big folders"]]} set={(v) => setBig(v === "big")} />;
+}
+/** The colours of the dots: a ready set, or everything in shades of one colour. */
+function DataColours() {
+  const look = useApp((a) => a.look);
+  const row = (key: string, name: string, strip: string[], on: boolean, pick: () => void) => (
+    <button key={key} aria-pressed={on} onClick={pick}><span>{name}</span><span className="strip-of" aria-hidden="true">{strip.map((c, i) => <i key={i} style={{ background: soften(c, look.vivid) }} />)}</span></button>
+  );
+  return (
+    <>
+      <h3>Data colours</h3>
+      <div className="palettes" role="group" aria-label="Data colours">
+        {(Object.keys(PALETTES) as PaletteName[]).map((k) => row(k, k === "dotmind" ? "Default" : k[0].toUpperCase() + k.slice(1), stripOf(k), !look.one && look.palette === k, () => setLook({ palette: k, own: {}, one: "" })))}
+        {row("one", "One colour", stripOf("dotmind", look.one || ONES[0][1]), !!look.one, () => setLook({ one: look.one || ONES[0][1] }))}
+      </div>
+      {look.one && (
+        <>
+          <div className="ones" role="group" aria-label="The one colour">{ONES.map(([name, c]) => <button key={c} title={name} aria-label={name} aria-pressed={c === look.one} style={{ background: c }} onClick={() => setLook({ one: c })} />)}</div>
+          <Colour label="Any other colour" value={look.one} set={(one) => setLook({ one })} />
+          <Toggle label="Lines and shapes too" on={look.oneAll} set={(oneAll) => setLook({ oneAll })} />
+        </>
+      )}
+    </>
+  );
+}
+
+/** The parts of the body, and what belongs to the one that is showing. */
+function Anatomy() {
+  const look = useApp((a) => a.look), pulses = PULSING.includes(look.body), strings = !["blood", "virus"].includes(look.body);
+  return (
+    <>
+      <h3>Forms</h3>
+      <Choices label="Forms" value={look.body} of={Object.entries(BODIES) as [BodyName, string][]} set={(body) => { setLook({ body, ...(["nerves", "spine", "eye", "lungs"].includes(body) && { limit: true }) }); setSight({ mix: 0 }); }} />
+      {look.body === "brain" && <><div style={{ height: 6 }} /><Toggle label="Brain stem" on={look.stem} set={(stem) => setLook({ stem })} /></>}
+      {look.body !== "brain" && (
+        <>
+          <h3>{pulses ? "Nerves" : "Detail"}</h3>
+          {pulses && <Toggle label="Pulses" on={look.pulse} set={(pulse) => setLook({ pulse })} />}
+          {pulses && look.pulse && <Knob label="Pulse speed" k="pulseSpeed" />}
+          {pulses && look.pulse && <Knob label="Time between" k="pulseEvery" show={`${look.pulseEvery.toFixed(1)} s`} />}
+          <Knob label="Brightness" k="nerveFaint" />
+          <Knob label="Thickness" k="nerveWidth" />
+          {strings && <Choose label="Drawn as" value={look.nerveStyle} of={[["dots", "Strings of dots"], ["lines", "Smooth lines"]]} set={(nerveStyle) => setLook({ nerveStyle })} />}
+        </>
+      )}
+    </>
+  );
+}
+function Knob({ label, k, show }: { label: string; k: keyof typeof RANGES; show?: string }) {
+  const value = useApp((a) => a.look[k]);
+  return <Slide label={label} value={value} range={RANGES[k]} show={show} set={(v) => setLook({ [k]: v } as Partial<Look>)} />;
+}
+
+/** How everything is drawn and coloured, whichever form is showing. */
+function Style() {
+  const look = useApp((a) => a.look), all = useApp((a) => a.server!.folders), folders = useGroups()?.folders ?? all, auto = inkOn(look.page);
+  const same = Object.entries(THEMES).find(([, t]) => Object.entries(t).every(([k, v]) => (look as any)[k] === v))?.[0] ?? "";
+  return (
+    <>
+      <details>
+        <summary>Dots</summary>
+        <Choose label="Drawn as" value={look.dotForm} of={Object.entries(FORMS) as [DotForm, string][]} set={(dotForm) => setLook({ dotForm })} />
+        <Knob label="Glow" k="glow" /><Knob label="Depth" k="depth" /><Knob label="Empty dots" k="spare" /><Knob label="Breathing" k="breathe" />
+      </details>
+      <details>
+        <summary>Theme</summary>
+        <Choices label="Theme" value={same} of={Object.entries(THEMES).map(([k, t]) => [k, <><i className="chip-color" style={{ background: t.page, boxShadow: `inset -4px 0 0 ${t.mark}` }} />{k}</>] as const)} set={(k) => setLook({ ...THEMES[k], one: "" })} />
+        <div style={{ height: 6 }} />
+        <Colour label="Background" value={look.page} set={(page) => setLook({ page })} />
+        <Colour label="Menu" value={look.menu} set={(menu) => setLook({ menu })} />
+        <Colour label="Chat" value={look.chat} set={(chat) => setLook({ chat })} />
+        <Colour label="Text" value={look.text} auto={auto} set={(text) => setLook({ text })} />
+        {!(look.one && look.oneAll) && <><Colour label="Borders" value={look.lines} auto={auto} set={(lines) => setLook({ lines })} />
+        <Colour label="Page marker" value={look.mark} set={(mark) => setLook({ mark })} />
+        <Colour label="Nerves" value={look.nerveColor} auto={auto} set={(nerveColor) => setLook({ nerveColor })} />
+        <Colour label="Pulse" value={look.pulseColor} auto={auto} set={(pulseColor) => setLook({ pulseColor })} /></>}
+      </details>
+      <details>
+        <summary>Project colours</summary>
+        <Knob label="Colour strength" k="vivid" />
+        {!look.one && <>
+        {folders.filter((f) => f.count).slice(0, 30).map((f) => <Colour key={f.id} label={f.name} value={colorOf(f.color)} set={(c) => setLook({ own: { ...look.own, [slot(f.color, look.palette)]: c } })} />)}
+        <Colour label="Unsorted" value={colorOf(-1)} set={(c) => setLook({ own: { ...look.own, "-1": c } })} />
+        </>}
+      </details>
+    </>
+  );
+}
+const slot = (color: number | null, p: PaletteName) => String(color == null || color < 0 ? -1 : color % PALETTES[p].length);
+
+const DIM_NAMES: Record<Dim, string> = { folder: "Project", year: "Year", month: "Month", week: "Week", day: "Day", weekday: "Weekday", hour: "Hour", source: "Source", speaker: "Speaker", tag: "Tag" };
+const ORDERS: [Order, string][] = [["count", "Largest first"], ["date", "Date"], ["name", "Name"]];
+const picks = (form: boolean) => (Object.keys(KINDS) as KindName[]).filter((k) => !!kindOf(k).form === form).map((k) => [k, KINDS[k].name] as const);
+const FORM_KINDS = picks(true), ANSWERS = picks(false);
+
+export function SightPanel({ told, onOver, shut, flip }: { told: { ask: string; answer: string }; onOver: (of: Set<number> | null) => void; shut: boolean; flip: () => void }) {
+  const s = useApp((a) => a.sight), plain = useApp((a) => a.brain)!, all = useApp((a) => a.server!.folders), big = useGroups(), brain = big?.brain ?? plain, folders = big?.folders ?? all, filter = useApp((a) => a.view.filter), look = useApp((a) => a.look);
+  const kind = kindOf(s.kind);
+  const ids = useMemo(() => { const m = matcher(plain, filter); return plain.ids.map((_, i) => i).filter((i) => !m || m(i)); }, [plain, filter]);
+  const axes = useMemo(() => axesOf(brain, ids, s), [brain, ids, s]);
+  const key = useMemo(() => tinting(brain, folders, s.tint), [brain, folders, s.tint, look.palette, look.one, look.own, look.vivid]);
+  const show = (patch: Partial<Sight>) => setSight({ ...patch, ...(s.mix < 0.5 && { mix: 1 }) });
+  const axis = (which: "first" | "then") => {
+    const spec = kind[which], dim = axes[which];
+    if (!spec) return null;
+    const order = which === "first" ? "firstOrder" : "thenOrder";
+    return (
+      <>
+        <Choose label={spec[0]} value={dim ?? spec[1] as Dim} of={DIMS.map((d) => [d, name(d)] as const)} set={(d) => show({ [which]: d, merge: [] })} />
+        <Choose label="Order" value={axes[order]} of={ORDERS} set={(o) => show({ [order]: o })} />
+      </>
+    );
+  };
+  const pick = (k: KindName) => show({ kind: k, first: "", then: "", firstOrder: "", thenOrder: "", merge: [] });
+  const name = (d: Dim) => (d === "folder" && big ? "Group" : DIM_NAMES[d]);
+  const foldDims = [kind.first && axes.first, kind.then && axes.then].filter((d, i, l): d is Dim => !!d && l.indexOf(d) === i);
+  return (
+    <aside className={`side sight ${shut ? "shut" : ""}`} aria-label="dotsight">
+      <header>
+        <h2>dot<span style={{ color: "var(--one, #4aa5ff)" }}>sight</span></h2>
+        <button className="quiet icon" aria-label={shut ? "Expand" : "Collapse"} aria-expanded={!shut} onClick={flip}><svg width="11" height="7" viewBox="0 0 11 7" fill="none" stroke="currentColor" strokeWidth="1.4"><path d="M1 6l4.5-4.5L10 6" /></svg></button>
+        <button className="quiet icon" aria-label="Turn dotsight off" onClick={() => setSight({ on: false })}><X /></button>
+      </header>
+      <div className="fold" inert={shut}>
+        <div className="side-body">
+          <h3>Form</h3>
+          <label className="ends"><span>Anatomy</span><input type="range" min="0" max="1" step="0.01" value={s.mix} aria-label="From anatomy to dotsight" onChange={(e) => setSight({ mix: +e.target.value })} /><span>dotsight</span></label>
+          {s.mix < 0.5 ? <Anatomy /> : (
+            <>
+              <h3>Forms</h3>
+              <Choices three label="Forms" value={s.kind} of={FORM_KINDS} set={pick} />
+              <h3>Answers</h3>
+              <Choices three label="Answers" value={s.kind} of={ANSWERS} set={pick} />
+              <Answer {...told} />
+              <div style={{ height: 8 }} />
+              {<Toggle label="Counts" on={s.counts} set={(counts) => show({ counts })} />}
+              {!kind.form && <Toggle label="Tilt with the mouse" on={look.tilt} set={(tilt) => setLook({ tilt })} />}
+                {(kind.first || kind.then) && (
+                  <>
+                    <h3>Axes</h3>
+                    {axis("first")}{axis("then")}
+                    {kind.first && kind.then && axes.first && axes.then && <button className="link small" onClick={() => show({ first: axes.then!, then: axes.first!, firstOrder: axes.thenOrder, thenOrder: axes.firstOrder })}>Swap {kind.first[0].toLowerCase()} and {kind.then[0].toLowerCase()}</button>}
+                  </>
+                )}
+              <Choose label="Keep" value={String(s.keep)} of={[["6", "Largest 6"], ["12", "Largest 12"], ["24", "Largest 24"], ["0", "All of them"]]} set={(k) => setSight({ keep: +k })} />
+            </>
+          )}
+          <h3>Layout</h3>
+          <Choose label="Order" value={s.newest ? "new" : "old"} of={[["old", "Oldest first"], ["new", "Newest first"]]} set={(v) => setSight({ newest: v === "new" })} />
+          <Toggle label="Split" on={s.split} set={(split) => setSight({ split })} />
+          <Toggle label="Hide unsorted" on={!s.unsorted} set={(v) => setSight({ unsorted: !v })} />
+          <h3>What shows</h3>
+          <Choose label="Colour" value={s.tint} of={(["folder", "year", "month", "weekday", "hour", "source", "speaker"] as Tint[]).map((d) => [d, name(d)] as const)} set={(tint) => setSight({ tint })} />
+          <Knob label="Colour strength" k="vivid" />
+          <div className="legend">
+            {key.keys.slice(0, 24).map((k, i) => {
+              const f = s.tint === "folder" ? folders.find((x) => x.name === k.label) : undefined;
+              return <button key={k.label} onMouseEnter={() => onOver(new Set(brain.ids.map((_, e) => e).filter((e) => key.of[e] === i)))} onMouseLeave={() => onOver(null)} onClick={() => { onOver(null); if (!f) return;
+                const ids = big?.of.get(f.id) ?? [f.id], on = String(get().view.filter.folders) === String(ids);
+                filterBy({ ...filter, folders: on ? undefined : ids, label: on || !big ? undefined : f.name }); }}><i className="dot" style={{ background: colorOf(k.color), width: 8, height: 8 }} /><span className="name">{k.label}</span></button>;
+            })}
+          </div>
+          <Choose label="Size" value={s.size} of={[["even", "All the same"], ["length", "Length"], ["recent", "Newer is larger"]]} set={(size) => setSight({ size })} />
+          <Choose label="Filter" value={s.only} of={[["", "None"], ["me", "My words"], ["ai", "AI words"], ["other", "Other people"]]} set={(only) => setSight({ only })} />
+          <Style />
+          {s.mix >= 0.5 && foldDims.map((d) => <Fold key={d} dim={d} of={valuesOf(brain, folders, ids, d)} merge={s.merge} />)}
+        </div>
+      </div>
+    </aside>
+  );
+}
+export const Answer = ({ ask, answer }: { ask: string; answer: string }) => <div className="answer" aria-live="polite"><p>{ask}</p><b>{answer}</b></div>;
+
+/** Every project under its big folder. Each one can be moved. */
+function Sorter() {
+  const folders = useApp((a) => a.server!.folders), map = useApp((a) => a.server!.groups), big = useGroups()!;
+  const [own, setOwn] = useState<{ id: number; name: string } | null>(null);
+  const names = groupNames(map);
+  const save = () => { if (own?.name.trim()) setGroup(own.id, own.name.trim()); setOwn(null); };
+  return (
+    <>
+      <div className="sorter">
+        {big.folders.map((g) => (
+          <details key={g.name}>
+            <summary><i className="dot" style={{ background: colorOf(g.color), width: 8, height: 8 }} /><span>{g.name}</span><em>{num(g.count)}</em></summary>
+            <ul>
+              {folders.filter((f) => f.count && homeOf(map, f.id) === big.key.get(g.id)).map((f) => (
+                <li key={f.id}>
+                  {own?.id === f.id
+                    ? <input autoFocus value={own.name} placeholder="Name the folder" aria-label={`New big folder for ${f.name}`} onChange={(e) => setOwn({ id: f.id, name: e.target.value })} onBlur={save} onKeyDown={(e) => { if (e.key === "Enter") save(); else if (e.key === "Escape") { e.stopPropagation(); setOwn(null); } }} />
+                    : <><span title={f.name}>{f.name}</span><select aria-label={`Big folder for ${f.name}`} value={big.key.get(g.id)} onChange={(e) => (e.target.value === "+" ? setOwn({ id: f.id, name: "" }) : setGroup(f.id, e.target.value))}>{names.map((n) => <option key={n} value={n}>{calledIn(map, n)}</option>)}<option value="+">New big folder…</option></select></>}
+                </li>
+              ))}
+            </ul>
+          </details>
+        ))}
+      </div>
+    </>
+  );
+}
+
+function Fold({ dim, of, merge }: { dim: Dim; of: { key: unknown; label: string; n: number }[]; merge: string[] }) {
+  if (of.length < 3) return null;
+  return (
+    <details>
+      <summary>Merge and fold: {DIM_NAMES[dim].toLowerCase()}</summary>
+      <p className="small soft">Tick two or more to draw them as one.</p>
+      <ul>{of.slice(0, 300).map((v) => { const id = `${dim}:${v.key}`, on = merge.includes(id); return <li key={id}><label><input type="checkbox" checked={on} onChange={() => setSight({ merge: on ? merge.filter((m) => m !== id) : [...merge, id] })} /><span>{v.label}</span><em>{num(v.n)}</em></label></li>; })}</ul>
+    </details>
+  );
+}
+
+const STEPS: { title: string; text: string; at: React.CSSProperties }[] = [
+  { title: "Every dot is something you said", text: "Each message, note or thought is one dot. Its colour is the project it belongs to. Rest the pointer on one to read it, click it to open it.", at: { left: "50%", top: "42%", transform: "translate(-50%, -50%)" } },
+  { title: "Projects", text: "Point at a project to see only its dots. Click it to stay on it.", at: { left: 246, bottom: 120 } },
+  { title: "Time", text: "Each bar is a week. Drag across a few to look at just that stretch.", at: { left: "50%", bottom: 100, transform: "translateX(-50%)" } },
+  { title: "Make it yours", text: "This button opens the View menu. Turn on dotsight there to pick a shape, a graph and every colour.", at: { right: 64, top: 18 } },
+  { title: "Spaces", text: "Click the name in the top left corner to step through your spaces. Each one shows only its own projects.", at: { left: 14, top: 14 } },
+];
+export function Tour() {
+  const at = useApp((a) => a.tour);
+  const s = STEPS[at - 1];
+  if (!s) return null;
+  const last = at === STEPS.length;
+  return (
+    <div className="tour" style={s.at} role="dialog" aria-label="Walkthrough">
+      <h2>{s.title}</h2><p>{s.text}</p>
+      <div className="row"><span className="soft">{at} of {STEPS.length}</span><span className="row">{!last && <button className="quiet" onClick={() => set({ tour: 0 })}>Skip</button>}<button className="solid" autoFocus onClick={() => set({ tour: last ? 0 : at + 1 })}>{last ? "Done" : "Next"}</button></span></div>
+    </div>
+  );
+}

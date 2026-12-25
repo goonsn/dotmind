@@ -1,0 +1,46 @@
+# Dotmind
+
+A second brain for people who work with AI. Every message, note and file you bring in becomes a dot in a brain, and every project gets its own colour. Ask for something in the chat and the window shows it.
+
+It runs entirely on your computer. The record is one file, `~/.dotmind/record.db`.
+
+## Start it
+
+Run `npm install`, then `npm run dist`. It makes `release/Dotmind Setup.exe`, which installs the app for you alone and adds a desktop shortcut. `npm start` runs it without installing. It needs Node 24 or newer to build.
+
+The installer isn't signed, so Windows may ask before it opens the first time.
+
+## Making it yours
+
+The button with three sliders, top right on the Brain page, opens View: what shows, how it turns, and the switch for **dotsight**. Everything else is in dotsight, and changes while you watch.
+
+- **Form**: slide to Anatomy to pick a shape (brain, nervous system, heart, lungs, eye, cells, DNA and more), or to dotsight for the same dots as 28 graphs
+- **Connections**: a string between every related entry, always on
+- **Colours**: how strong the project colours are, six themes, or your own colour for everything
+
+Click the name in the corner to move between spaces: dotmind shows everything, dotbuild, dotmoney and the rest show the projects you put in them.
+
+## What goes in
+
+- **Claude Code** sessions, kept up to date as you work. Codex sessions the same way.
+- **ChatGPT and Claude exports**, dropped in as the .zip you were sent.
+- **Folders of notes**, such as an Obsidian vault. Changes are picked up.
+- Anything you tell it: "remember that…"
+
+## Connecting an assistant
+
+The Connections page connects Claude Code with one button and gives the settings to paste for Claude desktop, Cursor, Codex and others. A connected assistant can save things straight away. It can only read your record after you turn on "Let assistants read my record", and everything it asks for is listed there. Entries you mark private are never handed over.
+
+## The chat
+
+- **No AI** understands plain requests: show, table, first mention, remember, merge, undo. Nothing leaves your computer.
+- **Claude** answers through Claude Code on your own plan. What it reads goes to Anthropic.
+- **Ollama models** run on your computer. Clear commands skip the model; larger models give much better answers than small ones.
+
+## Working on it
+
+`npm run dev` starts the page with live reload, `npm test` runs the tests, `npm run check` checks types.
+
+- `server/actions.ts`: everything the window, chat and assistants can do, in one list
+- `server/store.ts`: the record itself
+- `web/src/brain/`: the brain's shape and drawing

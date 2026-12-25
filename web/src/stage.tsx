@@ -1,0 +1,197 @@
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { tinting } from "./brain/arrange.ts";
+import { type Air, BrainScene } from "./brain/scene.ts";
+import { SPACES } from "../../shared/spaces.ts";
+import { FolderKey } from "./folder-key.tsx";
+import { Cockpit, FlyButton } from "./fly.tsx";
+import { onPast, studio } from "./past.ts";
+import { PastHeading, Studio, TimeMachine } from "./time-machine.tsx";
+import * as flight from "./flight.ts";
+import { api, count, detect, fail, filterBy, folderOf, get, go, importVault, isFiltered, matcher, num, onLit, open, set, useApp, useGroups } from "./store.ts";
+import { PeekTip, WayTip, useSize } from "./ui.tsx";
+import { Answer, SightPanel, SlidersButton, Tour, ViewMenu } from "./view-menu.tsx";
+
+export function filterName(f: ReturnType<typeof useFilter>) {
+  const names = f.folders?.map((id) => folderOf(id)?.name ?? "Unsorted");
+  const who = f.speaker === "me" ? "your words" : f.speaker === "ai" ? "AI words" : f.speaker === "other" ? "other people" : "";
+  return [f.label ?? names?.join(" and "), who, f.period?.label].filter(Boolean).join(", ");
+}
+export const useFilter = () => useApp((a) => a.view.filter);
+
+/** What every view is narrowed to, and the way out. */
+export function Heading({ title, close, children }: { title?: string; close?: () => void; children?: ReactNode }) {
+  const f = useFilter();
+  const at = useApp((a) => a.space);
+  const brain = useApp((a) => a.brain)!;
+  const lit = useMemo(() => { const m = matcher(brain, f); return m ? brain.ids.reduce((n, _, i) => n + (m(i) ? 1 : 0), 0) : brain.ids.length; }, [brain, f]);
+  const on = isFiltered(f), space = SPACES.find((s) => s.id === at);
+  return (
+    <div className="heading">
+      <h1>{on ? filterName(f) || "A selection" : title ?? (space?.hint ? space.about : "Everything")}</h1>
+      <span>{count(lit)}</span>
+      {on && <button className="line" onClick={() => filterBy({})}>Clear</button>}
+      {on && lit > 0 && <ReadThem />}
+      {close && <button className="quiet icon shut" aria-label="Close" title="Close" onClick={close}><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" strokeWidth="1.4" /></svg></button>}
+      {children}
+    </div>
+  );
+}
+const ReadThem = () => { const s = useApp((a) => a.view.screen); return s === "timeline" ? null : <button className="line" onClick={() => go({ screen: "timeline" })}>Read them</button>; };
+
+/** Keeps showing what it held when `still` began, and catches up once that ends. */
+function useHeld<T>(now: T, still: boolean) { const kept = useRef(now); if (!still) kept.current = now; return kept.current; }
+
+/** On the way out to a table, or back from one. */
+export type Trip = "out" | "back" | null;
+/** Stays in place under the other pages, so coming back to the brain is instant. `awake` is whether it can be seen. */
+export function Stage({ awake, trip, landed }: { awake: boolean; trip: Trip; landed: () => void }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const labels = useRef<HTMLDivElement>(null), called = useRef<HTMLDivElement>(null);
+  const scene = useRef<BrainScene | null>(null);
+  const [box, size] = useSize<HTMLElement>();
+  // What is saved during a flight comes in after it, so nothing shifts around the person inside.
+  const flying = useApp((a) => a.flying), brain = useHeld(useApp((a) => a.brain)!, flying), whole = useApp((a) => a.whole)!;
+  const folders = useHeld(useApp((a) => a.server!.folders), flying);
+  const entry = useApp((a) => a.view.entry);
+  const past = useApp((a) => !!a.past), filming = useApp((a) => !!a.past?.film), air = useRef<((a: Air) => void) | null>(null);
+  const look = useApp((a) => a.look), sight = useApp((a) => a.sight), shut = useApp((a) => a.shut), menu = useApp((a) => a.viewMenu);
+  const filter = useFilter();
+  const [hover, setHover] = useState<{ id: number; x: number; y: number; aim: number | null } | null>(null);
+  const [way, setWay] = useState<{ label: string; color: number; ends: { label: string; ids: number[] }[]; x: number; y: number; of: unknown } | null>(null);
+  const [over, setOver] = useState<number | null>(null);
+  const [some, setSome] = useState<Set<number> | null>(null);
+  const [told, setTold] = useState({ ask: "", answer: "" });
+  const [broken, setBroken] = useState(false);
+
+  useEffect(() => {
+    let s: BrainScene;
+    try {
+      s = new BrainScene(canvas.current!, labels.current!, called.current!, get().look, {
+        hover: (id, x, y, aim) => {
+          const box = canvas.current!.getBoundingClientRect();
+          setHover((h) => (id === null ? (h ? null : h) : h && h.id === id && h.aim === aim && Math.abs(h.x - x - box.left) < 1 && Math.abs(h.y - y - box.top) < 1 ? h : { id, x: x + box.left, y: y + box.top, aim }));
+        },
+        pick: (id) => open(id ?? undefined),
+        told: setTold,
+        air: (a) => air.current?.(a),
+        way: (w, x, y) => {
+          const box = canvas.current!.getBoundingClientRect(), ids = get().brain!.ids;
+          setWay((was) => (!w ? null : was?.of === w && was.x === x + box.left && was.y === y + box.top ? was : { label: w.label, color: typeof w.ink === "number" ? w.ink : -1, ends: was?.of === w ? was.ends : w.ends.map((e) => ({ label: e.label, ids: e.ids.map((i) => ids[i]) })), x: x + box.left, y: y + box.top, of: w }));
+        },
+        take: (w) => { const ids = get().brain!.ids; filterBy({ ids: w.ends.flatMap((e) => e.ids.map((i) => ids[i])), label: `${w.label}, ${w.ends.map((e) => e.label).join(" to ")}` }); },
+      });
+    } catch (e) { console.error(e); setBroken(true); return; }
+    scene.current = s;
+    const off = onLit((ids) => s.pulse(ids));
+    flight.brain.spots = () => s.spots(); flight.brain.away = (on) => s.away(on);
+    const late = onPast((t, spark) => s.setUntil(t, spark));
+    studio.open = (r) => s.film(r);
+    return () => { off(); late(); studio.open = null; s.dispose(); scene.current = null; };
+  }, []);
+  const seen = awake || trip === "out";
+  useEffect(() => { scene.current?.setAwake(seen); if (!awake) { setHover(null); setWay(null); } }, [awake, seen]);
+  // Coming back from a table, its dots fly to where they belong. The brain may well have turned by the time they land.
+  useEffect(() => {
+    if (trip !== "back") return;
+    flight.brain.away(true);
+    flight.fly({ from: flight.placed(), to: flight.brain.spots, ms: 1000, spread: 380, land: () => { flight.brain.away(false); landed(); } });
+  }, [trip]);
+  useEffect(() => { scene.current?.setLook(look); }, [look]);
+
+  // An open note needs the room the menu takes in a small window. The menu folds away for it and comes back after.
+  const crowded = !!entry && size.w < 1080, [asked, setAsked] = useState(false), closed = shut || (crowded && !asked);
+  useEffect(() => { if (!crowded) setAsked(false); }, [crowded]);
+  const panel = sight.on && !closed, wide = size.w > 560;
+  useEffect(() => { scene.current?.setEdges(flying ? { l: 0, r: entry && size.w > 760 ? 400 : 0, t: 0, b: 0 } : { l: !wide ? 24 : panel ? 304 : crowded ? 24 : 240, r: entry && size.w > 760 ? 412 : menu && wide ? 306 : 42, t: 62, b: 96 }); }, [flying, panel, wide, menu, crowded, !entry, size.w > 760]);
+
+  // Colours and counts matter to the layout, names only to labels.
+  const big = useHeld(useGroups(), flying), data = big?.brain ?? brain, sets = big?.folders ?? folders;
+  const shape = sets.map((f) => `${f.id}:${f.color}:${f.count}:${f.name}`).join();
+  const paint = `${look.palette}${look.one}${look.oneAll}${JSON.stringify(look.own)}${look.page}${look.vivid}`;
+  const tint = sight.on ? sight.tint : "folder", even = sight.on ? sight.size : "even", newest = sight.on && sight.newest;
+  useEffect(() => { scene.current?.setData(data, sets, tinting(data, sets, tint), newest, even); }, [data, shape, paint, look.body, look.stem, tint, newest, even]);
+  // A flight goes through the body, so a picture folds back into it first.
+  const goal = sight.on && !flying ? sight.mix : 0;
+  useEffect(() => { scene.current?.fly(flying); if (flying) { setHover(null); setWay(null); } }, [flying]);
+  const plan = JSON.stringify([sight.kind, sight.mode, sight.first, sight.firstOrder, sight.then, sight.thenOrder, sight.counts, sight.scatter, sight.unsorted, sight.keep, sight.merge, sight.split, sight.on]);
+  useEffect(() => { scene.current?.setSight({ ...sight, mix: goal, split: sight.on && sight.split && !flying }, matcher(brain, filter)); }, [plan, filter, data, shape, flying]);
+  useEffect(() => { scene.current?.setMix(goal); }, [goal]);
+  useEffect(() => {
+    const m = over !== null ? (i: number) => data.folder[i] === over : some ? (i: number) => some.has(i) : matcher(brain, filter);
+    scene.current?.setLit(m && ((i) => (m(i) ? 1 : 0)));
+  }, [data, shape, paint, look.body, look.stem, tint, newest, even, filter, over, some]);
+  const known = useMemo(() => new Map<number, number[]>(), [brain]);
+  useEffect(() => {
+    if (!entry) { scene.current?.select(null); return; }
+    let live = true;
+    const had = known.get(entry); if (had) scene.current?.select(entry, had);
+    api<number[]>(`kin?id=${entry}`).then((ids) => { if (had?.join() === ids.join()) return; known.set(entry, ids); if (live) scene.current?.select(entry, ids); }).catch(() => {});
+    return () => { live = false; };
+  }, [entry, brain]);
+  useEffect(() => {
+    if (!look.links && !flying) return;
+    let live = true;
+    api<number[]>("ties").then((pairs) => { if (live) scene.current?.setTies(pairs); }).catch(() => { if (live) scene.current?.setTies(null); });
+    return () => { live = false; };
+  }, [look.links || flying, brain]);
+  // Resting on a dot shows what it is connected to. Passing over one doesn't, so the picture stays calm under a moving hand.
+  const rest = look.ties && hover ? hover.id : null;
+  useEffect(() => {
+    let live = true;
+    const t = setTimeout(async () => {
+      if (rest === null) { scene.current?.tie(null); return; }
+      const ids = known.get(rest) ?? await api<number[]>(`kin?id=${rest}`).catch(() => []);
+      known.set(rest, ids);
+      if (live) scene.current?.tie(rest, ids);
+    }, rest === null ? 90 : 130);
+    return () => { live = false; clearTimeout(t); };
+  }, [rest, known]);
+  const onOver = useCallback((id: number | null) => setOver(id), []);
+
+  const empty = !whole.ids.length;
+  return (
+    <section className={`stage ${trip ? `trip-${trip}` : ""} ${panel ? "with-sight" : sight.on ? "with-shut" : ""} ${filming ? "filming" : flying ? "flying" : ""}`} aria-label="Your brain" ref={box} hidden={!seen}>
+      <canvas ref={canvas} />
+      <div className="ball-names" ref={labels} />
+      <div className="ball-names parts" ref={called} />
+      {broken && <p className="center soft">This window can't draw in 3D. The other views still work.</p>}
+      {!empty && <Studio />}
+      {empty ? <Welcome /> : flying ? <Cockpit hear={air} scene={() => scene.current} /> : filming ? null : (
+        <>
+          {past ? <PastHeading /> : <Heading>{sight.on && closed && !crowded && goal > 0.5 && <Answer {...told} />}</Heading>}
+          {!brain.ids.length && <p className="center soft boxed"><span>No projects in this space yet. Choose them at the bottom of the menu.</span></p>}
+          <div className="under" inert={panel || crowded}><FolderKey onOver={onOver} /></div>
+          {sight.on && <SightPanel told={told} onOver={setSome} shut={closed} flip={() => (crowded && !shut ? setAsked(!asked) : set({ shut: !shut }))} />}
+          <TimeMachine />
+        </>
+      )}
+      {!entry && !flying && !filming && <SlidersButton />}
+      {!entry && !flying && !filming && !empty && !broken && <FlyButton />}
+      {menu && !entry && !flying && !filming && <ViewMenu />}
+      {!flying && !filming && <Tour />}
+      {!flying && hover && hover.aim !== null && hover.aim !== entry && <PeekTip id={hover.aim} x={hover.x} y={hover.y} />}
+      {way && !hover && <WayTip {...way} />}
+    </section>
+  );
+}
+
+function Welcome() {
+  const vault = useApp((a) => a.found?.vaults.filter((v) => v.notes).sort((a, b) => b.notes - a.notes)[0]);
+  const found = useApp((a) => a.found);
+  const imp = useApp((a) => a.server!.importing);
+  useEffect(() => { void detect(); }, []);
+  return (
+    <div className="welcome">
+      <h1>Nothing in here yet</h1>
+      <p>Every message, note and thought you bring in becomes a dot. Each project gets its own colour. It all stays on this computer.</p>
+      {imp ? <p className="soft">Bringing in conversation {num(imp.done)} of {num(imp.total)}</p> : (
+        <div className="row">
+          {!!found?.claudeCode && <button className="solid" onClick={() => api("setting", { key: "live:claude-code", value: "on" }).catch(fail)}>Bring in my {num(found.claudeCode)} Claude Code sessions</button>}
+          {vault && <button className={found?.claudeCode ? "line" : "solid"} onClick={() => importVault(vault.path)}>Import my Obsidian vault</button>}
+          <button className="line" onClick={() => go({ screen: "bring-in" })}>{found?.claudeCode ? "Other sources" : "Bring something in"}</button>
+          <button className="line" onClick={() => api("setting", { key: "sample", value: "on" }).catch(fail)}>Look around a sample</button>
+        </div>
+      )}
+    </div>
+  );
+}

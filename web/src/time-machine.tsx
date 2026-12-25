@@ -1,0 +1,51 @@
+import { useEffect, useMemo, useRef } from "react";
+import { film, leavePast, pace, play, studio } from "./past.ts";
+import { PeriodStrip } from "./strip.tsx";
+import { count, matcher, useApp } from "./store.ts";
+import { filterName } from "./stage.tsx";
+
+/** The weeks at the bottom, and the button that plays them. */
+export function TimeMachine() {
+  const past = useApp((a) => a.past), playing = !!past?.playing;
+  if (past?.film) return null;
+  return (
+    <>
+      {past && (
+        <div className="time-bar">
+          <div className="choices" role="group" aria-label="How long it plays">{[15, 30, 60].map((s) => <button key={s} aria-pressed={past.secs === s} onClick={() => pace(s)}>{s} s</button>)}</div>
+          <button className="line" onClick={() => void film()}>Save as video</button>
+          <button className="line" onClick={leavePast}>Back to today</button>
+        </div>
+      )}
+      <button className="play" aria-label={playing ? "Pause" : "Play your brain from the start"} title={playing ? "Pause" : "Time machine: watch your brain grow"} onClick={play}>
+        <svg width="14" height="14" viewBox="0 0 14 14" fill="currentColor">{playing ? <path d="M2.5 1.5h3v11h-3zM8.5 1.5h3v11h-3z" /> : <path d="M3 1.2v11.6L12.4 7z" />}</svg>
+      </button>
+      <PeriodStrip moving />
+    </>
+  );
+}
+
+/** The day the brain is shown at, in place of the usual heading. */
+export function PastHeading() {
+  const past = useApp((a) => a.past)!, brain = useApp((a) => a.brain)!, filter = useApp((a) => a.view.filter);
+  const m = useMemo(() => matcher(brain, filter), [brain, filter]);
+  const n = brain.ts.reduce((s, t, i) => s + (t <= past.t && (!m || m(i)) ? 1 : 0), 0);
+  return (
+    <div className="heading past">
+      <h1>{new Date(past.t).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}</h1>
+      <span>{count(n)}{m ? ` in ${filterName(filter) || "a selection"}` : ""}</span>
+    </div>
+  );
+}
+
+/** The video while it is being made, just as it will be saved. */
+export function Studio() {
+  const on = useApp((a) => a.past?.film ?? null), box = useRef<HTMLDivElement>(null), going = !!on;
+  useEffect(() => { studio.show = (c) => { if (c) box.current?.replaceChildren(c); else box.current?.replaceChildren(); }; return () => { studio.show = null; }; }, []);
+  return (
+    <div className="studio" hidden={!going}>
+      <div ref={box} />
+      {on && <p role="status"><i style={{ width: `${(on.done / on.of) * 100}%` }} /><span>Saving your video, {Math.round(on.done)} of {Math.round(on.of)} s</span><button className="line" onClick={leavePast}>Cancel</button></p>}
+    </div>
+  );
+}

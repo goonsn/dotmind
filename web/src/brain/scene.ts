@@ -1,0 +1,1423 @@
+import * as THREE from "three";
+import type { Look } from "../../../shared/look.ts";
+import { PULSING, inkOn, worn } from "../../../shared/look.ts";
+import { blend, colorOf, luminance, soften } from "../../../shared/palette.ts";
+import type { Sight } from "../../../shared/sight.ts";
+import type { BrainData, Folder } from "../../../shared/types.ts";
+import { type Arrangement, type Ink, type Tinting, type Way, warm, arrange, strings } from "./arrange.ts";
+import { type Body, bodyOf, nearest } from "./bodies.ts";
+import { regions } from "./shape.ts";
+import { type Tracts, tracts } from "./tracts.ts";
+
+// Where a dot is: on its way between two bodies, between two arrangements, or between the body and the arrangement.
+const PLACE = /* glsl */ `
+  attribute vec3 from, to, alt, was2, apart, tint; attribute vec4 kind; attribute vec3 part; attribute vec3 state;
+  uniform float uTime, uGrow, uMove, uMix, uSwap, uSplit, uBreathe, uPx, uDist, uDepth, uFront, uGap, uBeat;
+  uniform vec3 uPage, uInk, uPulse;
+  float beatAt(float d) { float x = mod(uFront - d, uGap); return exp(-x * 2.6) * smoothstep(0., .14, x); }
+  vec3 place(out float k, out float mv, out float sw) {
+    float turn = fract(kind.z * 7.31);
+    k = smoothstep(0., 1., clamp(uMix * 1.5 - turn * .5, 0., 1.));
+    mv = smoothstep(0., 1., clamp(uMove * 1.4 - turn * .4, 0., 1.));
+    sw = smoothstep(0., 1., clamp(uSwap * 1.4 - turn * .4, 0., 1.));
+    vec3 a = mix(from, to, mv) + apart * uSplit;
+    a *= 1. + .0035 * uBreathe * sin(uTime * .9 + kind.z * 40.);
+    // Dots travel on a slight arc instead of straight through each other.
+    vec3 p = mix(a, mix(was2, alt, sw), k);
+    return p + normalize(a + .001) * sin(k * 3.14159) * .22;
+  }`;
+const VERT = /* glsl */ `
+  ${PLACE}
+  uniform float uNear, uDot, uAlt, uAltWas, uBare, uSpare, uDeep, uAway, uFly, uAlone; uniform bool uHalo;
+  varying vec3 vCol; varying float vA, vPx;
+  void main() {
+    float k, mv, sw;
+    vec3 p = place(k, mv, sw);
+    float real = kind.x, was = kind.y;
+    float born = smoothstep(0., 1., clamp((uGrow * 1.25 - kind.z) * 5., 0., 1.));
+    float lit = clamp(state.x, 0., 1.), here = clamp(state.x + 1., 0., 1.), pulse = state.y, sel = state.z;
+    vec4 view = modelViewMatrix * vec4(p, 1.);
+    float depth = smoothstep(-uDist - .62, -uDist + .5, view.z);
+    float beat = beatAt(kind.w) * uBeat * (1. - k);
+    float body = uDot * mix(mix(.15, .25, uBare) * uSpare, mix(.2, .35, lit) * part.x, real) * mix(was, 1., mv) * here;
+    float laid = real * part.x * mix(uAltWas * part.z, uAlt * part.y, sw);
+    float size = mix(body * 1.25 * uNear, laid * min(uNear, .85), k) * (1. + pulse * .9 + sel * 1.4 + beat * .5) * (1. + .8 * uAlone * lit * real * (1. - sel));
+    // With a note open, what has nothing to do with it goes into the page.
+    float gone = uAlone * (1. - lit * real);
+    vec3 dim = mix(uPage, tint, .24);
+    vec3 rest = mix(mix(uPage, uInk, mix(.2, .85, uBare)), tint, .12 * (1. - uBare));
+    vec3 col = mix(rest, mix(dim, tint, lit), real);
+    col = mix(col, uPulse, beat * .85);
+    col = mix(col, mix(tint, uInk, .55), clamp(pulse + sel, 0., 1.));
+    col = mix(col, uInk, .42 * k * real * lit);
+    col = mix(col, uPage, (1. - depth) * mix(.45 * uDepth * (1. - k + k * uDeep), .86, uFly));
+    // What is still to come is a faint speck where it will be.
+    col = mix(mix(uPage, uInk, .42), col, here);
+    vCol = mix(col, uPage, gone);
+    vA = (pulse * 2. + sel * 1.6 + beat * .5 * real) * (1. - gone);
+    gl_Position = projectionMatrix * view;
+    gl_PointSize = size * born * uPx / -view.z * (uHalo ? 5.2 : 1.);
+    if (!uHalo) gl_PointSize = max(gl_PointSize, mix(mix(1.9, 4.2 * step(.0001, body), here), 2.2 * step(.0001, laid), k) * real * born);
+    // The nearest ones never cover what is behind them.
+    if (!uHalo) gl_PointSize = min(gl_PointSize, mix(uPx * uDot * mix(1.15, 9., uFly), 9999., k));
+    vPx = gl_PointSize;
+    if (born <= 0. || gone > .97 || (size <= 0. && (real < .5 || k > .02)) || uAway * real * state.x > .5 || (uHalo && vA < .02)) gl_Position = vec4(2., 2., 2., 1.);
+  }`;
+const CORE = /* glsl */ `
+  varying vec3 vCol; varying float vPx; uniform int uForm;
+  void main() {
+    vec2 q = abs(gl_PointCoord - .5) * 2.;
+    float r = uForm == 1 ? max(q.x, q.y) * 1.12 : uForm == 2 ? q.x + q.y : length(q);
+    float w = 2. / max(vPx, 1.);
+    float a = 1. - smoothstep(max(.3, 1. - w * 1.5), 1., r);
+    if (uForm == 3) a *= smoothstep(.62 - w, .62 + w * .5, r);
+    if (a < .02) discard;
+    gl_FragColor = vec4(vCol, a);
+  }`;
+const HALO = /* glsl */ `
+  varying vec3 vCol; varying float vA; uniform float uGlow, uLight;
+  void main() {
+    float g = max(0., 1. - length(gl_PointCoord - .5) * 2.);
+    g = g * g * g * vA * uGlow;
+    gl_FragColor = vec4(vCol * g, g * uLight);
+  }`;
+// Nerves are ribbons that always face the eye. A beat runs along them from where they start.
+const NERVE = /* glsl */ `
+  attribute vec3 a, b; attribute vec4 m;
+  uniform float uPx, uWide, uFront, uGap, uTail, uDist, uDepth, uThick;
+  varying float vV, vD, vHalf, vFar, vSeed, vMin;
+  void main() {
+    vec4 va = modelViewMatrix * vec4(a, 1.), vb = modelViewMatrix * vec4(b, 1.);
+    vec2 d = vb.xy / -vb.z - va.xy / -va.z;
+    d = length(d) > 1e-7 ? normalize(d) : vec2(1., 0.);
+    vec4 p = mix(va, vb, position.x);
+    float px = -p.z / uPx;
+    vHalf = max(mix(m.z, m.w, position.x) * .5 * uWide, px * uThick);
+    vMin = px;
+    p.xy += vec2(-d.y, d.x) * position.y * vHalf;
+    vV = position.y; vD = mix(m.x, m.y, position.x); vSeed = m.z * 91.7;
+    vFar = 1. - smoothstep(-uDist - .62, -uDist + .5, p.z);
+    gl_Position = projectionMatrix * p;
+  }`;
+const NERVE_FILL = /* glsl */ `
+  varying float vV, vD, vHalf, vFar, vSeed, vMin;
+  uniform float uFront, uGap, uFaint, uShow, uDepth, uBeatOn; uniform vec3 uNerve, uPulse;
+  void main() {
+    float x = mod(uFront - vD, uGap);
+    float beat = exp(-x * 2.6) * smoothstep(0., .14, x) * uBeatOn;
+    float a = 1. - smoothstep(.45, 1., abs(vV));
+    a *= mix(uFaint, 1., beat) * (1. - vFar * .5 * uDepth) * uShow;
+    if (a < .004) discard;
+    gl_FragColor = vec4(mix(uNerve, uPulse, beat), a);
+  }`;
+// Specks of nerve. Faint at rest, white as the beat passes, then slowly faint again.
+const DUST = /* glsl */ `
+  attribute vec3 speck, face, own; attribute float kind; uniform float uOwn, uHush, uPx, uWide, uFront, uGap, uFaint, uShow, uDist, uDepth, uBeatOn, uSpeck, uStir; uniform vec3 uNerve, uPulse;
+  varying vec3 vCol; varying float vA;
+  void main() {
+    vec4 view = modelViewMatrix * vec4(position, 1.);
+    float x = mod(uFront - speck.x, uGap);
+    float beat = exp(-x * 2.6) * smoothstep(0., .14, x) * uBeatOn;
+    float depth = smoothstep(-uDist - .62, -uDist + .5, view.z);
+    float rest = min(1., uFaint * (.4 + 1.5 * speck.z * speck.z));
+    // A speck where notes are has the colour of their project, and dims when only some of the notes are lit.
+    float mine = kind * uOwn;
+    vCol = mix(mix(uNerve, own, mine), uPulse, beat);
+    rest *= mix(1., mix(.3, 1., max(uHush, 0.)), mine);
+    if (dot(face, face) > .1) rest = min(1., rest * 1.7);
+    // Specks on a surface fade as they turn away, so you never see through a solid shape.
+    float turned = dot(face, face) > .1 ? smoothstep(-.08, .32, dot(normalize(normalMatrix * face), normalize(-view.xyz))) : 1.;
+    vA = mix(rest, min(1., .55 + .6 * speck.z), beat) * uShow * turned * mix(1., .45 + .55 * depth, uDepth);
+    gl_Position = projectionMatrix * view;
+    gl_PointSize = max(2., speck.y * .0082 * uWide * (1. + beat * .55) * uPx / -view.z * uSpeck) * (1. + .28 * uStir);
+    vA = min(1., vA * (1. + .2 * uStir));
+  }`;
+const DUST_FILL = /* glsl */ `
+  varying vec3 vCol; varying float vA;
+  void main() { float a = (1. - smoothstep(.55, 1., length(gl_PointCoord - .5) * 2.)) * vA; if (a < .004) discard; gl_FragColor = vec4(vCol, a); }`;
+/** Every connection, drawn as fine fibres. Each is as dim as the dimmer of the two dots it joins. They hold still: nothing about them depends on time. */
+const STRING = /* glsl */ `
+  attribute vec4 fibre;
+  uniform sampler2D uState, uTint; uniform float uDist, uDepth, uFly, uReach;
+  varying float vA; varying vec3 vC;
+  vec3 hue(float i) { int o = int(i + .5); return texelFetch(uTint, ivec2(o & 1023, o >> 10), 0).rgb; }
+  float lit(float i) { int o = int(i + .5); return texelFetch(uState, ivec2(o & 1023, o >> 10), 0).r; }
+  void main() {
+    vec4 view = modelViewMatrix * vec4(position, 1.);
+    // In flight what counts is how far off a line is, so looking round doesn't change it.
+    float depth = smoothstep(-uDist - .62, -uDist + .5, mix(view.z, -length(view.xyz), uFly)), on = min(lit(fibre.x), lit(fibre.y));
+    // From afar only some of them are drawn. The others come in with the zoom.
+    float here = smoothstep(fibre.w - .05, fibre.w, uReach);
+    // Each end has the colour of its own project, and between two projects one runs into the other.
+    vC = mix(hue(fibre.x), hue(fibre.y), smoothstep(.2, .8, fibre.z));
+    vA = smoothstep(.2, 1., on) * here * mix(mix(1., .25 + .75 * depth, min(1., uDepth)) * (1. - .55 * sin(fibre.z * 3.14159)), depth * depth, uFly);
+    // Drawn just behind their dots, so an end never shows on top of one.
+    gl_Position = projectionMatrix * view;
+    // Right at the eye that sum breaks down and would tear the line, so it fades out there.
+    vec4 back = projectionMatrix * (view - vec4(0., 0., .035 * smoothstep(.04, .3, -view.z), 0.));
+    if (view.z < -.04) gl_Position.z = back.z / back.w * gl_Position.w;
+  }`;
+
+// The fine grain that fills an arrangement. Every speck belongs to an entry: it swells out of it, and dims with it.
+const SAND = /* glsl */ `
+  attribute vec3 seat, face, hue; attribute vec2 seed; attribute float owner;
+  uniform sampler2D uState; uniform float uOn, uOut, uPx, uDist, uDepth, uDeep, uNear, uGrain, uHush, uStir; uniform vec3 uPage, uInk;
+  varying vec3 vCol;
+  void main() {
+    int o = int(owner + .5);
+    float lit = owner < 0. ? uHush : texelFetch(uState, ivec2(o & 1023, o >> 10), 0).r;
+    vec4 view = modelViewMatrix * vec4(mix(seat, position, uOut), 1.);
+    float near = mix(1., clamp((view.z + uDist + .75) / 1.35, 0., 1.), min(1., uDepth) * uDeep);
+    vec3 n = normalMatrix * face; float m = dot(n, n);
+    // A face one long is the skin of a solid. Two long is a ribbon, seen from both sides.
+    // A bit longer than one is a planet, whose far side can not be seen at all.
+    float turned = m < .1 ? 1. : m > 1.3 && m < 1.9 ? smoothstep(.05, .45, n.z) * (.5 + .55 * n.z) : m > 2. ? .2 + .8 * pow(abs(n.z) * .5, .8) : n.z > 0. ? .5 + .5 * n.z : .22;
+    if (owner < -2.5 && m > 1.3 && m < 1.9) turned = min(1., turned * 1.7);
+    float a = turned * (.5 + .5 * seed.x) * (.35 + .65 * near) * clamp(lit + 1., 0., 1.) * mix(.2, 1., clamp(lit, 0., 1.));
+    a = min(1., a * (1. + .2 * uStir)) * uOn;
+    vCol = mix(uPage, mix(hue, uInk, seed.x > .94 ? .44 : .04), a);
+    gl_Position = a < .01 ? vec4(2., 2., 2., 1.) : projectionMatrix * view;
+    gl_PointSize = max(2., (1.15 + .8 * seed.y * seed.y) * uGrain * uNear * uPx / -view.z) * (1. + .32 * uStir);
+  }`;
+const SAND_FILL = /* glsl */ `
+  varying vec3 vCol; uniform vec3 uPage;
+  void main() { float a = 1. - smoothstep(.72, 1., length(gl_PointCoord - .5) * 2.); if (a < .02) discard; gl_FragColor = vec4(mix(uPage, vCol, a), 1.); }`;
+// The thin lines of an arrangement, a set number of pixels wide.
+const STROKE = /* glsl */ `
+  attribute vec3 a, b; attribute vec4 ink; attribute float thick;
+  uniform float uPx, uThick, uDist, uDepth, uDeep, uHush; varying vec4 vInk;
+  void main() {
+    vec4 va = modelViewMatrix * vec4(a, 1.), vb = modelViewMatrix * vec4(b, 1.);
+    vec2 d = vb.xy / -vb.z - va.xy / -va.z;
+    d = length(d) > 1e-7 ? normalize(d) : vec2(1., 0.);
+    vec4 p = mix(va, vb, position.x);
+    float half_ = thick * uThick * -p.z / uPx;
+    p.xy += vec2(-d.y, d.x) * position.y * half_ + d * (position.x - .5) * half_;
+    vInk = vec4(ink.rgb, ink.a * (1. - max(0., -uHush)) * mix(1., .3 + .7 * clamp((p.z + uDist + .75) / 1.35, 0., 1.), min(1., uDepth) * uDeep));
+    gl_Position = projectionMatrix * p;
+  }`;
+
+type RGB = [number, number, number];
+const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as RGB;
+const ease = (t: number) => 1 - (1 - t) ** 3;
+const VIEW = 4.65, TALL = 2 * VIEW * Math.tan((27 * Math.PI) / 360);
+
+export interface Hooks {
+  hover: (id: number | null, x: number, y: number, aim: number | null) => void;
+  pick: (id: number | null) => void;
+  told: (a: { ask: string; answer: string }) => void;
+  /** The line under the pointer, and a click on it. */
+  way: (w: Way | null, x: number, y: number) => void;
+  take: (w: Way) => void;
+  /** Where things are on screen during a flight. */
+  air: (a: Air) => void;
+}
+/** What is close by in a flight. A folder's name floats in the middle of its part of the brain. */
+export interface Air { near: { id: number; x: number; y: number; close: number }[]; names: { id: number; x: number; y: number; seen: number; close: number }[]; aim: number | null; inside: number | null; pace: number }
+/** Words that belong to the picture, for a film of it. */
+export interface Word { text: string; x: number; y: number; w: number; h: number; ax: number; turn: number; kind: string; color: string; seen: number; /** The colour of the dot before it. */ dot?: string }
+/** A part of the body and the name beside it. */
+interface Part { el: HTMLElement; mid: THREE.Vector3; at: THREE.Vector3; pull: THREE.Vector3; own: number[]; color: string; w: number; h: number; on: number; seen: number; off: number; to: number; x: number; y: number; ink?: string }
+interface Reel { w: number; h: number; dpr: number; draw: (picture: HTMLCanvasElement, words: Word[]) => void }
+interface Flight { p: THREE.Vector3; v: THREE.Vector3; yaw: number; pitch: number; toYaw: number; toPitch: number; roll: number; pace: number; keys: Set<string>; leaving: boolean; near: number[]; aim: number; at: number; inside: number; mid: { id: number; p: THREE.Vector3 }[]; press: number[] | null; size: THREE.Vector3 }
+export interface Edges { l: number; r: number; t: number; b: number }
+interface Tag { el: HTMLElement; x: number; y: number; z: number; w: number; h: number; ax: number; ay: number; turn: number; seen: number; color?: string }
+interface Sand { soft: boolean; points: THREE.Points; on: { value: number }; out: { value: number }; deep: { value: number } }
+
+export class BrainScene {
+  private gl: THREE.WebGLRenderer;
+  private scene = new THREE.Scene();
+  private cam = new THREE.PerspectiveCamera(27, 1, 0.1, 60);
+  private rig = new THREE.Group();
+  private geo = new THREE.BufferGeometry();
+  private uni = {
+    uTime: { value: 0 }, uGrow: { value: 0 }, uMove: { value: 1 }, uMix: { value: 0 }, uSwap: { value: 1 }, uSplit: { value: 0 }, uBreathe: { value: 1 }, uPx: { value: 1 }, uDist: { value: 5 }, uDepth: { value: 1 },
+    uFront: { value: 0 }, uGap: { value: 3 }, uBeat: { value: 0 }, uPage: { value: new THREE.Vector3() }, uInk: { value: new THREE.Vector3(1, 1, 1) }, uPulse: { value: new THREE.Vector3(1, 1, 1) },
+    uNear: { value: 1 }, uFly: { value: 0 }, uReach: { value: 0.3 }, uDot: { value: 0.03 }, uAlt: { value: 0.01 }, uAltWas: { value: 0.01 }, uBare: { value: 0 }, uSpare: { value: 1 }, uForm: { value: 0 }, uGlow: { value: 0.3 }, uLight: { value: 0 },
+    uAway: { value: 0 }, uAlone: { value: 0 }, uWide: { value: 1 }, uThick: { value: 1 }, uDeep: { value: 0 }, uStir: { value: 0 }, uOwn: { value: 1 }, uGrain: { value: 0.0026 }, uHush: { value: 1 }, uState: { value: null as THREE.DataTexture | null }, uTint: { value: null as THREE.DataTexture | null }, uFaint: { value: 0.24 }, uShow: { value: 0 }, uSpeck: { value: 1 }, uBeatOn: { value: 1 }, uNerve: { value: new THREE.Vector3(1, 1, 1) },
+  };
+  private links: THREE.LineSegments; private ties: THREE.LineSegments;
+  private wider = 0; private strings: THREE.LineSegments; private pairs: number[] | null = null;
+  private nerves: THREE.Mesh | null = null;
+  private dust: THREE.Points;
+  private drawn: THREE.Mesh;
+  private spare = 0; private core: THREE.Mesh;
+  /** Lines take the place of the specks they are drawn from. */
+  private drawAs() { const on = this.look.nerveStyle === "lines"; if (this.nerves) this.nerves.visible = on; this.dust.geometry.setDrawRange(on ? this.spare : 0, Infinity); }
+  private quiet = false; private drew = ""; private stir = 0; private stood = [0, 0, 0, 0, 1];
+  /** The grain now showing, and the grain of the arrangement before it, which fades away. */
+  private sand: Sand | null = null;
+  private gone: Sand[] = [];
+  private linkFade = 0; private tieFade = 0; private kin: number[] = []; private mixed = 0;
+  /** The line the pointer is on, how far it has lit up, and when it was last looked for. */
+  private line: Way | null = null; private lineOn = 0; private lineWas: Way | null = null; private lineAt = 0; private heldAt = 0;
+  /** The entry the pointer rests on and what it is connected to. */
+  private hot: Set<number> | null = null; private hotAt = -1; private free = 1; private pointedAt = 0; private overAt = [0, 0];
+  /** The dot under the pointer: the chosen one, or one it is connected to. */
+  private aim: number | null = null; private ways: { id: number; at: THREE.Vector3[] }[] = [];
+  private wish: number | null = null; private wishAt = 0; private onWay = 0; private letGo = -1e9;
+  private canvas: HTMLCanvasElement;
+  private labels: HTMLElement;
+  private hooks: Hooks;
+  private raf = 0;
+  private last = 0;
+  private watch: ResizeObserver;
+
+  private look: Look & { rest?: string };
+  private data: BrainData | null = null;
+  private folders: Folder[] = [];
+  private body: Body | null = null;
+  private ids: number[] = [];
+  private at = new Map<number, number>();
+  private home = new Map<number, RGB>();
+  private placed = new Map<number, RGB>();
+  private lit: Float32Array = new Float32Array();
+  private queue: { i: number; t: number }[] = [];
+  private selected = -1;
+  private mixGoal = 0; private splitGoal = 0; private linksGoal = 0; private nerveIn = 0;
+  private sight: { s: Sight; pass: ((i: number) => boolean) | null } | null = null;
+  private layout: Arrangement | null = null;
+  private late = 0;
+  private tags: Tag[] = [];
+  private lineIn = 0;
+
+  /** Where it was last let go. */
+  private faced: number | null = null;
+  private rest = 1;
+  /** The angle an arrangement or a body is first shown from, until it gets there or is turned by hand. */
+  private goal: [number, number] | null = null;
+  private far = 1;
+  private yaw = 0.42; private pitch = 0.1; private zoom = 1; private front = 0; private swing = 0;
+  private panX = 0; private panY = 0;
+  /** The spot of a solid picture that sits in the middle and that it turns around, and whether it is on its way back there. */
+  private at0 = new THREE.Vector3(); private back = false; private stoodAt = new THREE.Vector3();
+  private spin = 0; private tilt = 0; private movedAt = 0;
+  private down: { x: number; y: number; moved: boolean; slide: boolean } | null = null;
+  private mouse: { x: number; y: number } | null = null;
+  private over: number | null = null;
+  private calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  private size = { w: 1, h: 1 };
+  private edges: Edges = { l: 24, r: 24, t: 60, b: 90 };
+  private eased: Edges = { l: 24, r: 24, t: 60, b: 90 };
+  /** The room the arrangement was laid out for, and how much smaller it is drawn since a panel took some of it. */
+  private made = { w: 1, h: 1 }; private fit = 1;
+
+  constructor(canvas: HTMLCanvasElement, labels: HTMLElement, called: HTMLElement, look: Look, hooks: Hooks) {
+    this.canvas = canvas;
+    this.labels = labels; this.called = called;
+    this.hooks = hooks;
+    this.look = worn(look);
+    this.gl = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: "high-performance" });
+    this.gl.outputColorSpace = THREE.LinearSRGBColorSpace;
+    const uniforms = this.uni;
+    const make = (halo: boolean) => new THREE.Points(this.geo, new THREE.ShaderMaterial({
+      uniforms: { ...uniforms, uHalo: { value: halo } }, vertexShader: VERT, fragmentShader: halo ? HALO : CORE,
+      transparent: halo, depthWrite: !halo, alphaToCoverage: !halo, premultipliedAlpha: halo,
+      ...(halo ? { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor } : { blending: THREE.NoBlending }),
+    }));
+    const core = make(false), halo = make(true);
+    halo.renderOrder = 4;
+    this.strings = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, uniforms: { ...uniforms, uOn: { value: 0 } }, vertexShader: STRING,
+      fragmentShader: "varying float vA; varying vec3 vC; uniform float uOn; void main(){ float a = min(1., vA * uOn); if (a < .003) discard; gl_FragColor = vec4(vC, a); }",
+    }));
+    this.strings.renderOrder = 1;
+    this.drawn = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { ...uniforms, uOn: { value: 0 } }, vertexShader: STROKE,
+      fragmentShader: "varying vec4 vInk; uniform float uOn; void main(){ gl_FragColor = vec4(vInk.rgb, vInk.a * uOn); }",
+    }));
+    this.drawn.renderOrder = 2;
+    this.links = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, depthTest: false, uniforms: { uOn: { value: 0 }, uInk: uniforms.uInk },
+      vertexShader: "attribute float along; attribute vec3 dye; varying float v; varying vec3 vC; void main(){ v = along; vC = dye; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }",
+      fragmentShader: "varying float v; varying vec3 vC; uniform float uOn; void main(){ if (v > uOn) discard; gl_FragColor = vec4(vC, .85); }",
+    }));
+    this.links.renderOrder = 5;
+    this.ties = new THREE.LineSegments(new THREE.BufferGeometry(), (this.links.material as THREE.ShaderMaterial).clone());
+    (this.ties.material as THREE.ShaderMaterial).uniforms.uInk = uniforms.uInk; this.ties.renderOrder = 5; this.ties.visible = false;
+    for (const o of [core, halo, this.strings, this.drawn, this.links, this.ties]) { o.frustumCulled = false; this.rig.add(o); }
+    this.dust = new THREE.Points(new THREE.BufferGeometry(), new THREE.ShaderMaterial({ uniforms, vertexShader: DUST, fragmentShader: DUST_FILL, transparent: true, depthWrite: false }));
+    this.dust.frustumCulled = false;
+    this.dust.renderOrder = 1;
+    this.rig.add(this.dust);
+    this.core = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ colorWrite: false }));
+    this.core.frustumCulled = false; this.core.renderOrder = -1; this.core.visible = false;
+    this.rig.add(this.core);
+    this.scene.add(this.rig);
+    if (this.calm) this.uni.uGrow.value = 1;
+    this.setLook(look);
+
+    canvas.addEventListener("pointerdown", this.onDown);
+    canvas.addEventListener("pointermove", this.onMove);
+    canvas.addEventListener("pointerup", this.onUp);
+    canvas.addEventListener("pointercancel", this.onDrop);
+    canvas.addEventListener("pointerleave", this.onLeave);
+    canvas.addEventListener("wheel", this.onWheel, { passive: false });
+    canvas.addEventListener("contextmenu", this.onMenu);
+    canvas.addEventListener("mousedown", this.onMiddle);
+    this.watch = new ResizeObserver(() => this.resize());
+    this.watch.observe(canvas.parentElement!);
+    this.resize();
+    this.raf = requestAnimationFrame(this.frame);
+    // The planets take a moment to work out, so that happens while nothing else does.
+    const idle = (t: IdleDeadline) => { if (!warm(() => t.timeRemaining() > 1)) this.idle = requestIdleCallback(idle); };
+    this.idle = requestIdleCallback(idle);
+  }
+  private idle = 0;
+
+  dispose() {
+    cancelIdleCallback(this.idle);
+    cancelAnimationFrame(this.raf);
+    clearTimeout(this.late); clearTimeout(this.wider); clearTimeout(this.spinTimer);
+    this.watch.disconnect();
+    for (const [n, f] of [["pointerdown", this.onDown], ["pointermove", this.onMove], ["pointerup", this.onUp], ["pointercancel", this.onDrop], ["pointerleave", this.onLeave], ["wheel", this.onWheel], ["contextmenu", this.onMenu], ["mousedown", this.onMiddle]] as const) this.canvas.removeEventListener(n, f as EventListener);
+    this.labels.replaceChildren(); this.called.replaceChildren();
+    for (const g of [this.geo, this.strings.geometry, this.drawn.geometry, this.links.geometry, this.ties.geometry, this.dust.geometry, this.stars?.geometry, this.nerves?.geometry, this.sand?.points.geometry, ...this.gone.map((x) => x.points.geometry)]) g?.dispose();
+    this.uni.uState.value?.dispose(); this.uni.uTint.value?.dispose();
+    this.gl.dispose();
+    this.gl.forceContextLoss();
+  }
+
+  /** Nothing is drawn while another page covers the brain. */
+  setAwake(on: boolean) {
+    cancelAnimationFrame(this.raf);
+    this.raf = 0;
+    if (on) { this.last = performance.now(); this.resize(); this.raf = requestAnimationFrame(this.frame); }
+  }
+
+  setLook(raw: Look) {
+    const l = worn(raw);
+    const u = this.uni, ink = l.text || inkOn(l.page), pulse = l.pulseColor || ink;
+    const redraw = l.page !== this.look.page || l.text !== this.look.text || l.lines !== this.look.lines || l.palette !== this.look.palette || l.one !== this.look.one || l.rest !== this.look.rest || l.vivid !== this.look.vivid;
+    this.look = l;
+    this.gl.setClearColor(new THREE.Color().setRGB(...rgb(l.page)), 1);
+    u.uPage.value.set(...rgb(l.page)); u.uInk.value.set(...rgb(ink)); u.uPulse.value.set(...rgb(pulse)); this.tone();
+    u.uLight.value = luminance(l.page) > 0.3 ? 1 : 0;
+    u.uBreathe.value = l.breathe; u.uDepth.value = l.depth * (u.uLight.value ? 0.55 : 1); u.uSpare.value = Math.sqrt(l.spare); u.uGlow.value = 0.3 * l.glow;
+    u.uForm.value = ["round", "square", "diamond", "ring"].indexOf(l.dotForm);
+    u.uWide.value = l.nerveWidth; u.uFaint.value = l.nerveFaint; u.uBeatOn.value = l.pulse && PULSING.includes(l.body) ? 1 : 0;
+    this.drawAs();
+    u.uGap.value = l.pulseEvery * 0.9 * l.pulseSpeed;
+    this.linksGoal = l.links ? l.linkFaint : 0;
+    this.sizes();
+    this.settle();
+    if (redraw && this.layout) this.draw();
+  }
+  /** Specks have the colour of the text or of the projects, until you choose one. */
+  private tone() { this.uni.uOwn.value = this.look.nerveColor ? 0 : 1; this.uni.uNerve.value.set(...rgb(this.look.nerveColor || this.look.rest || this.look.text || inkOn(this.look.page))); }
+  private sizes() {
+    // A small record, or a pale page, gets bigger dots so it never looks washed out.
+    const few = !this.ids.length ? 1 : Math.max(1, Math.min(2, Math.sqrt(1100 / Math.max(60, this.ids.length))));
+    this.uni.uDot.value = (this.body?.gap ?? 0.03) * 0.9 * this.look.dotSize * few * (this.uni.uLight.value ? 1.3 : 1);
+    if (this.layout) this.uni.uAlt.value = this.speck(this.layout.dot);
+    this.uni.uGrain.value = (1.3 * TALL / this.size.h) * this.look.dotSize;
+    this.uni.uBeat.value = this.look.pulse && PULSING.includes(this.look.body) ? 1 : 0;
+  }
+
+  /** Entries stay small in an arrangement, because the grain does the filling. */
+  private speck = (dot: number) => Math.min(dot, (3.5 * TALL) / this.size.h) * this.look.dotSize;
+
+  /** The names beside the parts of the body, each just outside its own part. */
+  private called: HTMLElement; private parts: Part[] = []; private calling = 0; private countedAt = 0;
+  private nameParts(t: Tinting) {
+    const to = this.geo.getAttribute("to").array, ap = this.geo.getAttribute("apart").array, flip = this.body?.mirror ?? -1, n = t.of.length;
+    const mids = t.keys.map(() => new THREE.Vector3()), all = new THREE.Vector3(), own: number[][] = t.keys.map(() => []);
+    for (let i = 0; i < n; i++) { const v = new THREE.Vector3(to[i * 3], to[i * 3 + 1], to[i * 3 + 2]); mids[t.of[i]]?.add(v); all.add(v); own[t.of[i]]?.push(i); }
+    all.divideScalar(Math.max(1, n));
+    this.called.replaceChildren(); this.parts = [];
+    this.called.classList.toggle("many", t.keys.length > 12);
+    t.keys.map((k, g) => ({ k, g })).filter(({ g }) => own[g].length).sort((a, b) => own[b.g].length - own[a.g].length).forEach(({ k, g }) => {
+      const mid = mids[g].divideScalar(own[g].length), out = mid.clone().sub(all);
+      // Both halves of a brain share one name, on the line between them, so it stays put while the brain turns.
+      if (flip >= 0) { mid.setComponent(flip, 0); out.setComponent(flip, 0); }
+      if (out.length() < 0.02) out.set(0, 1, 0);
+      out.normalize();
+      const reach = own[g].map((i) => (to[i * 3] - mid.x) * out.x + (to[i * 3 + 1] - mid.y) * out.y + (to[i * 3 + 2] - mid.z) * out.z).sort((a, b) => a - b);
+      const pull = new THREE.Vector3(); for (const i of own[g]) pull.add(new THREE.Vector3(ap[i * 3], ap[i * 3 + 1], ap[i * 3 + 2])); pull.divideScalar(own[g].length); if (flip >= 0) pull.setComponent(flip, 0);
+      const el = document.createElement("span"), dot = document.createElement("i"), color = colorOf(k.color);
+      dot.style.background = color; el.append(dot, k.label); el.style.opacity = "0"; this.called.append(el);
+      this.parts.push({ el, mid: mid.clone(), at: mid.addScaledVector(out, reach[Math.floor((reach.length - 1) * 0.94)] + 0.03), pull, own: own[g], color, w: 0, h: 0, on: 1, seen: -1, off: 0, to: 0, x: 0, y: 0 });
+    });
+  }
+  private callOut(dt: number, now: number, flat: number) {
+    const near = (k: number) => 1 - Math.exp(-dt * k), want = this.look.names && !this.flight ? 1 : 0;
+    this.calling += (want - this.calling) * near(6);
+    const shown = this.calling * Math.max(0, 1 - flat * 3) * Math.min(1, this.uni.uMove.value * 1.5) * Math.min(1, this.uni.uGrow.value);
+    this.called.style.visibility = shown > 0.01 ? "visible" : "hidden";
+    if (shown <= 0.01) return;
+    this.called.style.opacity = String(Math.round(shown * 100) / 100);
+    // A part that is dimmed keeps a faint name. One with nothing in it yet has none.
+    if (now - this.countedAt > 120) { this.countedAt = now; const ts = this.data!.ts; for (const p of this.parts) { let born = 0, lit = 0; for (const i of p.own) if (ts[i] <= this.until) { born++; if (this.lit[i] >= 0.5) lit++; } p.on = !born ? 0 : lit ? 1 : 0.22; } }
+    // Close up the edge of a part is out of the window, so its name moves to the middle of it.
+    const { w, h } = this.size, e = this.eased, v = new THREE.Vector3(), close = ease(Math.max(0, Math.min(1, (this.zoom - 1.25) / 1.1))), c = new THREE.Vector3().applyMatrix4(this.rig.matrixWorld).project(this.cam), cx = (c.x * 0.5 + 0.5) * w, cy = (0.5 - c.y * 0.5) * h, taken: number[][] = [];
+    // Among big dots a name needs its own ground to stay readable.
+    const boxed = this.zoom > 1.5; if (this.called.classList.contains("close") !== boxed) { this.called.classList.toggle("close", boxed); for (const p of this.parts) p.w = 0; }
+    for (const p of this.parts) {
+      if (!p.w) { p.w = p.el.offsetWidth; p.h = p.el.offsetHeight; }
+      v.copy(p.at).lerp(p.mid, close).addScaledVector(p.pull, this.uni.uSplit.value).applyMatrix4(this.rig.matrixWorld).project(this.cam);
+      const x = (v.x * 0.5 + 0.5) * w, y = (0.5 - v.y * 0.5) * h, lean = (d: number, over: number) => 0.5 - 0.5 * (1 - close) * Math.max(-1, Math.min(1, d / over));
+      const x0 = Math.max(Math.max(8, e.l + 2), Math.min(w - Math.max(8, e.r + 2) - p.w, x - lean(x - cx, w * 0.12) * p.w)), y0 = Math.max(56, Math.min(h - 104 - p.h, y - lean(y - cy, h * 0.1) * p.h));
+      // Names make way for each other, and stay where they went until their own place is well clear again.
+      const fits = (d: number, room: number) => !taken.some((q) => x0 < q[2] + 6 && x0 + p.w + 6 > q[0] && y0 + d < q[3] + room && y0 + d + p.h + room > q[1]);
+      let to: number | null = p.on === 0 ? 0 : fits(0, p.to ? 7 : 1) ? 0 : fits(p.to, 1) ? p.to : null;
+      for (let s = 1; to === null && s < 7; s++) { if (fits(s * (p.h + 2), 1)) to = s * (p.h + 2); else if (fits(-s * (p.h + 2), 1)) to = -s * (p.h + 2); }
+      if (to !== null && p.on) taken.push([x0, y0 + to, x0 + p.w, y0 + to + p.h]);
+      p.to = to ?? p.to; p.off += (p.to - p.off) * near(7);
+      const off = x < -40 || x > w + 40 || y < 20 || y > h - 60, seen = to === null || off || this.focus ? 0 : p.on * (this.hot ? 0.3 : 1);
+      if (seen !== p.seen) { p.seen = seen; p.el.style.opacity = String(seen); }
+      p.x = x0; p.y = y0 + p.off;
+      p.el.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px)`;
+    }
+  }
+
+  /** Lays the record out over the body. Entries that were already there glide to their new place. */
+  setData(d: BrainData, folders: Folder[], t: Tinting, newest: boolean, size: Sight["size"]) {
+    const count = d.ids.length;
+    // Spare dots keep the outline whole while the record is small. Steps keep the cloud steady as it grows.
+    const n = Math.ceil((count * 1.12 + Math.max(count * 0.1, 2800 - count * 2)) / 400) * 400;
+    const body = bodyOf(this.look.body, n, this.look.stem);
+    const G = Math.max(1, t.keys.length);
+    const sizes = Array.from({ length: G }, (_, k) => (t.keys[k]?.n ?? 0) + Math.max(12, count * 0.012));
+    const own = this.patch(body, n, sizes);
+
+    // Each patch fills from the base outwards, oldest first unless asked the other way round.
+    const spots: number[][] = Array.from({ length: G }, () => []);
+    for (let i = 0; i < n; i++) spots[own[i]].push(i);
+    const order = d.ids.map((_, i) => i).sort((a, b) => (newest ? d.ts[b] - d.ts[a] : d.ts[a] - d.ts[b]));
+    const members: number[][] = Array.from({ length: G }, () => []);
+    for (const e of order) members[t.of[e]].push(e);
+    const place = new Int32Array(count).fill(-1);
+    const free = new Set<number>();
+    const spill: [number, number][] = [];
+    members.forEach((list, g) => {
+      // With room to spare, entries spread through the patch so its colour fills it.
+      const where = spots[g].sort((a, b) => body.along[a] - body.along[b]);
+      const step = Math.max(1, where.length / Math.max(1, list.length));
+      const used = new Set<number>();
+      list.forEach((e, j) => {
+        const w = where[Math.floor(j * step)];
+        if (w === undefined || used.has(w)) spill.push([e, where[0] ?? 0]); else { place[e] = w; used.add(w); }
+      });
+      for (const w of where) if (!used.has(w)) free.add(w);
+    });
+    for (const [e, near] of spill) {
+      let best = -1, low = Infinity;
+      for (const w of free) {
+        const dd = (body.pos[w * 3] - body.pos[near * 3]) ** 2 + (body.pos[w * 3 + 1] - body.pos[near * 3 + 1]) ** 2;
+        if (dd < low) { low = dd; best = w; }
+      }
+      if (best < 0) break;
+      free.delete(best);
+      place[e] = best;
+    }
+
+    // Split pulls the patches away from the middle.
+    const mid = Array.from({ length: G }, () => [0, 0, 0, 0]);
+    for (let i = 0; i < n; i++) { const m = mid[own[i]]; for (let k = 0; k < 3; k++) m[k] += body.pos[i * 3 + k]; m[3]++; }
+    const pull = mid.map((m, g): RGB => {
+      const v = [m[0] / (m[3] || 1), m[1] / (m[3] || 1), m[2] / (m[3] || 1)], l = Math.hypot(...v), a = g * 2.4;
+      return l > 0.06 ? [v[0] / l * 0.34, v[1] / l * 0.34, v[2] / l * 0.34] : [Math.cos(a) * 0.3, Math.sin(a) * 0.3, 0];
+    });
+
+    const ghosts = [...free], total = count + ghosts.length;
+    const F = (k: number) => new Float32Array(total * k);
+    const from = F(3), to = F(3), alt = F(3), was2 = F(3), apart = F(3), tint = F(3), kind = F(4), part = F(3), state = F(3);
+    const colors = t.keys.map((g) => rgb(colorOf(g.color))), grey = rgb(colorOf(-1));
+    const moved = this.home.size > 0;
+    const home = new Map<number, RGB>();
+    const now = Date.now(), wide = d.ts.reduce((lo, x) => Math.min(lo, x), now);
+    const put = (i: number, w: number, g: number, e: number) => {
+      const p: RGB = [body.pos[w * 3], body.pos[w * 3 + 1], body.pos[w * 3 + 2]];
+      const real = e >= 0, id = real ? d.ids[e] : 0;
+      const old = real ? this.home.get(id) : undefined;
+      const side = body.mirror >= 0 && p[body.mirror] < 0 ? -1 : 1, q: RGB = [...pull[g]];
+      if (body.mirror >= 0) q[body.mirror] = Math.abs(q[body.mirror]) * side;
+      to.set(p, i * 3); from.set(old ?? p, i * 3); alt.set(this.placed.get(id) ?? p, i * 3); was2.set(this.placed.get(id) ?? p, i * 3); apart.set(q, i * 3);
+      tint.set(colors[g] ?? grey, i * 3);
+      const scale = !real || size === "even" ? 1 : size === "length" ? Math.min(1.9, 0.5 + 0.19 * Math.log2(1 + d.size[e] / 12)) : 0.55 + 1.1 * ((d.ts[e] - wide) / Math.max(1, now - wide)) ** 2;
+      kind.set([real ? 1 : 0, !moved || old ? 1 : 0, Math.min(1, Math.max(0, body.along[w] / body.reach)), body.along[w]], i * 4);
+      part.set([scale, real && this.placed.has(id) ? 1 : 0, 0], i * 3);
+      state[i * 3] = old && this.lit.length ? this.lit[this.at.get(id) ?? 0] : 1;
+      if (real) home.set(id, p);
+    };
+    // Dots keep the order of the record, so an index means the same everywhere.
+    for (let e = 0; e < count; e++) put(e, Math.max(0, place[e]), t.of[e], e);
+    ghosts.forEach((w, k) => put(count + k, w, own[w], -1));
+
+    this.geo.dispose();
+    const set = (name: string, a: Float32Array, k: number) => { const b = new THREE.BufferAttribute(a, k); this.geo.setAttribute(name, b); return b; };
+    set("position", to, 3); set("from", from, 3); set("to", to, 3); set("alt", alt, 3); set("was2", was2, 3); set("apart", apart, 3); set("tint", tint, 3); set("kind", kind, 4); set("part", part, 3);
+    set("state", state, 3).setUsage(THREE.DynamicDrawUsage);
+
+    if (this.body !== body) { this.faced = null; this.wire(body); }
+    const close = nearest(body);
+    if (close) {
+      const paint = new Uint8Array(close.length * 3), ink = rgb(this.look.rest || this.look.text || inkOn(this.look.page));
+      close.forEach((w, j) => { if (w >= 0) paint.set((colors[own[w]] ?? ink).map((v) => Math.round(v * 255)), j * 3); });
+      this.dust.geometry.setAttribute("own", new THREE.BufferAttribute(paint, 3, true));
+    }
+    const picked = this.selected >= 0 ? this.ids[this.selected] : -1;
+    // New colours alone leave the fibres where they are.
+    const still = this.body === body && this.home.size === home.size && d.ids.every((id) => { const a = this.home.get(id), b = home.get(id)!; return !!a && a[0] === b[0] && a[1] === b[1] && a[2] === b[2]; }) && d.ids.every((id, i) => this.ids[i] === id);
+    this.body = body;
+    this.tone();
+    this.data = d;
+    this.folders = folders;
+    this.home = home;
+    this.ids = d.ids;
+    this.at = new Map(d.ids.map((id, i) => [id, i]));
+    if (!still) this.spun = "";
+    this.selected = this.at.get(picked) ?? -1;
+    this.lit = new Float32Array(count).fill(1);
+    this.refocus();
+    this.uni.uState.value?.dispose();
+    const lanes = Math.max(1, Math.ceil(count / 1024));
+    this.uni.uState.value = new THREE.DataTexture(new Float32Array(lanes * 1024).fill(1), 1024, lanes, THREE.RedFormat, THREE.FloatType);
+    this.uni.uState.value.needsUpdate = true;
+    const dye = new Uint8Array(lanes * 4096);
+    for (let i = 0; i < count; i++) for (let k = 0; k < 3; k++) dye[i * 4 + k] = Math.round(tint[i * 3 + k] * 255);
+    this.uni.uTint.value?.dispose();
+    this.uni.uTint.value = new THREE.DataTexture(dye, 1024, lanes);
+    this.uni.uTint.value.needsUpdate = true;
+    this.queue = [];
+    this.nameParts(t);
+    this.uni.uBare.value = count ? Math.max(0, 0.55 - count / 500) : 1;
+    this.uni.uMove.value = moved && !this.calm ? 0 : 1;
+    this.sizes();
+    // The arrangement usually changes along with the record, so it is made once, after both are known.
+    this.owed = true;
+    queueMicrotask(() => { if (this.owed && this.sight) this.arrange(false); });
+  }
+  private owed = false; private patches: { body: Body; key: string; own: Int16Array }[] = [];
+  /** Which patch of the body each spot belongs to. The last few are kept, so switching back is instant. */
+  private patch(body: Body, n: number, sizes: number[]) {
+    const key = sizes.join(), known = this.patches.find((p) => p.body === body && p.key === key);
+    if (known) return known.own;
+    const own = regions({ n, pos: body.lay ?? body.pos, mirror: body.mirror === 0 && body.lay ? 2 : body.mirror, whole: !["brain", "spine", "nerves"].includes(this.look.body) }, sizes);
+    this.patches = [{ body, key, own }, ...this.patches].slice(0, 6);
+    return own;
+  }
+
+  /** The nerves that belong to this body. */
+  private wire(body: Body) {
+    if (this.nerves) { this.rig.remove(this.nerves); this.nerves.geometry.dispose(); (this.nerves.material as THREE.Material).dispose(); this.nerves = null; }
+    this.nerveIn = 0;
+    this.dust.geometry.dispose();
+    this.dust.geometry = new THREE.BufferGeometry();
+    this.dust.geometry.setAttribute("position", new THREE.BufferAttribute(body.dust.pos, 3)); this.dust.geometry.setAttribute("speck", new THREE.BufferAttribute(body.dust.speck, 3)); this.dust.geometry.setAttribute("face", new THREE.BufferAttribute(body.dust.face, 3)); this.dust.geometry.setAttribute("kind", new THREE.BufferAttribute(body.dust.kind, 1));
+    this.dust.visible = body.dust.n > 0;
+    this.core.geometry.dispose(); this.core.geometry = new THREE.BufferGeometry();
+    this.back = true;
+    if (body.core) this.core.geometry.setAttribute("position", new THREE.BufferAttribute(body.core, 3));
+    this.spare = body.spare ?? 0; this.drawAs();
+    const s = body.strands;
+    if (!s.n) return;
+    const g = new THREE.InstancedBufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute([0, -1, 0, 1, -1, 0, 1, 1, 0, 0, 1, 0], 3));
+    g.setIndex([0, 1, 2, 0, 2, 3]);
+    g.setAttribute("a", new THREE.InstancedBufferAttribute(s.a, 3)); g.setAttribute("b", new THREE.InstancedBufferAttribute(s.b, 3)); g.setAttribute("m", new THREE.InstancedBufferAttribute(s.m, 4));
+    g.instanceCount = s.n;
+    this.nerves = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: this.uni, vertexShader: NERVE, fragmentShader: NERVE_FILL, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+    this.nerves.frustumCulled = false;
+    this.nerves.renderOrder = 1;
+    this.nerves.visible = this.look.nerveStyle === "lines";
+    this.rig.add(this.nerves);
+  }
+
+  setSight(s: Sight, pass: ((i: number) => boolean) | null) {
+    const fresh = !this.sight || this.sight.s.kind !== s.kind || this.sight.s.mode !== s.mode;
+    this.sight = { s, pass };
+    this.splitGoal = s.split ? 1 : 0;
+    this.setMix(s.mix);
+    if (fresh) { this.faced = null; this.panX = this.panY = 0; this.back = true; if (s.mix > 0.5) this.zoom = 1; }
+    this.arrange(true);
+    if (fresh) this.stand();
+  }
+  setMix(v: number) { const was = this.mixGoal > 0.5; this.mixGoal = v; if (was !== v > 0.5) { this.back = true; this.stand(); } }
+  /** Turns to the side a drawing or a body is best seen from. */
+  private stand() {
+    this.faced = null; this.spin = this.tilt = this.swing = this.rest = 0;
+    this.goal = this.mixGoal > 0.5 ? (this.solid() ? this.layout!.face : null) : [this.front0(), 0.1];
+  }
+  private front0() { const b = this.look.body; return b === "nerves" || b === "spine" ? 0 : b === "lungs" ? 0.04 : b === "eye" ? 0.2 : 0.42; }
+  setEdges(e: Edges) {
+    if (this.reel) { this.set!.edges = e; return; }
+    if (JSON.stringify(e) === JSON.stringify(this.edges)) return;
+    this.edges = e;
+    // With a panel gone there can be far more room than the picture was laid out for. Then it spreads out into it.
+    clearTimeout(this.wider);
+    this.wider = window.setTimeout(() => { const now = this.room(); if (this.layout && Math.max(this.made.w / now.w, this.made.h / now.h) < 0.85) this.arrange(true); }, 260);
+  }
+  /** The picture only scales when a panel or the window changes. It is laid out again once a window of another shape has settled, in one step. */
+  private soon() {
+    clearTimeout(this.late);
+    this.late = window.setTimeout(() => {
+      const now = this.room(), a = this.made.w / this.made.h, b = now.w / now.h;
+      if (!this.layout || Math.abs(Math.log(a / b)) > 0.12) this.arrange(false);
+    }, 220);
+  }
+  /** Where the picture may go. In a narrow window the panels lie over it. */
+  private clear(): Edges { const e = this.edges; return this.size.w - e.l - e.r < 260 ? { ...e, l: 20, r: 20 } : e; }
+  private room() { const { w, h } = this.size, e = this.clear(), px = TALL / h; return { w: Math.max(260, w - e.l - e.r - (e === this.edges ? 24 : 0)) * px, h: Math.max(180, h - e.t - e.b - 16) * px, px }; }
+
+  private arrange(glide: boolean) {
+    if (!this.data || !this.sight || !this.ids.length) return;
+    this.owed = false;
+    const s = this.sight.s, room = this.room();
+    const a = arrange(this.data, this.folders, s, this.sight.pass, room);
+    // Laid out for another shape of window, it starts at the size it was drawn at.
+    this.made = room; if (!glide || !this.layout) this.fit = 1;
+    this.mark(null); this.lineWas = null; this.lineOn = 0;
+    const old = this.layout;
+    const alt = this.geo.getAttribute("alt") as THREE.BufferAttribute, was2 = this.geo.getAttribute("was2") as THREE.BufferAttribute, part = this.geo.getAttribute("part") as THREE.BufferAttribute, to = this.geo.getAttribute("to").array;
+    const n = this.ids.length, sw = this.uni.uSwap.value;
+    for (let i = 0; i < n; i++) {
+      if (glide && old) {
+        for (let k = 0; k < 3; k++) was2.array[i * 3 + k] += (alt.array[i * 3 + k] - was2.array[i * 3 + k]) * sw;
+        part.array[i * 3 + 2] += (part.array[i * 3 + 1] - part.array[i * 3 + 2]) * sw;
+      } else if (old) part.array[i * 3 + 2] = 1;
+      part.array[i * 3 + 1] = a.on[i];
+      for (let k = 0; k < 3; k++) alt.array[i * 3 + k] = a.on[i] ? a.pos[i * 3 + k] : old ? was2.array[i * 3 + k] : to[i * 3 + k];
+      this.placed.set(this.ids[i], [alt.array[i * 3], alt.array[i * 3 + 1], alt.array[i * 3 + 2]]);
+    }
+    alt.needsUpdate = was2.needsUpdate = part.needsUpdate = true;
+    this.uni.uAltWas.value = old ? this.uni.uAltWas.value + (this.uni.uAlt.value - this.uni.uAltWas.value) * sw : this.speck(a.dot);
+    this.uni.uAlt.value = this.speck(a.dot);
+    // The same graph with newer entries or in a new space: the old specks melt into the new ones, and nothing goes dark.
+    const key = JSON.stringify([s.kind, s.mode, s.first, s.firstOrder, s.then, s.thenOrder, s.counts, s.scatter, s.unsorted, s.keep, s.merge]);
+    this.quiet = !!old && !this.calm && key === this.drew && this.mixGoal > 0.5 && (this.quiet || this.uni.uSwap.value >= 1);
+    this.drew = key;
+    const move = glide && !!old && !this.calm;
+    this.uni.uSwap.value = move ? 0 : 1;
+    this.layout = a;
+    if (!this.quiet && move) this.lineIn = 0;
+    this.pour(move);
+    this.draw();
+    this.hooks.told({ ask: a.ask, answer: a.answer });
+    if (this.selected >= 0) { this.refocus(); this.linkFade = 0; }
+    this.tie(null);
+  }
+
+  /** The thin lines and the words of an arrangement. */
+  private draw() {
+    const a = this.layout!, l = this.look, ink = rgb(l.rest || l.lines || l.text || inkOn(l.page));
+    const of = (k: Ink) => (k === "ink" ? ink : k === "up" ? rgb("#2fd07a") : k === "down" ? rgb("#ff5a4e") : rgb(colorOf(k)));
+    const n = a.strength.length, c = new Float32Array(n * 4), g = new THREE.InstancedBufferGeometry();
+    a.strength.forEach((v, i) => c.set([...of(a.inks[i]), Math.min(1, v)], i * 4));
+    g.setAttribute("position", new THREE.Float32BufferAttribute([0, -1, 0, 1, -1, 0, 1, 1, 0, 0, 1, 0], 3));
+    g.setIndex([0, 1, 2, 0, 2, 3]);
+    const ends = new THREE.InstancedInterleavedBuffer(new Float32Array(a.lines), 6);
+    g.setAttribute("a", new THREE.InterleavedBufferAttribute(ends, 3, 0)); g.setAttribute("b", new THREE.InterleavedBufferAttribute(ends, 3, 3));
+    g.setAttribute("ink", new THREE.InstancedBufferAttribute(c, 4)); g.setAttribute("thick", new THREE.InstancedBufferAttribute(Float32Array.from(a.strength, (v) => (v > 1 ? 2.5 : v > 0.7 ? 1.35 : 0.9)), 1));
+    g.instanceCount = n;
+    this.drawn.geometry.dispose();
+    this.drawn.geometry = g;
+
+    this.tags = [];
+    this.labels.replaceChildren();
+    // In order of weight: where two labels would overlap, the one for more entries stays.
+    for (const t of [...a.labels].sort((x, y) => y.rank - x.rank).slice(0, 160)) {
+      const el = document.createElement("span");
+      el.className = t.kind;
+      el.textContent = t.text;
+      if (t.ids) { const own = new Set(t.ids); 
+        // Only a hand that points at a name counts, not a name that drifts under a resting one.
+        let on = false;
+        el.onmousemove = (e) => { if (!on && !e.buttons && (e.movementX || e.movementY)) { on = true; this.hint(own); } };
+        el.onmouseleave = () => { if (on) { on = false; this.hint(null); } };
+      }
+      this.labels.append(el);
+      this.tags.push({ el, x: t.x, y: t.y, z: t.z, w: 0, h: 0, ax: t.a === 0 ? 0.5 : t.a < 0 ? 1 : 0, ay: t.up === 1 ? 1 : t.up === -1 ? 0 : 0.5, turn: t.turn, seen: -1 });
+    }
+    for (const t of this.tags) { t.w = t.el.offsetWidth; t.h = t.el.offsetHeight; }
+  }
+
+  /** Fills the arrangement with its grain. The grain that was there fades out. */
+  private pour(glide: boolean) {
+    const a = this.layout!, n = a.grainOf.length, tint = this.geo.getAttribute("tint").array, ink = this.uni.uInk.value.toArray(), up = rgb("#2fd07a"), down = rgb("#ff5a4e");
+    const seat = new Float32Array(n * 3), hue = new Uint8Array(n * 3), seed = new Uint8Array(n * 2);
+    let r = 7;
+    const rnd = () => (r = (r * 48271) % 2147483647) & 255;
+    for (let j = 0; j < n; j++) {
+      const i = a.grainOf[j], c = i === -1 ? up : i === -2 ? down : ink;
+      for (let k = 0; k < 3; k++) { seat[j * 3 + k] = i < 0 ? a.grain[j * 3 + k] : a.pos[i * 3 + k]; hue[j * 3 + k] = Math.round((i < 0 ? c[k] : tint[i * 3 + k]) * 255); }
+      seed[j * 2] = rnd(); seed[j * 2 + 1] = rnd();
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(a.grain, 3)); g.setAttribute("seat", new THREE.BufferAttribute(seat, 3)); g.setAttribute("face", new THREE.Float32BufferAttribute(a.grainFace, 3));
+    g.setAttribute("hue", new THREE.BufferAttribute(hue, 3, true)); g.setAttribute("seed", new THREE.BufferAttribute(seed, 2, true)); g.setAttribute("owner", new THREE.Float32BufferAttribute(a.grainOf, 1));
+    if (this.sand) { if (glide && !this.calm) this.gone.push(this.sand); else this.empty(this.sand); }
+    const on = { value: 0 }, out = { value: 0 }, deep = { value: a.deep ? 1 : 0 };
+    const points = new THREE.Points(g, new THREE.ShaderMaterial({ uniforms: { ...this.uni, uOn: on, uOut: out, uDeep: deep }, vertexShader: SAND, fragmentShader: SAND_FILL, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor }));
+    points.frustumCulled = false;
+    points.renderOrder = 1;
+    if (a.balls.length) {
+      const ball = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 40, 28), new THREE.MeshBasicMaterial({ colorWrite: false }), a.balls.length / 4), m = new THREE.Matrix4();
+      for (let i = 0; i < a.balls.length / 4; i++) { const [x, y, z, r] = a.balls.slice(i * 4); ball.setMatrixAt(i, m.makeScale(r, r, r).setPosition(x, y, z)); }
+      ball.frustumCulled = false; ball.renderOrder = -1; ball.visible = false; points.add(ball);
+    }
+    if (a.solid.length) {
+      const body = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide }));
+      body.geometry.setAttribute("position", new THREE.Float32BufferAttribute(a.solid, 3));
+      body.frustumCulled = false; body.renderOrder = -1; body.visible = false; points.add(body);
+    }
+    this.sand = { points, on, out, deep, soft: this.quiet };
+    this.rig.add(points);
+    this.settle();
+  }
+  /** Overlapping specks never add up to white: the strongest one wins, on a dark page or a light one. */
+  private settle() { for (const x of [this.sand, ...this.gone]) if (x) (x.points.material as THREE.ShaderMaterial).blendEquation = this.uni.uLight.value ? THREE.MinEquation : THREE.MaxEquation; }
+  private empty(x: Sand) { for (const c of x.points.children) { const b = c as THREE.InstancedMesh; b.geometry.dispose(); (b.material as THREE.Material).dispose(); b.dispose?.(); } this.rig.remove(x.points); x.points.geometry.dispose(); (x.points.material as THREE.Material).dispose(); }
+
+  private base: ((i: number) => number) | null = null;
+  private hushed = false;
+  /** 1 is bright, 0 is dimmed, -1 is hidden altogether. */
+  /** The moment the brain is shown at. What came later isn't there yet. */
+  private until = Infinity; private share = 1;
+  setUntil(t: number | null, spark = false) {
+    const v = t ?? Infinity, ts = this.data?.ts;
+    if (ts) {
+      const a = this.geo.getAttribute("state")?.array as Float32Array | undefined, fresh: number[] = [];
+      let n = 0;
+      for (let i = 0; i < ts.length; i++) if (ts[i] <= v) { n++; if (ts[i] > this.until && this.lit[i] >= 0.5) fresh.push(i); }
+      this.share = ts.length ? n / ts.length : 1;
+      if (spark && a && fresh.length < 500) for (const i of fresh) a[i * 3 + 1] = 0.85;
+    }
+    this.until = v;
+  }
+  /** Whether an entry can be seen and pointed at. */
+  private there(i: number) { return (this.focus ? this.focus.has(i) : this.lit[i] >= 0.5) && this.data!.ts[i] <= this.until; }
+  /** The open entry and what it is connected to. While there is one, nothing else shows. */
+  private focus: Set<number> | null = null; private near: number[] = [];
+  private refocus() {
+    const flat = this.uni.uMix.value > 0.5, part = this.geo.getAttribute("part")?.array, on = this.selected >= 0;
+    this.near = this.kin.filter((o) => { const j = this.at.get(o); return j !== undefined && this.data!.ts[j] <= this.until && (!flat || !!part[j * 3 + 1]); });
+    this.focus = on ? new Set([this.selected, ...this.near.map((o) => this.at.get(o)!)]) : null;
+    if (on) this.hot = null;
+    this.string(this.links, this.selected, this.near);
+  }
+  /** Draws for a film instead of for the window, and hands over every picture. */
+  private reel: Reel | null = null; private set: { edges: Edges; zoom: number; pan: number[] } | null = null;
+  film(reel: Reel | null) {
+    if (reel && !this.reel) this.set = { edges: this.edges, zoom: this.zoom, pan: [this.panX, this.panY] };
+    this.reel = reel;
+    if (reel) { this.edges = { l: 40, r: 40, t: 56, b: 132 }; this.zoom = 1; this.panX = this.panY = 0; this.at0.set(0, 0, 0); this.tie(null); this.mark(null); }
+    else if (this.set) { this.edges = this.set.edges; this.zoom = this.set.zoom; [this.panX, this.panY] = this.set.pan; this.set = null; }
+    this.resize();
+    this.eased = { ...this.edges };
+    this.arrange(true);
+    const r = this.room(); this.fit = Math.max(0.8, this.made.w / r.w, this.made.h / r.h);
+  }
+
+  /** A flight through the body: the pointer looks around, keys move. */
+  private flight: Flight | null = null; private airborne = 0; private stars: THREE.Points | null = null;
+  fly(on: boolean) {
+    if (!on) { if (this.flight) { this.flight.leaving = true; this.flight.keys.clear(); } return; }
+    if (this.flight && !this.flight.leaving) return;
+    this.mouse = null; this.down = null; this.tie(null); this.mark(null); this.back = true;
+    const to = this.geo.getAttribute("to")?.array, sum = new Map<number, { p: THREE.Vector3; n: number }>();
+    const size = new THREE.Vector3(0.4, 0.4, 0.4);
+    if (to && this.data) for (let i = 0; i < this.ids.length; i++) {
+      size.set(Math.max(size.x, Math.abs(to[i * 3])), Math.max(size.y, Math.abs(to[i * 3 + 1])), Math.max(size.z, Math.abs(to[i * 3 + 2])));
+      const f = this.data.folder[i], s = sum.get(f) ?? { p: new THREE.Vector3(), n: 0 };
+      s.p.x += to[i * 3]; s.p.y += to[i * 3 + 1]; s.p.z += to[i * 3 + 2]; s.n++; sum.set(f, s);
+    }
+    this.flight = {
+      p: new THREE.Vector3(0, 0.02, Math.max(0.5, (this.body?.deep ?? 1) * 0.42)), v: new THREE.Vector3(), yaw: 0, pitch: 0, toYaw: 0, toPitch: 0, roll: 0, pace: 1, keys: new Set(), leaving: false, near: [], aim: -1, at: 0, inside: -1, press: null, size,
+      mid: [...sum].filter(([, s]) => s.n > 2).map(([id, s]) => ({ id, p: s.p.multiplyScalar(1 / s.n) })),
+    };
+  }
+  /** A key held or let go in flight. */
+  steer(key: string, held: boolean) { if (held) this.flight?.keys.add(key); else this.flight?.keys.delete(key); }
+  letGoKeys() { this.flight?.keys.clear(); }
+  private gaze = (e: PointerEvent) => {
+    const f = this.flight!; if (f.leaving || !(document.pointerLockElement === this.canvas || e.buttons & 1)) return;
+    // A jump is the pointer being caught, not a hand.
+    if (Math.abs(e.movementX) > 300 || Math.abs(e.movementY) > 300) return;
+    f.toYaw -= e.movementX * 0.0019; f.toPitch = Math.max(-1.5, Math.min(1.5, f.toPitch - e.movementY * 0.0019));
+  };
+  /** Moves the eye one step, on top of where it would be from outside. */
+  private soar(dt: number, near: (rate: number) => number) {
+    const f = this.flight!, u = this.uni, has = (...k: string[]) => (k.some((x) => f.keys.has(x)) ? 1 : 0);
+    this.airborne = Math.max(0, Math.min(1, this.airborne + (f.leaving ? -dt / 1.1 : dt / (this.calm ? 0.01 : 2.4))));
+    const t = this.airborne, w = t * t * (3 - 2 * t);
+    f.yaw += (f.toYaw - f.yaw) * near(22); f.pitch += (f.toPitch - f.pitch) * near(22);
+    const turn = new THREE.Quaternion().setFromEuler(new THREE.Euler(f.pitch, f.yaw, 0, "YXZ"));
+    const want = new THREE.Vector3(has("KeyD", "ArrowRight") - has("KeyA", "ArrowLeft"), has("Space", "KeyE") - has("KeyC", "KeyQ"), has("KeyS", "ArrowDown") - has("KeyW", "ArrowUp"));
+    f.roll += (-want.x * 0.07 - f.roll) * near(3);
+    if (want.lengthSq()) want.normalize().applyQuaternion(turn).multiplyScalar(0.2 * f.pace * (has("ShiftLeft", "ShiftRight") ? 3 : 1));
+    const push = want.clone();
+    f.v.addScaledVector(want.sub(f.v), near(3.5));
+    f.p.addScaledVector(f.v, dt);
+    // The skin of the body gives way a little and then brings you back, so nobody gets lost outside.
+    const home = f.p.clone().applyQuaternion(this.rig.quaternion.clone().invert()), out_ = home.clone().divide(f.size).length();
+    if (out_ > 1.08) f.p.multiplyScalar(1 - (1 - 1.08 / out_) * near(6));
+    const ahead = new THREE.Vector3(0, 0, -1).applyQuaternion(turn);
+    if (out_ > 0.98 && push.dot(ahead) > 0.01 && ahead.dot(f.p) > 0) {
+      const d = f.p.clone().normalize().negate(), goal = Math.atan2(-d.x, -d.z), off = Math.atan2(Math.sin(goal - f.toYaw), Math.cos(goal - f.toYaw));
+      f.toYaw += off * near(1.3); f.toPitch += (Math.asin(d.y) * 0.6 - f.toPitch) * near(1.3);
+    }
+    if (!this.stars) {
+      const at = new Float32Array(2700); for (let i = 0; i < 900; i++) { const v = new THREE.Vector3().randomDirection().multiplyScalar(4 + Math.random() * 4); at.set([v.x, v.y, v.z], i * 3); }
+      this.stars = new THREE.Points(new THREE.BufferGeometry().setAttribute("position", new THREE.BufferAttribute(at, 3)), new THREE.PointsMaterial({ size: 2.4, sizeAttenuation: false, transparent: true, depthWrite: false }));
+      this.stars.frustumCulled = false; this.stars.renderOrder = -2; this.scene.add(this.stars);
+    }
+    const star = this.stars.material as THREE.PointsMaterial; star.color.setRGB(u.uInk.value.x, u.uInk.value.y, u.uInk.value.z); star.opacity = 0.34 * w * (1 - u.uAlone.value); this.stars.visible = w > 0.02;
+    const cam = this.cam, out = cam.position.clone();
+    turn.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), f.roll));
+    cam.position.lerpVectors(out, f.p, w);
+    cam.quaternion.identity().slerp(turn, w);
+    cam.fov = 27 + 37 * w; cam.near = 0.1 - 0.094 * w; this.lens();
+    // Dots stop breathing, so every line keeps meeting its two dots.
+    u.uBreathe.value = this.look.breathe * (1 - w);
+    u.uDist.value += (0.85 - u.uDist.value) * w; u.uNear.value += (0.5 - u.uNear.value) * w; u.uFly.value = w;
+    if (f.leaving && this.airborne <= 0) { this.flight = null; this.stars.visible = false; cam.quaternion.identity(); cam.fov = 27; cam.near = 0.1; this.lens(); u.uFly.value = 0; this.rest = 0; }
+  }
+  /** What is around the eye right now. */
+  private around(now: number) {
+    const f = this.flight; if (!f || f.leaving || !this.data) return;
+    const m = new THREE.Matrix4().multiplyMatrices(this.cam.matrixWorldInverse, this.rig.matrixWorld).elements, to = this.geo.getAttribute("to").array, { w, h } = this.size;
+    const s = h / 2 / Math.tan((this.cam.fov * Math.PI) / 360);
+    const see = (x: number, y: number, z: number) => { const d = -(m[2] * x + m[6] * y + m[10] * z + m[14]); return { x: w / 2 + ((m[0] * x + m[4] * y + m[8] * z + m[12]) / d) * s, y: h / 2 - ((m[1] * x + m[5] * y + m[9] * z + m[13]) / d) * s, d }; };
+    const spot = (i: number) => see(to[i * 3], to[i * 3 + 1], to[i * 3 + 2]);
+    // What to show is worked out ten times a second, where it goes every time.
+    if (now - f.at > 100 && this.airborne > 0.75) {
+      f.at = now;
+      const cards: { i: number; x: number; y: number; q: number }[] = [], round: { f: number; d: number }[] = [];
+      let aim = -1, low = Infinity;
+      for (let i = 0; i < this.ids.length; i++) {
+        if (!this.there(i)) continue;
+        const x = to[i * 3], y = to[i * 3 + 1], z = to[i * 3 + 2], cx = m[0] * x + m[4] * y + m[8] * z + m[12], cy = m[1] * x + m[5] * y + m[9] * z + m[13], d = -(m[2] * x + m[6] * y + m[10] * z + m[14]), far = Math.hypot(cx, cy, d);
+        if (far < 0.3) round.push({ f: this.data.folder[i], d: far });
+        if (d < 0.02 || d > 1.1) continue;
+        const off = Math.hypot(cx, cy) / d;
+        if (off < 0.035 + 0.008 / d) { const q = off + d * 0.12 - (f.aim === i ? 0.02 : 0); if (q < low) { low = q; aim = i; } }
+        const p = { x: w / 2 + (cx / d) * s, y: h / 2 - (cy / d) * s };
+        if (d < 0.5 && p.x > 30 && p.x < w - 290 && p.y > 90 && p.y < h - 190) cards.push({ i, ...p, q: far * (f.near.includes(i) ? 0.62 : 1) + off * 0.12 });
+      }
+      cards.sort((a, b) => a.q - b.q);
+      const kept: typeof cards = [];
+      for (const c of cards) { if (kept.length > 2) break; if (!kept.some((k) => Math.abs(k.x - c.x) < 290 && Math.abs(k.y - c.y) < 150)) kept.push(c); }
+      f.near = kept.map((c) => c.i); f.aim = aim;
+      round.sort((a, b) => a.d - b.d);
+      const tally = new Map<number, number>(); for (const r of round.slice(0, 14)) tally.set(r.f, (tally.get(r.f) ?? 0) + 1);
+      f.inside = [...tally].sort((a, b) => b[1] - a[1])[0]?.[0] ?? -1;
+    }
+    this.hooks.air({
+      near: f.near.map((i) => { const p = spot(i); return { id: this.ids[i], x: p.x, y: p.y, close: p.d <= 0.01 ? 0 : Math.max(0, Math.min(1, (0.56 - p.d) / 0.3)) }; }),
+      names: f.mid.map(({ id, p }) => { const q = see(p.x, p.y, p.z); return { id, x: q.x, y: q.y, close: Math.max(0, Math.min(1, 1.3 - q.d * 0.6)), seen: q.d < 0.16 ? 0 : Math.min(1, (q.d - 0.16) * 6) * Math.max(0, Math.min(1, 2.2 - q.d)) }; }),
+      aim: f.aim >= 0 ? this.ids[f.aim] : null, inside: f.inside >= 0 ? f.inside : null, pace: f.pace,
+    });
+  }
+
+  setLit(of: ((i: number) => number) | null) { this.base = of; this.hint(null); }
+  private hint(only: Set<number> | null) { this.hushed = !!only || !!this.base; for (let i = 0; i < this.lit.length; i++) this.lit[i] = only && !only.has(i) ? Math.min(0, this.base?.(i) ?? 0) : this.base ? this.base(i) : 1; }
+
+  /** Entries an assistant is reading flash one after another. */
+  pulse(ids: number[]) {
+    const gap = Math.min(70, 1800 / Math.max(1, ids.length));
+    const now = performance.now();
+    ids.forEach((id, k) => { const i = this.at.get(id); if (i !== undefined) this.queue.push({ i, t: now + k * gap }); });
+  }
+
+  /** Every connection there is, as pairs of entries. */
+  setTies(pairs: number[] | null) {
+    // The same ones again leave the fibres as they are. Without an answer the lines from entry to entry still show.
+    if (!pairs && this.pairs) return;
+    const now = pairs ?? [], was = this.pairs;
+    if (was && was.length === now.length && was.every((v, i) => v === now[i])) return;
+    this.pairs = now; this.spun = "";
+  }
+  /** What the fibres were gathered for, and what they are being gathered for now. */
+  private spun = ""; private spinning = ""; private crowd = 1;
+  /** Whether connections belong on what is showing. A wheel has its own, and a chart is no place for them. */
+  private tied() { return this.uni.uMix.value < 0.01 ? this.uni.uSplit.value < 0.01 && this.uni.uMove.value >= 1 : this.uni.uMix.value > 0.99 && this.solid() && this.sight?.s.kind !== "wheel" && this.uni.uSwap.value >= 1; }
+  /** Gathers every connection there is into fibres, a little at a time: along each conversation, from one conversation of a project to the next, and all that was found besides. */
+  private gather() {
+    const flat = this.uni.uMix.value > 0.5, key = `${flat ? this.drew + this.made.w.toFixed(2) + this.made.h.toFixed(2) : this.look.body + this.look.stem}`;
+    const ties = this.pairs;
+    if (!this.data || !ties || this.spun === key || this.spinning === key) return;
+    this.spinning = key; this.spun = "";
+    const all = strings(this.data).flat(), part = this.geo.getAttribute("part").array;
+    for (let k = 0; k + 1 < ties.length; k += 2) { const a = this.at.get(ties[k]), b = this.at.get(ties[k + 1]); if (a !== undefined && b !== undefined) all.push(a, b); }
+    const pairs: number[] = [];
+    for (let k = 0; k < all.length; k += 2) if (!flat || (part[all[k] * 3 + 1] && part[all[k + 1] * 3 + 1])) pairs.push(all[k], all[k + 1]);
+    const data = this.data, job = tracts((this.geo.getAttribute(flat ? "alt" : "to").array as Float32Array).slice(), pairs);
+    const go = () => {
+      if (this.spinning !== key || this.data !== data || this.pairs !== ties) { if (this.spinning === key) this.spinning = ""; return; }
+      const until = performance.now() + 7; let r = job.next();
+      while (!r.done && performance.now() < until) r = job.next();
+      if (!r.done) { this.spinTimer = window.setTimeout(go, 4); return; }
+      this.spinning = ""; this.spun = key; this.lay(r.value as Tracts, pairs);
+    };
+    go();
+  }
+  private spinTimer = 0;
+  private reach() { return Math.min(1.12, (1500 / Math.max(1, this.crowd)) * Math.max(1, this.zoom) ** 1.5 + 0.03); }
+  private lay({ line, along, pieces }: Tracts, pairs: number[]) {
+    const n = pairs.length / 2, fibre = new Float32Array(n * pieces * 8);
+    for (let i = 0; i < n; i++) { const rank = ((i * 0.61803399) % 1) * 0.94 + 0.03; for (let k = 0; k < pieces * 2; k++) fibre.set([pairs[i * 2], pairs[i * 2 + 1], along[i * pieces * 2 + k], rank], (i * pieces * 2 + k) * 4); }
+    this.strings.geometry.dispose(); this.strings.geometry = new THREE.BufferGeometry();
+    this.strings.geometry.setAttribute("position", new THREE.BufferAttribute(line, 3));
+    this.strings.geometry.setAttribute("fibre", new THREE.BufferAttribute(fibre, 4));
+    this.crowd = n; this.uni.uReach.value = this.reach();
+    (this.strings.material as THREE.ShaderMaterial).uniforms.uOn.value = 0;
+  }
+
+  select(id: number | null, others: number[] = []) {
+    this.selected = id === null ? -1 : this.at.get(id) ?? -1; this.kin = others;
+    this.refocus();
+    this.links.visible = true;
+    this.linkFade = 0;
+  }
+  /** Shows what an entry is connected to while the pointer rests on it. Everything else steps back. */
+  tie(id: number | null, others: number[] = []) {
+    const i = id === null || this.down ? -1 : this.at.get(id) ?? -1, flat = this.uni.uMix.value > 0.5;
+    const near = others.filter((o) => { const j = this.at.get(o); return j !== undefined && this.there(j) && (!flat || !!this.geo.getAttribute("part").array[j * 3 + 1]); });
+    if (i < 0 || !near.length || this.focus) { this.hot = null; return; }
+    this.hot = new Set([i, ...near.map((o) => this.at.get(o)!)]); this.hotAt = i;
+    this.ways = this.string(this.ties, i, near);
+    this.tieFade = 0; this.onWay = performance.now();
+  }
+  private string(on: THREE.LineSegments, from: number, others: number[]) {
+    const pts: number[] = [], along: number[] = [], dye: number[] = [], ways: { id: number; at: THREE.Vector3[] }[] = [], tint = this.geo.getAttribute("tint")?.array;
+    if (from >= 0) {
+      const a = this.where(from);
+      for (const o of others) {
+        const j = this.at.get(o);
+        if (j === undefined) continue;
+        const b = this.where(j), mid = a.clone().add(b).multiplyScalar(0.5);
+        mid.multiplyScalar(1 + 0.35 * a.distanceTo(b) * (1 - this.uni.uMix.value));
+        const curve = new THREE.QuadraticBezierCurve3(a, mid, b).getPoints(26);
+        ways.push({ id: o, at: curve });
+        for (let k = 0; k < 26; k++) { pts.push(...curve[k].toArray(), ...curve[k + 1].toArray()); along.push(k / 26, (k + 1) / 26); for (const q of [k / 26, (k + 1) / 26]) for (let c = 0; c < 3; c++) dye.push(tint[from * 3 + c] * (1 - q) + tint[j * 3 + c] * q); }
+      }
+    }
+    on.geometry.dispose();
+    on.geometry = new THREE.BufferGeometry();
+    on.geometry.setAttribute("position", new THREE.Float32BufferAttribute(pts, 3));
+    on.geometry.setAttribute("along", new THREE.Float32BufferAttribute(along, 1));
+    on.geometry.setAttribute("dye", new THREE.Float32BufferAttribute(dye, 3));
+    return ways;
+  }
+
+  /** Leaves out the entries' own dots while they are somewhere else. */
+  away(on: boolean) { this.uni.uAway.value = on ? 1 : 0; }
+  /** Where every entry's dot is in the window, how big and which colour. */
+  spots() {
+    const out = new Map<number, { x: number; y: number; r: number; c: string }>(), { w, h } = this.size;
+    if (!w || !h) return out;
+    this.rig.updateMatrixWorld();
+    const v = new THREE.Vector3(), tint = this.geo.getAttribute("tint").array, flat = this.uni.uMix.value > 0.5, part = this.geo.getAttribute("part").array;
+    const px = this.uni.uPx.value / this.gl.getPixelRatio(), names = new Map<number, string>();
+    for (let i = 0; i < this.ids.length; i++) {
+      if (this.lit[i] < 0.5 || this.data!.ts[i] > this.until) continue;
+      const p = this.where(i).applyMatrix4(this.rig.matrixWorld), far = -v.copy(p).applyMatrix4(this.cam.matrixWorldInverse).z;
+      p.project(this.cam);
+      const near = this.uni.uNear.value, size = flat ? Math.min(near, 0.85) * this.uni.uAlt.value * part[i * 3 + 1] : near * this.uni.uDot.value * 0.44 * part[i * 3], key = (tint[i * 3] * 255 << 16) | (tint[i * 3 + 1] * 255 << 8) | (tint[i * 3 + 2] * 255);
+      let c = names.get(key);
+      if (!c) names.set(key, c = `rgb(${[0, 1, 2].map((k) => Math.round(tint[i * 3 + k] * 255)).join()})`);
+      out.set(this.ids[i], { x: (p.x + 1) * w / 2, y: (1 - p.y) * h / 2, r: Math.max(1.2, size * px / far / 2), c });
+    }
+    return out;
+  }
+  private where(i: number) {
+    const g = this.geo, k = this.uni.uMix.value, s = this.uni.uSplit.value;
+    const to = g.getAttribute("to").array, alt = g.getAttribute("alt").array, ap = g.getAttribute("apart").array;
+    return new THREE.Vector3(...[0, 1, 2].map((c) => (to[i * 3 + c] + ap[i * 3 + c] * s) * (1 - k) + alt[i * 3 + c] * k) as RGB);
+  }
+
+  // ---- pointer ----
+
+  private onDown = (e: PointerEvent) => {
+    if (this.reel) return;
+    if (this.flight) { this.flight.press = [e.clientX, e.clientY]; return; }
+    if (e.button > 2) return;
+    this.down = { x: e.clientX, y: e.clientY, moved: false, slide: e.button > 0 };
+    this.spin = this.tilt = 0;
+    this.canvas.setPointerCapture(e.pointerId);
+    this.heldAt = performance.now();
+    this.labels.classList.add("held");
+    if (this.hushed && !this.line) this.hint(null);
+  };
+  /** The right button slides the picture, so it opens no menu, and the middle one starts no scrolling. */
+  private onMenu = (e: Event) => e.preventDefault();
+  private onMiddle = (e: MouseEvent) => { if (e.button === 1) e.preventDefault(); };
+  private onMove = (e: PointerEvent) => {
+    if (this.reel) return;
+    if (this.flight) { this.gaze(e); return; }
+    const box = this.canvas.getBoundingClientRect();
+    const x = e.clientX - box.left, y = e.clientY - box.top;
+    if (this.mouse?.x !== x || this.mouse.y !== y) this.pointedAt = performance.now();
+    this.mouse = { x, y };
+    if (!this.down) return;
+    const dx = e.clientX - this.down.x, dy = e.clientY - this.down.y;
+    if (!this.down.moved && Math.hypot(dx, dy) < 4) return;
+    this.down = { ...this.down, x: e.clientX, y: e.clientY, moved: true }; this.hot = null; this.mark(null);
+    const now = performance.now(), gap = Math.max(4, Math.min(60, now - this.movedAt)) / 1000;
+    this.movedAt = now;
+    // A flat drawing is moved, a solid one is turned.
+    if (this.mixGoal > 0.5 && !this.solid()) { const px = TALL / this.size.h / this.zoom; this.panX += dx * px; this.panY -= dy * px; return; }
+    if (this.down.slide) {
+      const px = (this.cam.position.z * TALL) / VIEW / this.size.h;
+      this.at0.add(new THREE.Vector3(-dx * px, dy * px, 0).applyQuaternion(this.rig.quaternion.clone().invert())).clampLength(0, 1.1);
+      this.back = false; this.rest = 0; this.goal = null;
+      return;
+    }
+    // Turns a second, smoothed and capped, so letting go only glides a little whatever the screen's speed.
+    const ease = (was: number, now: number) => Math.max(-1.6, Math.min(1.6, was * 0.6 + now * 0.4));
+    this.spin = ease(this.spin, (dx * 0.0055) / gap);
+    this.tilt = ease(this.tilt, (dy * 0.004) / gap);
+    this.yaw += dx * 0.0055;
+    this.faced = this.yaw; this.swing = this.rest = 0; this.goal = null;
+    this.pitch = Math.max(-0.7, Math.min(1.2, this.pitch + dy * 0.004));
+  };
+  private onDrop = () => { this.down = null; this.labels.classList.remove("held"); };
+  private onUp = (e: PointerEvent) => {
+    if (this.flight) {
+      const at = this.flight.press, held = document.pointerLockElement === this.canvas; this.flight.press = null;
+      if (!at || (!held && Math.hypot(e.clientX - at[0], e.clientY - at[1]) > 6)) return;
+      // The first click catches the pointer. After that a click opens what is in the middle.
+      if (!held) { this.hooks.pick(null); void Promise.resolve(this.canvas.requestPointerLock()).catch(() => {}); } else if (this.flight.aim >= 0) this.hooks.pick(this.ids[this.flight.aim]);
+      return;
+    }
+    // Held still before letting go: no throw.
+    if (performance.now() - this.movedAt > 60) this.spin = this.tilt = 0;
+    if (this.down && !this.down.moved && !this.down.slide) {
+      const dot = this.aim ?? this.find();
+      // Held on a line, it only shows. A click opens what is in it.
+      if (dot === null && this.line) { if (performance.now() - this.heldAt < 400) { const l = this.line; this.used = this.mouse && { ...this.mouse }; this.mark(null); this.hooks.take(l); } } else this.hooks.pick(dot);
+    }
+    this.onDrop();
+  };
+  private onLeave = () => { this.mouse = null; };
+  private onWheel = (e: WheelEvent) => {
+    e.preventDefault();
+    if (this.flight) { this.flight.pace = Math.max(0.25, Math.min(6, this.flight.pace * Math.exp(-e.deltaY * 0.0015))); return; }
+    if (this.reel) return;
+    const was = this.zoom;
+    this.zoom = Math.max(0.5, Math.min(8, was * Math.exp(-e.deltaY * 0.0012)));
+    // All the way out, the whole picture is wanted again.
+    if (this.zoom < was && this.zoom <= 1) this.back = true;
+  };
+  private solid = () => !!this.layout && this.layout.deep;
+
+  /** Which dot is chosen, and which one the pointer is on. */
+  private choose(now: number): { over: number | null; aim: number | null } {
+    const m = this.mouse, none = { over: null, aim: null };
+    if (!m || this.down?.moved) return none;
+    if (this.down) return { over: this.over, aim: this.aim };
+    if (!this.look.ties) { const f = this.find(); return { over: f, aim: f }; }
+    // A chosen dot stays chosen while the pointer keeps to it or to one of its lines, whatever else lies on the way.
+    if (this.hot && this.over !== null) {
+      const { near, aim } = this.follow(m);
+      if (near) this.onWay = now;
+      if (now - this.onWay < 130) return { over: this.over, aim };
+      this.hot = null; this.letGo = now; this.wish = null;
+      return none;
+    }
+    // The picture may turn under a still hand. What it rests on stays, and nothing that drifts under it is chosen.
+    if (this.over !== null && Math.hypot(m.x - this.overAt[0], m.y - this.overAt[1]) < 3) return { over: this.over, aim: this.over };
+    const f = this.find();
+    if (f === null || f === this.over) { this.wish = null; return { over: f, aim: f }; }
+    if (this.over === null && now - this.pointedAt > 150 && this.wish !== f) return none;
+    if (this.wish !== f) { this.wish = f; this.wishAt = now; }
+    // The hand has to slow down on a dot, more so just after it has left one.
+    return now - this.wishAt > (now - this.letGo < 700 ? 200 : 60) ? { over: f, aim: f } : none;
+  }
+  /** Whether the pointer keeps to the chosen dot's lines, and which end of them it has reached. */
+  private follow(m: { x: number; y: number }) {
+    const v = new THREE.Vector3(), W = this.size.w / 2, H = this.size.h / 2;
+    const flat = (p: THREE.Vector3) => { v.copy(p).applyMatrix4(this.rig.matrixWorld).project(this.cam); return [(v.x + 1) * W, (1 - v.y) * H]; };
+    // How far the pointer is from the line between two points.
+    const off = (a: number[], b: number[]) => {
+      const dx = b[0] - a[0], dy = b[1] - a[1], u = Math.max(0, Math.min(1, ((m.x - a[0]) * dx + (m.y - a[1]) * dy) / (dx * dx + dy * dy || 1)));
+      return Math.hypot(m.x - a[0] - dx * u, m.y - a[1] - dy * u);
+    };
+    let near = false, aim: number | null = null, low = 15;
+    for (const w of this.ways) {
+      const at = w.at.map(flat), a = at[0], b = at[at.length - 1], n = at.length - 1;
+      const home = Math.hypot(m.x - a[0], m.y - a[1]), there = Math.hypot(m.x - b[0], m.y - b[1]);
+      if (home < low) { low = home; aim = this.over; }
+      if (there < low) { low = there; aim = w.id; }
+      // A hand goes straight where the line bends, so the space between the two counts as well.
+      near ||= home < 34 || there < 34 || at.some((p, k) => off(p, [a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]) < 30 || (k > 0 && off(at[k - 1], p) < 30));
+    }
+    return { near, aim };
+  }
+  private find(): number | null {
+    if (!this.mouse || (this.down && this.down.moved) || !this.ids.length) return null;
+    const m = new THREE.Matrix4().multiplyMatrices(this.cam.projectionMatrix, this.cam.matrixWorldInverse).multiply(this.rig.matrixWorld).elements;
+    const g = this.geo, to = g.getAttribute("to").array, alt = g.getAttribute("alt").array, ap = g.getAttribute("apart").array, part = g.getAttribute("part").array;
+    const k = this.uni.uMix.value, s = this.uni.uSplit.value * (1 - k), j = 1 - k;
+    // Where lines can be pointed at too, a dot only answers from close by.
+    const reach = k > 0.95 && this.layout?.ways.length ? 5 : 11;
+    let best = -1, low = Infinity;
+    for (let i = 0; i < this.ids.length; i++) {
+      if (!this.there(i) || (k > 0.5 && !part[i * 3 + 1])) continue;
+      const x = to[i * 3] * j + ap[i * 3] * s + alt[i * 3] * k, y = to[i * 3 + 1] * j + ap[i * 3 + 1] * s + alt[i * 3 + 1] * k, z = to[i * 3 + 2] * j + ap[i * 3 + 2] * s + alt[i * 3 + 2] * k;
+      const w = m[3] * x + m[7] * y + m[11] * z + m[15];
+      const sx = ((m[0] * x + m[4] * y + m[8] * z + m[12]) / w * 0.5 + 0.5) * this.size.w;
+      const sy = (0.5 - (m[1] * x + m[5] * y + m[9] * z + m[13]) / w * 0.5) * this.size.h;
+      const d = Math.hypot(sx - this.mouse.x, sy - this.mouse.y);
+      // Among dots under the pointer, the nearest to the eye wins.
+      if (d < reach) { const c = d + w * 14; if (c < low) { low = c; best = i; } }
+    }
+    // A ribbon is made of specks as well, and there the ribbon is what is meant.
+    if (best < 0 && k > 0.95 && this.layout && !this.under(this.mouse)) best = this.sift(m);
+    return best < 0 ? null : this.ids[best];
+  }
+  /** Lights up one line and the entries it joins. */
+  private mark(w: Way | null) {
+    if (w === this.line) return;
+    if (w) { this.lineWas = w; this.lineOn = 0; }
+    this.line = w;
+    this.hint(w ? new Set(w.ends.flatMap((e) => e.ids)) : null);
+    if (!w) this.hooks.way(null, 0, 0);
+  }
+  /** The line under the pointer, if there is one. */
+  private under(m: { x: number; y: number }): Way | null {
+    const a = this.layout; if (!a?.ways.length || this.uni.uMix.value < 0.95) return null;
+    const e = new THREE.Matrix4().multiplyMatrices(this.cam.projectionMatrix, this.cam.matrixWorldInverse).multiply(this.rig.matrixWorld).elements, W = this.size.w / 2, H = this.size.h / 2, l = a.lines;
+    let best: Way | null = null, low = Infinity;
+    for (const w of a.ways) for (let i = w.from; i < w.to; i++) {
+      const o = i * 6, wa = e[3] * l[o] + e[7] * l[o + 1] + e[11] * l[o + 2] + e[15], ax = ((e[0] * l[o] + e[4] * l[o + 1] + e[8] * l[o + 2] + e[12]) / wa + 1) * W, ay = (1 - (e[1] * l[o] + e[5] * l[o + 1] + e[9] * l[o + 2] + e[13]) / wa) * H;
+      if (Math.abs(ax - m.x) > 60 || Math.abs(ay - m.y) > 60) continue;
+      const wb = e[3] * l[o + 3] + e[7] * l[o + 4] + e[11] * l[o + 5] + e[15], dx = ((e[0] * l[o + 3] + e[4] * l[o + 4] + e[8] * l[o + 5] + e[12]) / wb + 1) * W - ax, dy = (1 - (e[1] * l[o + 3] + e[5] * l[o + 4] + e[9] * l[o + 5] + e[13]) / wb) * H - ay;
+      const u = Math.max(0, Math.min(1, ((m.x - ax) * dx + (m.y - ay) * dy) / (dx * dx + dy * dy || 1))), d = Math.hypot(m.x - ax - dx * u, m.y - ay - dy * u);
+      // The one it was on already keeps it, so two that cross don't flicker.
+      const c = d + wa * 2 - (w === this.line ? 3 : 0);
+      if (d < 7 && c < low) { low = c; best = w; }
+    }
+    return best;
+  }
+  /** Brings one line forward and sets the others back. */
+  private glow(dt: number) {
+    const goal = this.line ? 1 : 0, was = this.lineOn;
+    if (was === goal) return;
+    this.lineOn = this.calm ? goal : goal ? Math.min(1, was + dt * 6) : Math.max(0, was - dt * 6);
+    const ink = this.drawn.geometry.getAttribute("ink") as THREE.BufferAttribute | undefined, a = this.layout, w = this.lineWas; if (!ink || !a || !w) return;
+    for (let i = 0; i < a.strength.length; i++) { const v = Math.min(1, a.strength[i]); ink.array[i * 4 + 3] = v + ((i >= w.from && i < w.to ? 1 : v * 0.18) - v) * this.lineOn; }
+    ink.needsUpdate = true;
+  }
+  /** Where a line was just clicked. The next one waits until the hand has moved on. */
+  private used: { x: number; y: number } | null = null;
+  private maybe: Way | null = null; private maybeAt = [0, 0]; private maybeFor = 0;
+  private sifted = { x: -1, y: -1, t: 0, i: -1 };
+  /** The entry that the grain under the pointer belongs to. */
+  private sift(m: number[]) {
+    const { x: mx, y: my } = this.mouse!, was = this.sifted, now = performance.now();
+    if (now - was.t < (was.x === mx && was.y === my ? 250 : 50)) return was.i;
+    const { grain, grainFace, grainOf } = this.layout!, r = this.rig.matrixWorld.elements, W = this.size.w / 2, H = this.size.h / 2;
+    let best = -1, low = Infinity;
+    for (let j = 0; j < grainOf.length; j++) {
+      const i = grainOf[j]; if (i < 0 || !this.there(i)) continue;
+      const x = grain[j * 3], y = grain[j * 3 + 1], z = grain[j * 3 + 2], w = m[3] * x + m[7] * y + m[11] * z + m[15];
+      const dx = ((m[0] * x + m[4] * y + m[8] * z + m[12]) / w + 1) * W - mx; if (dx > 6 || dx < -6) continue;
+      const dy = (1 - (m[1] * x + m[5] * y + m[9] * z + m[13]) / w) * H - my; if (dy > 6 || dy < -6) continue;
+      const a = grainFace[j * 3], b = grainFace[j * 3 + 1], c = grainFace[j * 3 + 2], f = r[2] * a + r[6] * b + r[10] * c;
+      if (f < 0 && a * a + b * b + c * c < 2) continue;
+      const d = Math.hypot(dx, dy) + w * 60; if (d < low) { low = d; best = i; }
+    }
+    this.sifted = { x: mx, y: my, t: now, i: best };
+    return best;
+  }
+
+  private lens() { this.cam.updateProjectionMatrix(); this.uni.uPx.value = (this.size.h * this.gl.getPixelRatio()) / (2 * Math.tan((this.cam.fov * Math.PI) / 360)); }
+  private resize() {
+    const box = this.canvas.parentElement!.getBoundingClientRect();
+    if (box.width < 2 || box.height < 2) return;
+    const w = this.reel?.w ?? box.width, h = this.reel?.h ?? box.height;
+    if (w === this.size.w && h === this.size.h) return;
+    this.size = { w, h };
+    // Drawn at twice the size at least, so the smallest dots stay round and sharp.
+    const dpr = this.reel?.dpr ?? Math.min(3, Math.max(2, devicePixelRatio || 1));
+    this.gl.setPixelRatio(dpr);
+    this.gl.setSize(w, h, false);
+    this.cam.aspect = w / h;
+    this.lens();
+    this.uni.uThick.value = dpr * 0.6;
+    this.soon();
+  }
+
+  private frame = (now: number) => {
+    this.raf = requestAnimationFrame(this.frame);
+    // Everything eases on real time, so a slow or paused window lands in the same place.
+    const dt = Math.min(1.5, Math.max(0, (now - this.last) / 1000) || 0.016);
+    const near = (rate: number) => (this.calm ? 1 : 1 - Math.exp(-dt * rate));
+    this.last = now;
+    const u = this.uni, l = this.look;
+    u.uTime.value = this.calm ? 0 : now / 1000;
+    if (u.uGrow.value < 1) u.uGrow.value = Math.min(1, u.uGrow.value + dt / 2.6);
+    if (u.uMove.value < 1) u.uMove.value = Math.min(1, u.uMove.value + dt / 1.3);
+    if (u.uSwap.value < 1) u.uSwap.value = Math.min(1, u.uSwap.value + dt / 1.1);
+    u.uMix.value += (this.mixGoal - u.uMix.value) * near(5);
+    if (Math.abs(this.mixGoal - u.uMix.value) < 0.002) u.uMix.value = this.mixGoal;
+    // The strings of an open entry are drawn again once its dots have arrived.
+    if (this.selected >= 0 && this.mixed !== u.uMix.value) { this.links.visible = u.uMix.value === this.mixGoal; if (this.links.visible) { this.refocus(); this.linkFade = 0; } }
+    this.mixed = u.uMix.value;
+    u.uSplit.value += (this.splitGoal - u.uSplit.value) * near(5);
+    if (!this.calm) this.front += dt * 0.9 * l.pulseSpeed;
+    u.uFront.value = this.front;
+    const flat = u.uMix.value;
+    this.nerveIn = Math.min(1, this.nerveIn + dt / 1.4);
+    u.uShow.value = ease(this.nerveIn) * Math.max(0, 1 - flat * 2.4) * u.uGrow.value * (1 - u.uSplit.value * 0.6) * (1 - u.uAlone.value);
+    u.uAlone.value += ((this.focus && u.uMix.value < 0.5 ? 1 : 0) - u.uAlone.value) * near(7);
+    const on = (this.strings.material as THREE.ShaderMaterial).uniforms.uOn, lines = this.flight ? Math.max(0.5, this.linksGoal) : this.linksGoal, tied = lines > 0 && this.tied();
+    if (tied) this.gather();
+    // From afar a few thousand fine lines are enough to see every way. Coming closer brings in the rest.
+    // A flight keeps the lines it began with.
+    if (!this.flight && this.crowd) u.uReach.value += (this.reach() - u.uReach.value) * near(5);
+    on.value += ((tied && this.spun && !this.focus ? lines * (this.uni.uMix.value > 0.5 ? 0.5 : 1.15) / (this.flight ? 1.1 : Math.max(1, this.zoom) ** 0.5) : 0) - on.value) * near(this.focus ? 8 : tied ? 3 : 14);
+    this.strings.visible = on.value > 0.004;
+    // Grain swells out of its entries once they arrive, and the last arrangement's grain is gone before that.
+    this.core.visible = !this.flight && u.uAlone.value < 0.5 && !!this.body?.core && u.uMix.value < 0.03 && u.uMove.value >= 1;
+    if (this.sand) {
+      const t = this.calm ? 1 : Math.max(0, Math.min(1, (u.uSwap.value - 0.5) * 2)) * Math.max(0, flat * 2 - 1);
+      if (this.sand.soft) { this.sand.out.value = 1; this.sand.on.value = Math.sqrt(Math.min(1, this.sand.on.value ** 2 + dt * 2.2)) * Math.max(0, flat * 2 - 1); this.sand.points.visible = true; }
+      else { this.sand.out.value = ease(t); this.sand.on.value = Math.min(1, t * 1.6); this.sand.points.visible = t > 0.001; }
+      for (const c of this.sand.points.children) c.visible = u.uSwap.value > 0.9 && u.uMix.value > 0.97;
+    }
+    for (const x of this.gone) x.on.value = Math.min(this.quiet ? Math.sqrt(Math.max(0, x.on.value ** 2 - dt * 2.2)) : x.on.value - dt * 3, Math.max(0, flat * 2 - 1));
+    for (const x of this.gone.filter((q) => q.on.value <= 0)) this.empty(x);
+    this.gone = this.gone.filter((x) => x.on.value > 0);
+    u.uDeep.value += ((this.layout?.deep ? 1 : 0) - u.uDeep.value) * near(4);
+    u.uHush.value += ((this.focus ? -0.85 : this.hushed || this.hot ? 0.15 : 1) - u.uHush.value) * near(7);
+    if (this.quiet || u.uSwap.value > 0.55) this.lineIn = Math.min(1, this.lineIn + dt * 2.6);
+    const shown = Math.max(0, flat * 2.2 - 1.2) * (this.lineIn);
+    // What joins projects fills in along with them.
+    (this.drawn.material as THREE.ShaderMaterial).uniforms.uOn.value = shown * (this.layout?.ways.length ? this.share : 1);
+    this.drawn.visible = shown > 0.004;
+
+    const attr = this.geo.getAttribute("state") as THREE.BufferAttribute | undefined;
+    if (attr) {
+      const a = attr.array as Float32Array;
+      const k = near(7);
+      for (const q of this.queue) if (q.t <= now) a[q.i * 3 + 1] = 1;
+      this.queue = this.queue.filter((q) => q.t > now);
+      const fall = Math.exp(-dt * 1.5), ts = this.data!.ts, aimed = this.flight && !this.flight.leaving ? this.flight.aim : -1;
+      for (let i = 0; i < this.lit.length; i++) {
+        const lit = ts[i] > this.until ? -1 : this.focus ? (this.focus.has(i) ? 1 : 0) : this.hot && !this.hot.has(i) ? Math.min(this.lit[i], 0.12) : this.lit[i];
+        a[i * 3] += (lit - a[i * 3]) * k;
+        a[i * 3 + 1] *= fall;
+        a[i * 3 + 2] += ((i === this.selected || i === aimed || (this.hot && i === this.hotAt) ? 1 : this.hot && this.ids[i] === this.aim ? 0.6 : 0) - a[i * 3 + 2]) * k;
+      }
+      attr.needsUpdate = true;
+      const own = u.uState.value;
+      if (own && (this.sand || this.strings.visible)) { const px = own.image.data as Float32Array; let moved = false; for (let i = 0; i < this.lit.length; i++) if (px[i] !== a[i * 3]) { px[i] = a[i * 3]; moved = true; } if (moved) own.needsUpdate = true; }
+    }
+
+    const solid = this.solid(), laid = this.mixGoal > 0.5;
+    if (!this.down && !this.flight) {
+      // It turns until it is held or a dot is pointed at, then starts again gently from where it was left.
+      const held = this.hot || this.focus || (l.ties && this.over !== null);
+      this.free += ((held ? 0 : 1) - this.free) * near(held ? 14 : 2.5);
+      this.spin *= 1 - near(4.3); this.tilt *= 1 - near(6);
+      this.yaw += this.spin * this.free * dt;
+      if (this.faced !== null) this.faced += this.spin * this.free * dt;
+      this.rest = Math.min(1, this.rest + dt / 3);
+      const pace = this.calm || !l.turning ? 0 : dt * 0.085 * l.spin * this.rest ** 2 * this.free;
+      const face = (goal: number, rate: number) => { const turn = Math.round((this.yaw - goal) / (2 * Math.PI)) * 2 * Math.PI; this.yaw += (goal + turn - this.yaw) * near(rate); };
+      if (laid && !solid) {
+        // Leaning with the mouse: the side under it goes back.
+        const m = l.tilt ? this.mouse : null, e = this.edges, mid = (e.l + this.size.w - e.r) / 2;
+        const side = (v: number) => Math.max(-1, Math.min(1, v));
+        face(m ? 0.5 * side((m.x - mid) / Math.max(200, mid - e.l)) : 0, m ? 7 : 3);
+        this.pitch += ((m ? 0.42 * side((m.y / this.size.h) * 2 - 1) : 0) - this.pitch) * near(m ? 7 : 3);
+      }
+      else if (this.goal) {
+        this.rest = 0;
+        face(this.goal[0], 3); this.pitch += (this.goal[1] - this.pitch) * near(3);
+        if (Math.abs(Math.sin((this.yaw - this.goal[0]) / 2)) + Math.abs(this.pitch - this.goal[1]) < 0.01) this.goal = null;
+      } else if (l.limit) {
+        this.swing += pace * 1.6;
+        const wide = laid ? 0.45 : l.body === "nerves" || l.body === "spine" ? 0.42 : l.body === "lungs" ? 0.36 : 0.55;
+        face((this.faced ?? (laid ? this.layout!.face[0] : this.front0())) + wide * Math.sin(this.swing), pace ? 2 * this.free : 0);
+      } else this.yaw += pace;
+    }
+    this.rig.rotation.set(this.pitch, this.yaw, 0, "XYZ");
+    if (this.back) { this.at0.multiplyScalar(1 - near(5)); if (this.at0.length() < 0.001) { this.at0.set(0, 0, 0); this.back = false; } }
+    this.rig.position.copy(this.at0).applyQuaternion(this.rig.quaternion).negate();
+    // A screen can't fully light a one-pixel speck that has already moved on, so specks grow a little while the picture moves.
+    const was = this.stood, ppu = (this.size.h / TALL) * this.zoom, fast = (Math.hypot((this.panX - was[0]) * ppu, (this.panY - was[1]) * ppu) + this.at0.distanceTo(this.stoodAt) * ppu + (Math.abs(this.yaw - was[2]) + Math.abs(this.pitch - was[3])) * 0.45 * ppu + Math.abs(Math.log(this.zoom / was[4])) * 0.4 * this.size.h) / Math.max(0.002, dt);
+    this.stood = [this.panX, this.panY, this.yaw, this.pitch, this.zoom]; this.stoodAt.copy(this.at0);
+    const stir = this.calm ? 0 : Math.max(0, Math.min(1, (fast - 60) / 600));
+    this.stir += (stir - this.stir) * near(stir > this.stir ? 16 : 5);
+    u.uStir.value = this.stir;
+
+    // Panels cover the sides, so the picture sits in the middle of what is left.
+    const { w, h } = this.size, e = this.eased, k = near(6), clear = this.clear(), room = this.room();
+    for (const s of ["l", "r", "t", "b"] as const) e[s] += (clear[s] - e[s]) * k;
+    this.fit += (Math.max(0.8, this.made.w / room.w, this.made.h / room.h) - this.fit) * k;
+    const left = e.l, right = e.r, b = this.body;
+    this.cam.setViewOffset(w, h, (right - left) / 2, (e.b - e.t) / 2, w, h);
+    const grow = 1 + u.uSplit.value * 0.42;
+    const free = (h - e.t - e.b) / h, across = (w - left - right) / h;
+    const fitBody = b ? Math.max(((b.tall * 1.03 + 0.05) * grow) / (TALL * free), (b.wide * 1.02 * grow) / (TALL * across)) + (Math.min(1.2, b.deep) * 0.42) / VIEW : 1;
+    this.far += ((this.layout?.deep ? 1.1 : 1) - this.far) * near(4);
+    this.cam.position.set(-this.panX * flat, -this.panY * flat, (VIEW * (fitBody * (1 - flat) + this.far * this.fit * flat)) / this.zoom);
+    u.uDist.value = this.cam.position.z;
+    // Seen whole, the dots are fine. Coming closer they grow faster than the picture does.
+    u.uNear.value = Math.min(1.1, 0.55 * Math.max(0.8, this.zoom) ** 0.75) * Math.min(1, 3 / this.zoom) ** 0.7;
+    if (this.flight) this.soar(dt, near);
+    this.linkFade = Math.min(1, this.linkFade + dt * 1.7);
+    this.tieFade = this.hot ? Math.min(1, this.tieFade + dt * 4) : Math.max(0, this.tieFade - dt * 7);
+    this.ties.visible = this.tieFade > 0;
+    (this.ties.material as THREE.ShaderMaterial).uniforms.uOn.value = this.calm && this.hot ? 1.01 : ease(this.tieFade) * 1.01;
+    (this.links.material as THREE.ShaderMaterial).uniforms.uOn.value = this.calm ? 1.01 : ease(this.linkFade) * 1.01;
+    this.gl.render(this.scene, this.cam);
+
+    this.labels.style.opacity = String(shown);
+    this.labels.style.visibility = shown > 0.01 ? "visible" : "hidden";
+    if (shown > 0.01) {
+      const v = new THREE.Vector3(), taken: number[][] = [], deep = !!this.layout?.deep;
+      for (const n of this.tags) {
+        v.set(n.x, n.y, n.z).applyMatrix4(this.rig.matrixWorld);
+        const near = deep ? Math.max(0, Math.min(1, (v.z + 0.75) / 1.35)) : 1;
+        v.project(this.cam);
+        const x = (v.x * 0.5 + 0.5) * w, y = (0.5 - v.y * 0.5) * h, x0 = x - n.ax * n.w, y0 = y - n.ay * n.h;
+        // Labels keep out of each other's way as the drawing turns.
+        const clear = !!n.turn || !taken.some((q) => x0 < q[2] + 4 && x0 + n.w + 4 > q[0] && y0 < q[3] && y0 + n.h > q[1]);
+        if (clear && !n.turn) taken.push([x0, y0, x0 + n.w, y0 + n.h]);
+        const seen = !clear ? 0 : n.el.className === "box" ? 1 : Math.round((0.4 + 0.6 * near) * 50) / 50;
+        if (seen !== n.seen) { n.seen = seen; n.el.style.opacity = String(seen); n.el.style.pointerEvents = seen ? "" : "none"; }
+        n.el.style.transform = n.turn ? `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) rotate(${n.turn}deg) translate(${-n.ax * 100}%, -50%)` : `translate(${x0.toFixed(1)}px, ${y0.toFixed(1)}px)`;
+      }
+    }
+
+    this.callOut(dt, now, flat);
+    if (this.reel) {
+      const words: Word[] = shown < 0.02 ? [] : this.tags.filter((t) => t.seen > 0).map((t) => {
+        const v = new THREE.Vector3(t.x, t.y, t.z).applyMatrix4(this.rig.matrixWorld).project(this.cam), x = (v.x * 0.5 + 0.5) * w, y = (0.5 - v.y * 0.5) * h;
+        return { text: t.el.textContent ?? "", x: t.turn ? x : x - t.ax * t.w, y: t.turn ? y : y - t.ay * t.h, w: t.w, h: t.h, ax: t.ax, turn: t.turn, kind: t.el.className, color: (t.color ??= getComputedStyle(t.el).color), seen: t.seen * shown };
+      });
+      if (this.called.style.visibility === "visible") for (const p of this.parts) if (p.seen > 0) words.push({ text: p.el.textContent ?? "", x: p.x, y: p.y, w: p.w, h: p.h, ax: 0, turn: 0, kind: "part", color: (p.ink ??= getComputedStyle(p.el).color), seen: p.seen * +this.called.style.opacity, dot: p.color });
+      this.reel.draw(this.canvas, words);
+      return;
+    }
+    if (this.flight) { this.around(now); return; }
+    const { over, aim } = this.choose(now);
+    if (over !== this.over || aim !== this.aim || over !== null) {
+      if (over !== this.over) this.overAt = [this.mouse?.x ?? 0, this.mouse?.y ?? 0];
+      this.over = over; this.aim = aim;
+      this.canvas.style.cursor = this.down?.moved ? "grabbing" : aim !== null ? "pointer" : "grab";
+      this.hooks.hover(over, this.mouse?.x ?? 0, this.mouse?.y ?? 0, aim);
+    }
+    if (!this.down) {
+      const still = this.mouse && over === null && !this.hot;
+      if (this.used && (!this.mouse || Math.hypot(this.mouse.x - this.used.x, this.mouse.y - this.used.y) > 5)) this.used = null;
+      if (!still || this.used) { this.mark(null); this.maybe = null; }
+      else if (now - this.lineAt > 40) {
+        this.lineAt = now;
+        const w = this.under(this.mouse!), m = this.mouse!;
+        if (this.line && w !== this.line) this.mark(null);
+        // A line opens for a hand that rests on it, not for one that is passing over.
+        if (w !== this.maybe || Math.hypot(m.x - this.maybeAt[0], m.y - this.maybeAt[1]) > 5) { this.maybe = w; this.maybeAt = [m.x, m.y]; this.maybeFor = now; }
+        else if (w && !this.line && now - this.maybeFor > 450) this.mark(w);
+      }
+    }
+    if (this.line && this.mouse) { this.hooks.way(this.line, this.mouse.x, this.mouse.y); this.canvas.style.cursor = "pointer"; } else if (over === null && !this.down) this.canvas.style.cursor = "grab";
+    this.glow(dt);
+    this.labels.classList.toggle("follow", !!this.hot);
+  };
+}

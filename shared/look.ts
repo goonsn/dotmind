@@ -1,0 +1,102 @@
+import { PALETTES, type PaletteName, blend, luminance } from "./palette.ts";
+
+/** What the dots are arranged into. */
+export const BODIES = {
+  brain: "Brain", spine: "Brain and spine", nerves: "Nervous system", heart: "Heart", lungs: "Lungs", eye: "Eye",
+  neuron: "Nerve cell", net: "Nerve network", cell: "Cell", dna: "DNA", blood: "Blood cells", virus: "Virus",
+} as const;
+export type BodyName = keyof typeof BODIES;
+/** Only shapes that really carry a beat or a signal have a pulse. */
+export const PULSING: BodyName[] = ["spine", "nerves", "heart", "neuron", "net"];
+export const FORMS = { round: "Round", square: "Square", diamond: "Diamond", ring: "Ring" } as const;
+export type DotForm = keyof typeof FORMS;
+
+/** Every setting in the look panel. An empty colour means "whatever reads best on its background". */
+export interface Look {
+  body: BodyName; stem: boolean;
+  /** Strings between related dots, without hovering. */
+  links: boolean; linkFaint: number; ties: boolean;
+  /** The name of every part, written beside it. */
+  names: boolean;
+  turning: boolean; limit: boolean; tilt: boolean; nerveStyle: "dots" | "lines";
+  pulse: boolean; pulseSpeed: number; pulseEvery: number; nerveWidth: number; nerveFaint: number; nerveColor: string; pulseColor: string;
+  dotSize: number; dotForm: DotForm; glow: number; depth: number; spare: number;
+  spin: number; breathe: number;
+  page: string; menu: string; chat: string; text: string; lines: string; mark: string;
+  palette: PaletteName;
+  /** One colour that every project is a shade of. Empty means each project has its own. */
+  one: string;
+  /** Gives the shapes, borders and markers that colour too. */
+  oneAll: boolean;
+  /** How strong the project colours are. */
+  vivid: number;
+  /** Colours chosen by hand, by folder colour slot. */
+  own: Record<string, string>;
+}
+export const PLAIN: Look = {
+  body: "brain", stem: false,
+  links: false, linkFaint: 0.3, ties: true, names: false,
+  turning: true, limit: false, tilt: false, nerveStyle: "dots",
+  pulse: true, pulseSpeed: 1, pulseEvery: 3.4, nerveWidth: 1, nerveFaint: 0.3, nerveColor: "", pulseColor: "",
+  dotSize: 1, dotForm: "round", glow: 1, depth: 1, spare: 1,
+  spin: 1, breathe: 1,
+  page: "#000000", menu: "#000000", chat: "#000000", text: "", lines: "", mark: "#ff4b4b",
+  palette: "dotmind", one: "", oneAll: true, vivid: 1, own: {},
+};
+export const RANGES = {
+  pulseSpeed: [0.2, 3], pulseEvery: [1, 8], nerveWidth: [0.4, 3], nerveFaint: [0, 1], linkFaint: [0.05, 1], dotSize: [0.3, 3], glow: [0, 2], depth: [0, 1.6],
+  spare: [0, 2], spin: [0.1, 4], breathe: [0, 3], vivid: [0, 1],
+} as const;
+
+type Colours = Pick<Look, "page" | "menu" | "chat" | "text" | "lines" | "mark" | "nerveColor" | "pulseColor">;
+const theme = (page: string, menu = page, chat = page, more: Partial<Colours> = {}): Colours => ({ page, menu, chat, text: "", lines: "", mark: "#ff4b4b", nerveColor: "", pulseColor: "", ...more });
+export const THEMES: Record<string, Colours> = {
+  Black: theme("#000000"),
+  White: theme("#ffffff", "#ffffff", "#ffffff", { mark: "#e0201b" }),
+  Paper: theme("#f4efe4", "#ebe4d5", "#f4efe4", { text: "#1d1a16", mark: "#c2371f" }),
+  Midnight: theme("#070d1f", "#050917", "#0a1228", { text: "#e4ecff", mark: "#ffb02e", nerveColor: "#5b7cff" }),
+  Wine: theme("#16060b", "#0f0307", "#1c080e", { text: "#ffe9e4", mark: "#ff7a45", nerveColor: "#ff5a72" }),
+  Terminal: theme("#000000", "#000000", "#000000", { text: "#7dff9a", mark: "#7dff9a", nerveColor: "#22c55e", pulseColor: "#d9ffe2" }),
+};
+
+const HEX = /^#[0-9a-f]{6}$/i;
+const NAMES: Record<string, string> = {
+  black: "#000000", white: "#ffffff", red: "#ff3b30", "dark red": "#3a0a0c", green: "#34c759", "dark green": "#06200f", blue: "#2f7bff", "dark blue": "#081330", navy: "#081330",
+  yellow: "#ffd60a", orange: "#ff9500", purple: "#a259ff", "dark purple": "#190a2e", violet: "#8f5bff", pink: "#ff5fa8", grey: "#808080", gray: "#808080", "dark grey": "#1c1c1c", "dark gray": "#1c1c1c",
+  "light grey": "#d8d8d8", "light gray": "#d8d8d8", cream: "#f4efe4", beige: "#ece2cc", brown: "#6b4226", teal: "#14b8a6", cyan: "#22d3ee", gold: "#e6b422", silver: "#c0c0c0", lime: "#a3e635",
+  magenta: "#ff2fd0", turquoise: "#2dd4bf", maroon: "#4a0e14", indigo: "#4338ca", mint: "#9dffd2", coral: "#ff7f61", lavender: "#c9b6ff", "light blue": "#9ccfff", "light green": "#a8f0b5",
+};
+/** Reads "#1a2b3c", "1a2b3c" or an everyday colour name. */
+export function colour(text: unknown): string | null {
+  const s = String(text ?? "").trim().toLowerCase().replace(/^(?:a |the )/, "");
+  if (HEX.test(s)) return s;
+  if (HEX.test(`#${s}`)) return `#${s}`;
+  return NAMES[s] ?? null;
+}
+
+/** Keeps what is valid and falls back to the plain look for the rest. */
+export function cleanLook(raw: any, base: Look = PLAIN): Look {
+  const out: any = { ...base, own: { ...base.own } };
+  if (!raw || typeof raw !== "object") return out;
+  if (Object.hasOwn(BODIES, raw.body)) out.body = raw.body;
+  if (Object.hasOwn(FORMS, raw.dotForm)) out.dotForm = raw.dotForm;
+  if (Object.hasOwn(PALETTES, raw.palette)) out.palette = raw.palette;
+  if (raw.nerveStyle === "dots" || raw.nerveStyle === "lines") out.nerveStyle = raw.nerveStyle;
+  for (const k of ["pulse", "stem", "links", "turning", "limit", "tilt", "ties", "names", "oneAll"]) if (typeof raw[k] === "boolean") out[k] = raw[k];
+  for (const [k, [lo, hi]] of Object.entries(RANGES)) if (Number.isFinite(raw[k])) out[k] = Math.max(lo, Math.min(hi, raw[k]));
+  for (const k of ["page", "menu", "chat", "mark"]) if (HEX.test(raw[k])) out[k] = raw[k].toLowerCase();
+  for (const k of ["text", "lines", "nerveColor", "pulseColor", "one"]) if (raw[k] === "" || HEX.test(raw[k])) out[k] = raw[k].toLowerCase();
+  if (raw.own && typeof raw.own === "object") out.own = Object.fromEntries(Object.entries(raw.own).filter(([k, v]) => /^-?\d{1,2}$/.test(k) && HEX.test(String(v))));
+  return out;
+}
+export const parseLook = (text: string): Look => { try { return cleanLook(JSON.parse(text)); } catch { return cleanLook(null); } };
+/** The look as it is drawn. While one colour is on, it takes the place of the others, which come back when it goes off. */
+export function worn(l: Look): Look & { rest: string } {
+  if (!l.one) return { ...l, rest: "" };
+  const ink = l.text || inkOn(l.page);
+  return { ...l, own: {}, rest: l.oneAll ? blend(l.one, ink, 0.45) : "", ...(l.oneAll && { nerveColor: "", pulseColor: "", mark: l.one, lines: l.one }) };
+}
+/** Ready-made colours for "one colour". */
+export const ONES: [string, string][] = [["Blue", "#2f8bff"], ["Teal", "#14c8b4"], ["Green", "#3fd45a"], ["Yellow", "#ffd22e"], ["Orange", "#ff8a1f"], ["Red", "#ff4338"], ["Pink", "#ff5fb4"], ["Purple", "#9d6bff"], ["Grey", "#a0a0a0"]];
+/** Black or white, whichever can be read on this background. */
+export const inkOn = (bg: string) => (luminance(bg) > 0.3 ? "#000000" : "#ffffff");
