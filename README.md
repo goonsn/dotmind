@@ -2,13 +2,15 @@
 
 A second brain for people who work with AI. Every message, note and file you bring in becomes a dot in a brain, and every project gets its own colour. Ask for something in the chat and the window shows it.
 
-It runs entirely on your computer. The record is one file, `~/.dotmind/record.db`.
+It runs entirely on your computer. The record is one file, `~/.dotmind/record.db`. Now and then it asks GitHub whether there is a new version, and sends nothing about you or your notes.
 
 ## Start it
 
-Run `npm install`, then `npm run dist`. It makes `release/Dotmind Setup.exe`, which installs the app for you alone and adds a desktop shortcut. `npm start` runs it without installing. It needs Node 24 or newer to build.
+[Download it for Windows](https://github.com/goonsn/dotmind/releases/latest/download/Dotmind-Setup.exe) and open the file. It installs the app for you alone and adds a desktop shortcut. After that it finds new versions by itself, and you press Update.
 
 The installer isn't signed, so Windows may ask before it opens the first time.
+
+To build it yourself, run `npm install`, then `npm run dist`. It makes `release/Dotmind-Setup.exe`, and `release/latest.json`, which tells installed copies about it. `npm start` runs it without installing. It needs Node 24 or newer.
 
 ## On your phone
 
@@ -16,13 +18,13 @@ There is an Android app with everything in it, and all your notes are on the pho
 
 [Download it here](https://github.com/goonsn/dotmind/releases/latest/download/Dotmind.apk) and open the file on your phone. After that it finds new versions by itself, and you press Update.
 
-`npm run phone` makes `release/Dotmind.apk`, and `release/phone.json`, which tells installed copies about it. Both go into the newest GitHub release. It needs Android's build tools and a JDK, and no Gradle. Set `ANDROID_HOME` and `JAVA_HOME` to where yours are.
+`npm run phone` makes `release/Dotmind.apk`, and `release/phone.json`, which tells installed copies about it. The newest GitHub release always holds all four files, for the computer and the phone. It needs Android's build tools and a JDK, and no Gradle. Set `ANDROID_HOME` and `JAVA_HOME` to where yours are.
 
 ## Making it yours
 
 The button with three sliders, top right on the Brain page, opens View: what shows, how it turns, and the switch for **dotsight**. Everything else is in dotsight, and changes while you watch.
 
-- **Form**: slide to Anatomy to pick a shape (brain, nervous system, heart, lungs, eye, cells, DNA and more), or to dotsight for the same dots as 28 graphs
+- **Form**: slide to Anatomy to pick a shape (brain, nervous system, heart, lungs, eye, cells, DNA and more), or to dotsight for the same dots as 30 graphs
 - **Connections**: a string between every related entry, always on
 - **Colours**: how strong the project colours are, six themes, or your own colour for everything
 

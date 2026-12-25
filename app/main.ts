@@ -99,7 +99,7 @@ ipcMain.handle("pick-folder", async () => {
 // ---- updates ----
 
 /** Where new versions are put. A line in updates.txt, next to the record, points this copy somewhere else. */
-const FEED = "";
+const FEED = "https://github.com/goonsn/dotmind/releases/latest/download";
 const UPDATING = join(HOME, "app", "updating.json");
 let update: UpdateState = { version: app.getVersion(), now: "none" }, found: Latest | null = null, checkedAt = 0;
 const tell = (u: Partial<UpdateState>) => { update = { version: update.version, now: update.now, to: update.to, news: update.news, ...u }; win?.webContents.send("update", update); };
