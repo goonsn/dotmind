@@ -274,12 +274,12 @@ export const ACTIONS: Action[] = [
   },
   {
     name: "change_look", kind: "window",
-    about: "Change how the window looks: the shape the dots form, the brain stem, connections, theme, colours and turning. Colours are names like \"dark blue\" or hex codes.",
+    about: "Change how the window looks: the shape the dots form, the brain stem, notes over the back, connections, theme, colours and turning. Colours are names like \"dark blue\" or hex codes.",
     props: {
       shape: S("What the dots form.", Object.keys(BODIES)), theme: S("A ready set of colours.", Object.keys(THEMES)), palette: S("Colours of the projects.", Object.keys(PALETTES)),
       one_colour: S("Make everything shades of one colour, such as blue. Off goes back to a colour for each project."), big_folders: S("Gather the projects into about five big folders, or show each one.", ONOFF),
       background: S("Colour behind the brain."), menu: S("Colour of the menu on the left."), chat: S("Colour of the chat."), text: S("Colour of the text."), borders: S("Colour of the borders."), nerves: S("Colour of the nerves."), pulse: S("Colour of the pulses."),
-      stem: S("The brain stem.", ONOFF), connections: S("Strings between related dots, always there.", ONOFF), names: S("The name of every part of the brain, written beside it.", ONOFF), hover_connections: S("What a dot is connected to, while the mouse rests on it.", ONOFF), pulses: S("Pulses along the nerves.", ONOFF), turning: S("Slow turning.", ONOFF), tilt: S("Flat graphs lean with the mouse.", ONOFF), reset: S("Back to the plain look first.", ONOFF),
+      stem: S("The brain stem.", ONOFF), back: S("Notes all over the back of the nervous system, or only in its head and spine.", ONOFF), connections: S("Strings between related dots, always there.", ONOFF), names: S("The name of every part of the brain, written beside it.", ONOFF), hover_connections: S("What a dot is connected to, while the mouse rests on it.", ONOFF), pulses: S("Pulses along the nerves.", ONOFF), turning: S("Slow turning.", ONOFF), tilt: S("Flat graphs lean with the mouse.", ONOFF), reset: S("Back to the plain look first.", ONOFF),
     },
     run: (_c, a) => {
       const look: any = a.reset === "on" ? { ...PLAIN } : {}, said: string[] = a.reset === "on" ? ["the plain look"] : [];
@@ -295,8 +295,9 @@ export const ACTIONS: Action[] = [
         if (!c) throw new Error(`I don't know the colour “${a[k]}”. A code like #1a2b3c works too.`);
         look[to] = c; said.push(`${name} ${a[k]}`);
       }
-      for (const [k, to, name] of [["stem", "stem", "brain stem"], ["connections", "links", "connections"], ["pulses", "pulse", "pulses"], ["turning", "turning", "turning"], ["tilt", "tilt", "tilt"], ["names", "names", "names"], ["hover_connections", "ties", "connections on hover"]] as const) if (a[k]) { look[to] = a[k] === "on"; said.push(`${name} ${a[k]}`); }
+      for (const [k, to, name] of [["stem", "stem", "brain stem"], ["back", "back", "notes over the back"], ["connections", "links", "connections"], ["pulses", "pulse", "pulses"], ["turning", "turning", "turning"], ["tilt", "tilt", "tilt"], ["names", "names", "names"], ["hover_connections", "ties", "connections on hover"]] as const) if (a[k]) { look[to] = a[k] === "on"; said.push(`${name} ${a[k]}`); }
       if (look.stem) look.body = "brain";
+      if (a.back) look.body = "nerves";
       if (!said.length) throw new Error("Say what to change.");
       return { chip: `Changing the look: ${said.join(", ")}`, look, ...((look.body || mode) && { sight: { ...(look.body && { mix: 0 }), ...(mode && { mode }) }, view: { screen: "brain" as Screen } }), text: `Changed: ${said.join(", ")}.` };
     },

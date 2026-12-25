@@ -10,6 +10,8 @@ export const KINDS = {
   wheel: { name: "Wheel", form: true, ask: "What filled each stretch of time?", first: ["Around", "time"], then: ["Rings", "folder"], order: ["date", "count"] },
   spheres: { name: "Planets", form: true, ask: "How big is each part next to the others?", first: ["Planets by", "folder"], order: ["count", "date"], all: true },
   shells: { name: "Shells", form: true, ask: "What do I put the most into?", first: ["Balls", "folder"], order: ["count", "date"], all: true },
+  galaxy: { name: "Galaxy", form: true, ask: "How has it all grown outwards since the start?", first: ["Arms by", "folder"], order: ["count", "date"], all: true },
+  tree: { name: "Tree", form: true, ask: "Which limbs have grown the most?", first: ["Limbs", "folder"], order: ["count", "date"], all: true },
   clusters: { name: "Clusters", form: true, ask: "Which stretches of which project were the biggest?", first: ["Clusters by", "time"], then: ["Then by", "folder"], order: ["date", "count"] },
   folders: { name: "Folders", form: true, ask: "What is inside what?", first: ["Boxes", "folder"], then: ["Inside", "time"], order: ["count", "date"] },
 

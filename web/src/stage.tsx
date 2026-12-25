@@ -109,7 +109,7 @@ export function Stage({ awake, trip, landed }: { awake: boolean; trip: Trip; lan
   const shape = sets.map((f) => `${f.id}:${f.color}:${f.count}:${f.name}`).join();
   const paint = `${look.palette}${look.one}${look.oneAll}${JSON.stringify(look.own)}${look.page}${look.vivid}`;
   const tint = sight.on ? sight.tint : "folder", even = sight.on ? sight.size : "even", newest = sight.on && sight.newest;
-  useEffect(() => { scene.current?.setData(data, sets, tinting(data, sets, tint), newest, even); }, [data, shape, paint, look.body, look.stem, tint, newest, even]);
+  useEffect(() => { scene.current?.setData(data, sets, tinting(data, sets, tint), newest, even); }, [data, shape, paint, look.body, look.stem, look.back, tint, newest, even]);
   // A flight goes through the body, so a picture folds back into it first.
   const goal = sight.on && !flying ? sight.mix : 0;
   useEffect(() => { scene.current?.fly(flying); if (flying) { setHover(null); setWay(null); } }, [flying]);
@@ -119,7 +119,7 @@ export function Stage({ awake, trip, landed }: { awake: boolean; trip: Trip; lan
   useEffect(() => {
     const m = over !== null ? (i: number) => data.folder[i] === over : some ? (i: number) => some.has(i) : matcher(brain, filter);
     scene.current?.setLit(m && ((i) => (m(i) ? 1 : 0)));
-  }, [data, shape, paint, look.body, look.stem, tint, newest, even, filter, over, some]);
+  }, [data, shape, paint, look.body, look.stem, look.back, tint, newest, even, filter, over, some]);
   const known = useMemo(() => new Map<number, number[]>(), [brain]);
   useEffect(() => {
     if (!entry) { scene.current?.select(null); return; }

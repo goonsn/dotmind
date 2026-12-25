@@ -107,8 +107,8 @@ export function understand(input: string, c: Ctx, pending?: string): Reply {
     const k = m[1].startsWith("border") ? "borders" : m[1].startsWith("nerve") ? "nerves" : m[1].startsWith("pulse") ? "pulse" : m[1];
     return one("change_look", { [k]: m[2] }, () => `The ${m![1]} is now ${m![2]}. The button with three sliders has every other colour.`);
   }
-  if ((m = low.match(/^(?:turn |switch )?(?:(on|off) )?(?:show |hide |enable |disable |add |remove )?(?:the |all )?(brain ?stem|connections|strings|names|pulses|turning|spinning)(?: (on|off))?$/))) {
-    const off = m[1] === "off" || m[3] === "off" || /^(?:hide|disable|remove)/.test(low), k = /stem/.test(m[2]) ? "stem" : /conn|string/.test(m[2]) ? "connections" : /puls/.test(m[2]) ? "pulses" : m[2] === "names" ? "names" : "turning";
+  if ((m = low.match(/^(?:turn |switch )?(?:(on|off) )?(?:show |hide |enable |disable |add |remove )?(?:the |all )?(brain ?stem|(?:notes (?:all )?(?:on|over) the )?back(?: notes)?|connections|strings|names|pulses|turning|spinning)(?: (on|off))?$/))) {
+    const off = m[1] === "off" || m[3] === "off" || /^(?:hide|disable|remove)/.test(low), k = /stem/.test(m[2]) ? "stem" : /back/.test(m[2]) ? "back" : /conn|string/.test(m[2]) ? "connections" : /puls/.test(m[2]) ? "pulses" : m[2] === "names" ? "names" : "turning";
     return one("change_look", { [k]: off ? "off" : "on" }, () => `${m![2][0].toUpperCase()}${m![2].slice(1)} ${off ? "off" : "on"}.`);
   }
   if ((m = low.match(/^(?:show|make|turn|switch|change|use|set)\b(?: it| me| the dots| the brain)*(?: into| to)?(?: an?| the| my)? (.+?)(?: (?:theme|shape|graph|chart|view|form))?$/))) {

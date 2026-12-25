@@ -207,7 +207,7 @@ function stemmed(n: number): Body {
 }
 
 /** The brain from behind, a loose column of dots with small wings at every joint, and faint strings to the shoulders and round the ribs. */
-function column(n: number, wires: boolean): Body {
+function column(n: number, wires: boolean, skinned = false): Body {
   const rnd = random(9), w = new Wires();
   const K = wires ? 0.37 : 0.52, FOOT = wires ? -1.34 : -0.98, HEAD: V = [0, 0.77 + K * 0.62, 0.03];
   const START = 0.5;
@@ -284,8 +284,8 @@ function column(n: number, wires: boolean): Body {
   }
 
   // The brain faces away from you here and keeps the patches it has on its own. A few entries run on down the column.
-  const down = Math.round(n * 0.09), top = brainCloud(n - down);
-  const pos = new Float32Array(n * 3), lay = new Float32Array(n * 3), shade = new Float32Array(n).fill(0.9), at = new Float32Array(down);
+  const down = Math.round(n * 0.09), over = skinned ? Math.round(n * 0.52) : 0, top = brainCloud(n - down - over);
+  const pos = new Float32Array(n * 3), lay = new Float32Array(n * 3), shade = new Float32Array(n).fill(0.9), at = new Float32Array(down), reach: [number, number][] = [];
   lay.set(top.pos); shade.set(top.shade);
   // From behind it is one round head: the cleft on top is filled in and the sides are full.
   const head = (x: number, y: number, z: number): V => { const cleft = y > 0 ? 0.17 * Math.exp(-((z / 0.2) ** 2)) * Math.min(1, y * 2.2) : 0; return [z * K * 1.12 + HEAD[0], (y + cleft) * K * 1.08 + HEAD[1], x * K * 0.86 + HEAD[2]]; };
@@ -304,9 +304,41 @@ function column(n: number, wires: boolean): Body {
     pos.set(s.p, (top.n + i) * 3); at[i] = s.d;
     lay.set([top.pos[from], top.pos[from + 1], top.pos[from + 2]], (top.n + i) * 3);
   }
+  if (skinned) {
+    // The back itself, from the neck to the waist. It lies just over the nerves and fills the space between them.
+    const EDGE = [[0.6, 0.15], [0.45, 0.2], [0.34, 0.34], [0.24, 0.58], [0.14, 0.82], [0.02, 0.98], [-0.12, 1.04], [-0.26, 1.0], [-0.42, 0.88], [-0.6, 0.79], [-0.8, 0.72], [-1.0, 0.66], [-1.2, 0.64], [-1.42, 0.67]];
+    const half = (y: number) => { const i = Math.max(1, EDGE.findIndex((e) => e[0] <= y)), [a, b] = [EDGE[i - 1], EDGE[i]], t = (a[0] - y) / (a[0] - b[0]); return lerp(a[1], b[1], t * t * (3 - 2 * t)); };
+    const bump = (x: number, y: number, cx: number, cy: number, w: number, h: number) => Math.exp(-(((Math.abs(x) - cx) / w) ** 2) - ((y - cy) / h) ** 2);
+    /** How deep the back lies: a groove down the middle with a long muscle on each side, shoulder blades, and sides that curve away. */
+    const deep = (x: number, y: number) => {
+      const s = Math.min(1, Math.abs(x) / half(y)), low = Math.max(0, Math.min(1, (0.45 - y) / 0.35));
+      return -0.1 - 0.09 * low + (0.1 + 0.19 * low) * s ** 2.6 + 0.05 * low * Math.exp(-((x / 0.07) ** 2)) - 0.03 * low * bump(x, y, 0.15, -0.65, 0.09, 0.6) - 0.055 * bump(x, y, 0.46, -0.2, 0.17, 0.24) + 0.03 * bump(x, y, 0.3, -0.42, 0.07, 0.2) + 0.012 * noise(x * 3, y * 3, 4);
+    };
+    const offer = (r: Rnd): V | null => {
+      const y = lerp(-1.4, 0.56, r()), x = (r() * 2 - 1) * 1.06, w = half(y) * (1 + 0.03 * noise(y * 6, Math.sign(x) * 5, 2));
+      // It thins out at the waist and towards the sides, so nothing looks cut off.
+      const foot = -1.24 + 0.16 * (x / w) ** 2 + 0.13 * noise(x * 7, 3, 1) + 0.1 * noise(x * 23, 7, 1);
+      if (Math.abs(x) > w || y < foot || r() > (y - foot) / 0.3 + 0.15 || r() > (1 - Math.abs(x) / w) / 0.07 + 0.25) return null;
+      return [x, y, deep(x, y)];
+    };
+    const from: V = [0, 0.6, -0.1], far = (p: V) => START + len(sub(p, from)) * 0.8;
+    const c = scatter(over, 71, (r) => { const p = offer(r); return p && { p, s: 1 }; }, 2);
+    for (let i = 0; i < over; i++) {
+      const p: V = [c.pos[i * 3], c.pos[i * 3 + 1], c.pos[i * 3 + 2]], k = top.n + down + i;
+      pos.set(p, k * 3); reach.push([k, far(p)]);
+      // Laid flat over the brain's own patches, so every project keeps one stretch of the back.
+      lay.set([p[0] * 0.8, 0.16 + (p[1] + 0.42) * 0.5, 0.42], k * 3);
+    }
+    // Fine specks in the colour of the notes beside them, lit from one side to bring out the shape.
+    for (const q of scatter(13000, 72, (r) => { const p = offer(r); return p && { p, s: 1 }; }, 0.8).pos.reduce<V[]>((l, v, i) => { if (i % 3) l[l.length - 1].push(v); else l.push([v] as unknown as V); return l; }, [])) {
+      const e = 0.012, f = unit([(deep(q[0] + e, q[1]) - deep(q[0] - e, q[1])) / (2 * e), (deep(q[0], q[1] + e) - deep(q[0], q[1] - e)) / (2 * e), -1]), lit = Math.max(0, f[0] * -0.16 + f[1] * 0.42 - f[2] * 0.88), low = Math.max(0, Math.min(1, (q[1] + 1.3) / 0.5));
+      dust.push([q[0], q[1], q[2], far(q), 0.55 + 0.35 * rnd(), (0.2 + 0.95 * lit ** 3 * (0.7 + 0.6 * rnd())) * (0.3 + 0.7 * low), 0, 0, 0, 1]);
+    }
+  }
   const body = finish({ pos, shade, gap: top.gap * K * 1.5 }, w.done(), (p) => len(sub(p, crown)) * 0.8, 0, lay, dust);
   body.spare = spare;
   body.along.set(at, top.n);
+  for (const [k, d] of reach) body.along[k] = d;
   return body;
 }
 
@@ -589,49 +621,171 @@ function net(n: number): Body {
   return finish(c, w.done(), d);
 }
 
+/**
+ * A cell with its front cut away. Inside lie the nucleus with its thread and dense core, a long folded sheet dotted with
+ * specks, a stack of curved sacs, power stations cut open along their length, two small barrels and loose bubbles.
+ * It is modelled looking into the opening: x to the right, y up, z out towards the eye.
+ */
 function cell(n: number): Body {
-  const w = new Wires(), rnd = random(23);
-  const R = 0.95, N: V = [-0.1, 0.02, -0.08], INNER = 0.36;
-  // A quarter is cut away, so the inside shows as it turns.
-  const cut = (p: V) => p[0] > -0.02 && p[2] > -0.02 && p[1] > -0.42;
-  const wall: Solid = (p) => len(p) - R + 0.016 * noise(p[0] * 4, p[1] * 4, p[2] * 4);
-  const pods: { c: V; u: V }[] = [], bubbles: { c: V; r: number }[] = [];
-  const room = (p: V, r: number) => len(p) + r < 0.88 && len(sub(p, N)) > 0.56 + r && pods.every((o) => len(sub(o.c, p)) > 0.25 + r) && bubbles.every((o) => len(sub(o.c, p)) > o.r + r + 0.05);
-  // Most of them float where the cut lets you see them.
-  const spot = (): V => { const p = [0, 1, 2].map(() => (rnd() * 2 - 1) * 0.85) as V; return rnd() < 0.6 ? [Math.abs(p[0]), p[1], Math.abs(p[2])] : p; };
-  for (let i = 0; i < 5000 && pods.length < 12; i++) { const c = spot(); if (room(c, 0.12)) pods.push({ c, u: unit(ball(rnd)) }); }
-  for (let i = 0; i < 5000 && bubbles.length < 24; i++) { const c = spot(), r = 0.03 + 0.04 * rnd(); if (room(c, r)) bubbles.push({ c, r }); }
-  for (let i = 0; i < 46; i++) { const u = fib(i, 46), out: V = [u[0] * R, u[1] * R, u[2] * R]; if (cut(out)) continue; const a = add(N, u, 0.38); w.run([a, add(mixV(a, out, 0.5), ball(rnd), 0.1), out], 0.007, 0.004, 0.38); }
-  const strands = w.done(), travel = (p: V) => len(sub(p, N)), dust: number[][] = [];
-  dust.push(...coat(wall, (r) => { const p = skin(wall, add([0, 0, 0], ball(r), R), 0, 1); return cut(p) ? null : p; }, 3600, 7, travel, () => 0.62));
-  // The cut edge shows how thick the wall is.
-  for (let i = 0; i < 900; i++) {
-    const t = i / 900, k = Math.floor(rnd() * 3), a = t * Math.PI / 2, down = Math.asin(-0.42 / R), b = lerp(down, Math.PI / 2, t), r = R - 0.045 * rnd() * (i % 2);
-    const p: V = k === 0 ? [-0.02, r * Math.sin(b), r * Math.cos(b)] : k === 1 ? [r * Math.cos(b), r * Math.sin(b), -0.02] : [Math.cos(a) * r * Math.cos(down), -0.42, Math.sin(a) * r * Math.cos(down)];
-    dust.push(speck(p, travel(p), 0.8, 1.15));
+  const rnd = random(23), CUT = 0.1, WALL = 0.045, dust: number[][] = [], fill: number[] = [];
+  const Z = unit([-0.52, 0.24, 0.82]), X = unit(cross([0, 1, 0], Z)), Y = cross(Z, X);
+  const turn = (p: V): V => add(add(add([0, 0, 0], X, p[0]), Y, p[1]), Z, p[2]);
+  const travel = (p: V) => len(p), even = (i: number): [number, number] => [(0.5 + i * 0.7548776662) % 1, (0.5 + i * 0.5698402909) % 1];
+  // Every part is remembered with its middle, so that a part as a whole takes the colour of one project.
+  const parts: { c: V; tight: number; weight: number; at: V[] }[] = [], part = (c: V, tight: number, weight: number) => { parts.push({ c, tight, weight, at: [] }); return parts.length - 1; };
+  const put = (p: V, size: number, bright: number, face: V | null, of = -1) => { const q = turn(p), f: V = face ? turn(face) : [0, 0, 0]; dust.push([...q, travel(q), size, bright, ...f, of >= 0 ? 1 : 0]); };
+  const home = (of: number, p: V, face: V | null) => { parts[of].at.push(face ? add(p, face, 0.007) : p); };
+  const tri = (...v: V[]) => { for (const p of v) fill.push(...turn(p)); };
+  const both = (a: V, b: V, c: V, d: V) => { tri(a, b, c, a, c, d); tri(a, c, b, a, d, c); };
+  const globe = (k: number) => new IcosahedronGeometry(1, k).getAttribute("position").array as ArrayLike<number>;
+  const solid = (k: number, spot: (u: V) => V, keep: (p: V) => boolean = () => true) => { const g = globe(k); for (let i = 0; i < g.length; i += 9) { const t = [0, 3, 6].map((j) => spot(unit([g[i + j], g[i + j + 1], g[i + j + 2]]))); if (t.every(keep)) tri(...t); } };
+
+  // The wall: not quite round, with shallow folds.
+  const wall: Solid = (p) => (len([p[0] / 1.14, p[1] / 0.98, p[2] / 0.86]) - 1) * 0.96 + 0.075 * noise(p[0] * 1.5 + 4, p[1] * 1.5, p[2] * 1.5) + 0.02 * noise(p[0] * 5, p[1] * 5, p[2] * 5 + 9);
+  const reach = (f: (r: number) => number) => { let lo = 0.4, hi = 1.5; for (let i = 0; i < 16; i++) { const m = (lo + hi) / 2; if (f(m) < 0) lo = m; else hi = m; } return lo; };
+  const out = (u: V, off = 0): V => add([0, 0, 0], u, reach((r) => wall(add([0, 0, 0], u, r))) + off);
+  const edge = (a: number, off = 0): V => { const r = reach((q) => wall([q * Math.cos(a), q * Math.sin(a), CUT])) + off; return [r * Math.cos(a), r * Math.sin(a), CUT]; };
+  const outside = part([0, 0, 0], 1, 0.2);
+  for (let i = 0; i < 26000; i++) {
+    const u = unit(add(fib(i, 26000), ball(rnd), 0.009)), p = out(u); if (p[2] > CUT - 0.004) continue;
+    const face = slope(wall, p), dent = noise(p[0] * 5, p[1] * 5, p[2] * 5 + 9), grain = noise(p[0] * 13, p[1] * 13, p[2] * 13);
+    put(p, 0.75 + 0.3 * rnd(), Math.max(0.16, 0.56 - 1.1 * dent + 0.5 * grain), face, outside);
   }
-  // The nucleus, dotted with pores, and a denser core inside it.
-  for (let i = 0; i < 1500; i++) { const u = fib(i, 1500), p = add(N, u, INNER), pore = Math.min(...PORES.map((q) => len(sub(q, u)))); if (pore > 0.075) dust.push(speck(p, travel(p), 0.75, pore < 0.13 ? 1.35 : 1.05, u)); }
-  // Folded sheets wrapped around the nucleus.
-  for (let s = 0; s < 3; s++) for (let i = 0; i < 1500; i++) { const u = fib(i, 1500); if (noise(u[0] * 2.2 + s * 3, u[1] * 2.2, u[2] * 2.2) < 0.06) continue; const p = add(N, u, 0.43 + s * 0.055 + 0.022 * Math.sin(u[1] * 14 + s)); dust.push(speck(p, travel(p), 0.6, 0.42, u)); }
-  // Power stations: beans with folds inside.
-  for (const { c, u } of pods) {
-    const h: V = Math.abs(u[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], x = unit(cross(h, u)), y = cross(u, x);
-    for (let i = 0; i < 230; i++) { const b = fib(i, 230), out = unit(add(add(add([0, 0, 0], x, b[0]), y, b[2]), u, b[1])), p = add(add(c, u, 0.075 * Math.sign(b[1]) * Math.min(1, Math.abs(b[1]) * 3)), out, 0.066); dust.push(speck(p, travel(p), 0.65, 0.95, out)); }
-    for (let k = -3; k <= 3; k++) dust.push(...ring(add(c, u, k * 0.03), x, y, 0.042, 12, travel(c), 0.8));
+  for (let i = 0; i < 5200; i++) { const p = out(fib(i, 5200), -WALL); if (p[2] < CUT - 0.004) { const f = slope(wall, p); put(p, 0.6, 0.32 + 0.12 * rnd(), [-f[0], -f[1], -f[2]]); } }
+  // A bowl: where a triangle crosses the cut it is drawn up to the edge, and in front of that there is nothing.
+  { const g = globe(24); for (let i = 0; i < g.length; i += 9) { const t = [0, 3, 6].map((j) => out(unit([g[i + j], g[i + j + 1], g[i + j + 2]]), -WALL / 2)); if (!t.some((p) => p[2] < CUT - 0.01)) continue; const [a, b, c] = t.map((p) => (p[2] < CUT - 0.008 ? p : add(edge(Math.atan2(p[1], p[0]), -WALL / 2), [0, 0, 1], -0.008))); tri(a, b, c, a, c, b); } }
+  // The cut edge: two rows of heads with their tails between them.
+  for (let i = 0; i < 620; i++) {
+    const a = (i / 620) * Math.PI * 2;
+    for (const off of [0, -WALL]) { put(edge(a, off), 1.05, 1.15, null); put(edge(a + 0.005, off + (off ? 0.006 : -0.006)), 0.8, 0.75, null); }
+    for (const k of [0.3, 0.43, 0.57, 0.7]) put(edge(a, -WALL * k), 0.45, 0.4, null);
   }
-  for (const { c, r } of bubbles) for (let i = 0; i < 90; i++) { const u = fib(i, 90); dust.push(speck(add(c, u, r), travel(c), 0.6, 0.85, u)); }
-  const c = scatter(n, 7, (r) => {
-    const k = r(), u = ball(r);
-    if (k < 0.5) { const p: V = [u[0] * R, u[1] * R, u[2] * R]; return cut(p) ? null : { p, s: 0.8 }; }
-    if (k < 0.72) return { p: add(N, u, INNER), s: 1 };
-    if (k < 0.92) { const o = pods[Math.floor(r() * pods.length)]; return { p: add(add(o.c, o.u, (r() * 2 - 1) * 0.08), u, 0.066), s: 1 }; }
-    const o = bubbles[Math.floor(r() * bubbles.length)];
-    return { p: add(o.c, u, o.r), s: 1 };
-  }, 5);
-  return finish(steady(c), strands, travel, -1, null, [...dust, ...sprinkle(strands)]);
+  // Short fingers on the outside, in patches.
+  for (let i = 0; i < 420; i++) {
+    const u = unit(add(fib(i, 420), ball(rnd), 0.05)), p = out(u); if (p[2] > CUT - 0.05 || noise(u[0] * 1.7 + 8, u[1] * 1.7, u[2] * 1.7) < 0.04) continue;
+    const f = slope(wall, p), lean = unit(add(f, ball(rnd), 0.35)), x = unit(cross(Math.abs(f[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], f)), y = cross(f, x), long = 0.05 + 0.055 * rnd(), r = 0.012;
+    for (let k = 0; k < 46; k++) {
+      const [s, b] = even(k), t = s * 1.12, w = t > 1 ? Math.sqrt(Math.max(0, 1 - ((t - 1) / 0.12) ** 2)) : 1, side = add(add([0, 0, 0], x, Math.cos(b * 6.283) * w), y, Math.sin(b * 6.283) * w), face = unit(add(side, f, t > 1 ? 1 : 0.1));
+      const q = add(add(p, mixV(f, lean, Math.min(1, t)), long * t), side, r); put(q, 0.8, 0.75 + 0.6 * t, face, outside); if (t > 0.8) home(outside, q, face);
+    }
+  }
+  for (let i = 0; i < 900; i++) { const p = out(ball(rnd)); if (p[2] < CUT - 0.03) home(outside, p, slope(wall, p)); }
+
+  // The nucleus, with a window in it.
+  const N: V = [-0.24, 0.07, -0.07], INNER = 0.37, eye = unit([0.42, 0.16, 0.9]), WIDE = 0.4, core = part(N, 0.3, 0.17), thread = part(add(N, [0.02, 0, 0.05]), 0.2, 0.09);
+  const dot3 = (a: V, b: V) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], ball1 = (u: V, r = INNER): V => add(N, u, r * (1 + 0.05 * noise(u[0] * 1.8, u[1] * 1.8 + 5, u[2] * 1.8)));
+  const pores = Array.from({ length: 84 }, (_, i) => unit(add(fib(i, 84), ball(rnd), 0.06)));
+  for (let i = 0; i < 6200; i++) {
+    const u = fib(i, 6200); if (dot3(u, eye) > WIDE) continue;
+    const near = pores.reduce((m, q) => Math.min(m, len(sub(q, u))), 9); if (near < 0.045) continue;
+    const p = ball1(u); put(p, 0.8, near < 0.085 ? 1.3 : 0.62 + 0.25 * rnd(), u, core); if (near > 0.1 && i % 3 === 0) home(core, p, u);
+  }
+  for (let i = 0; i < 1500; i++) { const u = fib(i, 1500); if (dot3(u, eye) < WIDE) put(ball1(u, INNER - 0.03), 0.55, 0.3, [-u[0], -u[1], -u[2]], core); }
+  solid(9, (u) => ball1(u, INNER - 0.015), (p) => dot3(unit(sub(p, N)), eye) < WIDE + 0.01);
+  { const x = unit(cross([0, 1, 0], eye)), y = cross(eye, x), k = Math.sqrt(1 - WIDE * WIDE); for (let i = 0; i < 330; i++) { const a = (i / 330) * 6.2832, u = add(add(add([0, 0, 0], eye, WIDE), x, k * Math.cos(a)), y, k * Math.sin(a)); put(ball1(u), 1, 1.2, null, core); put(ball1(u, INNER - 0.028), 0.85, 0.9, null, core); if (i % 3 === 0) put(ball1(u, INNER - 0.014), 0.45, 0.45, null, core); } }
+  const heart: V = add(N, [-0.05, -0.05, 0.06]), rough = (u: V) => 0.115 * (1 + 0.16 * noise(u[0] * 4, u[1] * 4, u[2] * 4));
+  for (let i = 0; i < 1100; i++) { const u = fib(i, 1100), r = rough(u); put(add(heart, u, r), 0.8, 0.35 + 5.5 * Math.max(0, r - 0.107) + 0.35 * rnd(), u, thread); if (u[2] > -0.2) home(thread, add(heart, u, r), u); }
+  solid(4, (u) => add(heart, u, rough(u) - 0.012));
+  // The thread is one long string, wound in loops and beaded all the way.
+  for (let s = 0; s < 11; s++) {
+    let p = add(N, ball(rnd), 0.2), d = ball(rnd); const way: V[] = [];
+    for (let k = 0; k < 13; k++) { d = unit(add(d, ball(rnd), 0.9)); let q = add(p, d, 0.085); const o = sub(q, N); if (len(o) > 0.295) q = add(N, unit(o), 0.295); const h = sub(q, heart); if (len(h) < 0.15) q = add(heart, unit(h), 0.15); if (dot3(unit(sub(q, N)), eye) > 0.4 && len(sub(q, N)) > 0.27) q = add(N, unit(sub(q, N)), 0.24); way.push(q); p = q; }
+    const line = bent(way, 150);
+    line.forEach((q, i) => { const j = line[Math.min(149, i + 1)], t = unit(sub(j, q)), x = unit(cross(Math.abs(t[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], t)), y = cross(t, x); for (const h of [0, Math.PI]) { const a = i * 0.75 + h, f = add(add([0, 0, 0], x, Math.cos(a)), y, Math.sin(a)); put(add(q, f, 0.0095), 0.75, 0.62 + 0.5 * Math.max(0, f[2]), null, thread); } if (i % 5 === 0) home(thread, q, null); });
+  }
+
+  /** A flat sac that follows a line across the opening and hangs down into the cell. */
+  const sac = (way: V[], thick: (u: number) => number, deep: (u: number) => number, many: number, of: number) => {
+    const run = [0]; for (let i = 1; i < way.length; i++) run.push(run[i - 1] + len(sub(way[i], way[i - 1])));
+    const long = run[way.length - 1], find = (u: number) => { const d = u * long; let lo = 0, hi = way.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (run[m] <= d) lo = m; else hi = m; } const t = unit(sub(way[hi], way[lo])); return { c: mixV(way[lo], way[hi], (d - run[lo]) / (run[hi] - run[lo] || 1)), side: unit([t[1], -t[0], 0]) }; };
+    const lay = (u: number, s: number, sign: number, size: number, bright: number) => { const { c, side } = find(u), w = Math.sqrt(Math.max(0, 1 - s * s)) * sign, t = thick(u), d = deep(u), p = add(add(c, side, t * w), [0, 0, 1], d * (s - 1)), face = unit(add([side[0] * w / t, side[1] * w / t, 0], [0, 0, 1], s / d)); put(p, size, bright, face, of); return [p, face] as const; };
+    for (let i = 0; i < many; i++) { const [u, v] = even(i), [p, f] = lay(u, v * 1.96 - 0.98, i % 2 ? 1 : -1, 0.6, 0.2 + 0.42 * v ** 1.5); if (i % 4 === 0 && v > 0.55) home(of, p, f); }
+    // The lip that faces you is the brightest part.
+    for (let i = 0, m = Math.round(long / 0.0052); i < m; i++) { const [p, f] = lay((i + 0.3 * rnd()) / m, 0.93, i % 2 ? 1 : -1, 0.9, 1.15); if (i % 2) home(of, p, f); }
+    for (let i = 0; i + 1 < way.length; i++) { const d = deep(i / way.length), a = way[i], b = way[i + 1]; both(add(a, [0, 0, 1], -0.012), add(b, [0, 0, 1], -0.012), add(b, [0, 0, 1], -2 * d), add(a, [0, 0, 1], -2 * d)); }
+    return find;
+  };
+  // One long sheet, folded back and forth around the nucleus. The specks on it are where things get made.
+  const folds: V[] = [], sheet = part([-0.62, -0.2, 0], 0.3, 0.2), ROWS = 5;
+  for (let k = 0; k < ROWS; k++) for (let i = 0; i <= 90; i++) {
+    const t = k % 2 ? 1 - i / 90 : i / 90, a = lerp(1.5 + 0.07 * k, 5.05 - 0.13 * k, t), r = 0.45 + 0.056 * k + 0.011 * Math.sin(a * 11 + k * 2) + 0.03 * noise(a * 1.3, k * 0.35, 3);
+    folds.push([N[0] + r * Math.cos(a), N[1] + r * Math.sin(a) * 0.98, CUT - 0.01 + 0.035 * noise(a * 2, k * 0.5, 8)]);
+  }
+  const along = sac(folds, () => 0.0105, () => 0.15, 15000, sheet);
+  for (let i = 0; i < 1500; i++) { const { c, side } = along((i + rnd()) / 1500), s = i % 2 ? 1 : -1; put(add(add(c, side, s * (0.017 + 0.003 * rnd())), [0, 0, 1], -0.004 - 0.12 * rnd() ** 2.2), 0.85, 0.8, null); }
+
+  // The stack that packs things up.
+  const G: V = [0.5, 0.4, 0], tip = 0.72, stack = part(G, 0.03, 0.12), pit: V = [G[0] - 0.36 * Math.cos(tip), G[1] - 0.36 * Math.sin(tip), 0], ends: V[] = [];
+  for (let k = 0; k < 6; k++) {
+    const r = 0.24 + 0.047 * k, wide = 0.74 - 0.035 * Math.abs(k - 2.2) * k ** 0.5 - 0.05 * rnd(), way = Array.from({ length: 40 }, (_, i): V => { const a = tip + lerp(-wide, wide, i / 39), q = r + 0.012 * noise(i * 0.12, k * 3, 5); return [pit[0] + q * Math.cos(a), pit[1] + q * Math.sin(a), CUT + 0.05 - 0.018 * Math.abs(k - 2.5)]; });
+    sac(way, (u) => 0.0115 + 0.013 * Math.abs(2 * u - 1) ** 7, () => 0.1, 1150, stack); ends.push(way[0], way[39]);
+  }
+
+  // Power stations. Most are cut along their length, so the folds inside them show.
+  const pods: { c: V; r: number }[] = [];
+  const pod = (x: number, y: number, a: number, long: number, r: number, open: boolean, z = CUT - 0.02) => {
+    const c: V = [x, y, z], tilt = 0.16 * (rnd() - 0.5), u = unit([Math.cos(a), Math.sin(a), tilt]), s = unit(cross([0, 0, 1], u)), f = cross(u, s), h = long / 2 - r, bow = 0.16 * (rnd() < 0.5 ? 1 : -1), of = part(c, 0.12, 0.021 * (long / 0.3)), UP = r * 0.22;
+    const spot = (t: number, v: number, w: number): V => add(add(add(c, u, t), s, v + bow * (t * t / long - long * 0.08)), f, w), girth = (t: number) => { const e = Math.max(0, Math.abs(t) - h); return Math.sqrt(Math.max(0, r * r - e * e)) * (1 + 0.05 * Math.sin(t * 30 + x * 9)); };
+    pods.push({ c, r: long * 0.5 });
+    for (let i = 0; i < 1500; i++) {
+      const [q, v] = even(i), t = (q * 2 - 1) * (h + r * 0.999), g = girth(t), b = v * 6.2832, w = Math.sin(b) * g; if (open && w > UP) continue;
+      const e = Math.sign(t) * Math.max(0, Math.abs(t) - h), face = unit(add(add(add([0, 0, 0], u, e), s, Math.cos(b) * g), f, w)), p = spot(t, Math.cos(b) * g, w); put(p, 0.75, 0.5 + 0.3 * rnd() + 0.25 * Math.max(0, face[2]), face, of); if (i % 3 === 0 && w > -0.3 * r) home(of, p, face);
+    }
+    if (open) {
+      const half = (t: number, off: number) => Math.sqrt(Math.max(0, (girth(t) - off) ** 2 - UP * UP)), end = h + Math.sqrt(r * r - UP * UP);
+      for (let i = 0; i < 240; i++) for (const off of [0, 0.013]) { const a1 = (i / 240) * 6.2832, l = end - off, t = Math.cos(a1) * l, k = Math.sign(Math.sin(a1)) * half(Math.sign(t) * Math.min(Math.abs(t), h + r - off - 0.0005), off); const p = spot(t, k, UP); put(p, off ? 0.7 : 1, off ? 0.8 : 1.2, null, of); if (i % 2 && !off) home(of, p, null); }
+      // Shelves reach in from both sides by turns.
+      const m = Math.round((long - r) / 0.03);
+      for (let j = 0; j < m; j++) {
+        const t = lerp(-end + 0.03, end - 0.03, (j + 0.5) / m), side = j % 2 ? 1 : -1, w = half(t, 0.013), far = -(0.45 + 0.3 * rnd()) * w;
+        for (let i = 0; i < 34; i++) {
+          const q = (i + 0.5) / 34, back = q > 0.5, k = back ? (1 - q) * 2 : q * 2, v = lerp(w, far, Math.min(1, k * 1.03)), gap = 0.0065 * (k > 0.93 ? 0.4 : 1), bend = 0.006 * Math.sin(k * 5 + j);
+          for (const [down, light, size] of [[0, 1.05, 0.8], [0.3, 0.55, 0.6], [0.62, 0.32, 0.55]]) put(spot(t + (back ? gap : -gap) + bend, side * v, UP - down * r), size, light, null, of);
+          if (i % 6 === 0) home(of, spot(t + bend, side * v, UP), null);
+        }
+      }
+    }
+    // What fills it, flat on top where it is cut.
+    const T = 12, B = 12, lid = open ? UP - 0.75 * r : 9, dot = (i: number, j: number) => { const t = lerp(-h - r, h + r, i / T) * 0.95, g = girth(t) * 0.9, b = (j / B) * 6.2832; return spot(t, Math.cos(b) * g, Math.min(lid, Math.sin(b) * g)); };
+    for (let i = 0; i < T; i++) for (let j = 0; j < B; j++) both(dot(i, j), dot(i + 1, j), dot(i + 1, j + 1), dot(i, j + 1));
+  };
+  pod(0.66, -0.06, 0.55, 0.4, 0.083, true); pod(0.3, -0.27, -0.95, 0.36, 0.08, true); pod(0.62, -0.47, 0.85, 0.36, 0.08, true); pod(0.22, -0.74, 0.12, 0.38, 0.078, true); pod(-0.33, 0.77, 0.12, 0.38, 0.072, true); pod(0.94, 0.13, 1.35, 0.27, 0.062, false);
+  pod(0.42, 0.06, 1.2, 0.24, 0.062, false, CUT - 0.12); pod(0.42, -0.6, 0.2, 0.24, 0.06, false, CUT - 0.2); pod(0.84, -0.26, 1.2, 0.24, 0.06, false, CUT - 0.13);
+
+  // Two barrels at right angles, each of nine rods.
+  const hub: V = [0.13, 0.55, CUT + 0.01];
+  for (const [c, u] of [[hub, unit([0.75, 0.5, 0.45])], [add(hub, [0.1, 0.1, -0.02]), unit([-0.55, 0.8, 0.2])]] as [V, V][]) {
+    const x = unit(cross([0, 0, 1], u)), y = cross(u, x);
+    for (let k = 0; k < 9; k++) for (const [r, d] of [[0.04, 0], [0.034, 0.13], [0.028, 0.26]]) for (let i = 0; i < 15; i++) { const a = (k / 9) * 6.2832 + d, f = add(add([0, 0, 0], x, Math.cos(a)), y, Math.sin(a)); put(add(add(c, f, r), u, (i / 14 - 0.5) * 0.115), 0.7, r > 0.035 ? 1.2 : 0.7, r > 0.035 ? f : null); }
+  }
+
+  // Bubbles, full or cut open with grains inside.
+  const bubbles: { c: V; r: number }[] = ends.map((p, i) => ({ c: add(p, unit(sub(p, G)), 0.035 + 0.012 * (i % 3)), r: 0.015 + 0.006 * rnd() }));
+  for (let tries = 0; tries < 9000 && bubbles.length < 60; tries++) {
+    const r = 0.018 + 0.042 * rnd() ** 2, a = rnd() * 6.2832, q = Math.sqrt(rnd()), c: V = [1.05 * q * Math.cos(a), 0.92 * q * Math.sin(a), CUT - 0.02 - 0.16 * rnd()], o = sub(c, N), turned = (Math.atan2(o[1], o[0]) + 6.2832) % 6.2832, flat = Math.hypot(o[0], o[1]);
+    if (wall(c) > -WALL - r - 0.02 || flat < INNER + r + 0.03 || (turned > 1.35 && turned < 5.2 && flat < 0.71 + r) || Math.hypot(c[0] - hub[0] - 0.05, c[1] - hub[1] - 0.05) < 0.15 + r || Math.hypot(c[0] - G[0], c[1] - G[1]) < 0.25 + r) continue;
+    if (pods.some((p) => Math.hypot(p.c[0] - c[0], p.c[1] - c[1]) < p.r + r) || bubbles.some((p) => Math.hypot(p.c[0] - c[0], p.c[1] - c[1]) < p.r + r + 0.02)) continue;
+    bubbles.push({ c, r });
+  }
+  for (const { c, r } of bubbles) {
+    const of = part(c, 0.1, 0.11 * (r / 0.03) ** 2 / bubbles.length), open = r > 0.036, m = Math.round(60 + r * r * 170000);
+    for (let i = 0; i < m; i++) { const u = fib(i, m); if (open && u[2] > 0.35) continue; const p = add(c, u, r); put(p, 0.7, 0.7 + 0.35 * Math.max(0, u[2]), u, of); if (u[2] > -0.2) home(of, p, u); }
+    if (open) { for (let i = 0; i < 70; i++) { const a = (i / 70) * 6.2832; put(add(c, [Math.cos(a) * 0.937, Math.sin(a) * 0.937, 0.35], r), 0.9, 1.15, null, of); } for (let i = 0; i < 46; i++) { const u = ball(rnd); put(add(c, [u[0], u[1], Math.min(0.2, u[2])], r * 0.7 * Math.sqrt(rnd())), 0.8, 0.8, null, of); } }
+    solid(1, (u) => add(c, [u[0], u[1], open ? Math.min(-0.55, u[2]) : u[2]], r * 0.88));
+  }
+  // Fine grain floating in all of it.
+  for (let i = 0; i < 2600; i++) { const a = rnd() * 6.2832, q = Math.sqrt(rnd()), p: V = [1.12 * q * Math.cos(a), 0.98 * q * Math.sin(a), CUT - 0.45 * rnd() ** 1.4]; if (wall(p) < -WALL - 0.02 && len(sub(p, N)) > INNER + 0.03) put(p, 0.5, 0.34 + 0.3 * rnd(), null); }
+
+  // Fibres run from the barrels to the wall and hold it in shape.
+  const w = new Wires();
+  for (let i = 0; i < 40; i++) { const a = i * 2.39996, z = -0.05 - 0.45 * rnd(), end = out(unit([Math.cos(a), Math.sin(a), z]), -WALL), m = add(mixV(hub, end, 0.5), [0, 0, 1], -0.16 - 0.1 * rnd()); w.run([hub, add(m, ball(rnd), 0.06), end].map((p) => turn(p as V)), 0.006, 0.004, 0); }
+  const strands = w.done(), sum = parts.reduce((s, p) => s + p.weight, 0);
+  const c = scatter(n, 7, (r) => { let k = r() * sum, i = 0; while (i < parts.length - 1 && (k -= parts[i].weight) > 0) i++; const at = parts[i].at; return at.length ? { p: turn(at[Math.floor(r() * at.length)]), s: i } : null; }, 3);
+  // Colours are dealt out by part and not by place, so each part has its own.
+  const lay = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { const p = parts[c.shade[i]], mid = turn(p.c); for (let k = 0; k < 3; k++) lay[i * 3 + k] = mid[k] + (c.pos[i * 3 + k] - mid[k]) * p.tight; c.shade[i] = 1; }
+  return finish(steady(c), strands, travel, -1, lay, [...dust, ...sprinkle(strands)], Float32Array.from(fill));
 }
-const PORES = Array.from({ length: 40 }, (_, i) => fib(i, 40));
 const cross = (a: V, b: V): V => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 /** Crowded parts must not shrink every dot in the shape. */
 const steady = <C extends { gap: number }>(c: C): C => ({ ...c, gap: Math.max(c.gap, 0.034) });
@@ -818,12 +972,13 @@ export function nearest(b: Body): Int32Array | null {
 
 const MAKE: Record<BodyName, (n: number) => Body> = { brain: plain, spine: (n) => column(n, false), nerves: (n) => column(n, true), heart, lungs, eye, neuron, net, cell, dna, blood, virus };
 const cache = new Map<string, Body>();
-export function bodyOf(name: BodyName, n: number, stem = false): Body {
-  stem &&= name === "brain";
-  const key = `${name}:${n}:${stem}`;
+/** `more` is what a shape can have on top: the stem under the brain, or the whole back over the nervous system. */
+export function bodyOf(name: BodyName, n: number, more = false): Body {
+  more &&= name === "brain" || name === "nerves";
+  const key = `${name}:${n}:${more}`;
   let b = cache.get(key);
   if (!b) {
-    b = stem ? stemmed(n) : MAKE[name](n);
+    b = !more ? MAKE[name](n) : name === "brain" ? stemmed(n) : column(n, true, true);
     cache.set(key, b);
     if (cache.size > 8) cache.delete(cache.keys().next().value!);
   }

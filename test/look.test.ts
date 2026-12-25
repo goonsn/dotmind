@@ -15,6 +15,9 @@ import { fillSample } from "../server/sample.ts";
 import { Store } from "../server/store.ts";
 import { arrange, strings } from "../web/src/brain/arrange.ts";
 import { bodyOf } from "../web/src/brain/bodies.ts";
+import { bolts } from "../web/src/brain/bolts.ts";
+import { tracts } from "../web/src/brain/tracts.ts";
+import { grow } from "../web/src/brain/tree.ts";
 
 const store = new Store(":memory:");
 fillSample(store);
@@ -50,6 +53,31 @@ test("graphs cope with nothing, and with a single entry", () => {
   run();
 });
 
+test("a tree has a limb for every project, however many there are", () => {
+  for (const sizes of [[1], [3000], [900, 40, 1], Array.from({ length: 40 }, (_, i) => 1 + i * i)]) {
+    const t = grow(sizes);
+    assert.equal(t.crowns.length, sizes.length);
+    assert.ok(t.sites.every((s) => s.length > 0), `${sizes.length} limbs, one of them without a twig`);
+    assert.ok(t.wood.every((w, i) => w.from < i && w.r > 0 && [...w.p, w.r].every(Number.isFinite)));
+    assert.deepEqual(grow(sizes).wood.length, t.wood.length);
+  }
+});
+
+test("lightning starts and ends on its dots, and strikes the same way every time", () => {
+  const at = Float32Array.from({ length: 300 }, (_, i) => Math.sin(i * 12.9898) * 0.8), pairs = Array.from({ length: 160 }, (_, i) => (i * 37) % 100);
+  const make = () => { const run = (function* () { return yield* bolts(yield* tracts(at, pairs)); })(); let r = run.next(); while (!r.done) r = run.next(); return r.value; };
+  const b = make(), n = pairs.length / 2;
+  assert.equal(b.from[n], b.of.length); assert.equal(b.line.length, b.of.length * 6);
+  assert.ok(b.line.every(Number.isFinite) && b.force.every((f) => f >= 0 && f <= 1));
+  const same = (x: number, dot: number) => { for (let c = 0; c < 3; c++) assert.ok(Math.abs(b.line[x + c] - at[dot * 3 + c]) < 1e-5); };
+  for (let i = 0; i < n; i++) {
+    same(b.from[i] * 6, pairs[i * 2]);
+    let last = b.from[i]; for (let k = b.from[i]; k < b.from[i + 1]; k++) if (b.force[k * 2] === 1) last = k;
+    same(last * 6 + 3, pairs[i * 2 + 1]);
+  }
+  assert.deepEqual(make().line, b.line);
+});
+
 test("folding two projects together leaves one group fewer", () => {
   const plain = arrange(data, folders, { ...SIGHT, on: true, kind: "bars" }, null, room);
   const merge = folders.filter((f) => f.count).slice(0, 2).map((f) => `folder:${f.id}`);
@@ -72,6 +100,13 @@ test("the nervous system is broad, has a head, and stays off without its shape",
   assert.ok(b.wide > b.tall * 0.6, "too slim");
   assert.ok(b.dust.n > 3000);
   assert.equal(bodyOf("brain", 1600).dust.n, 0);
+});
+
+test("the back holds notes only when it is switched on", () => {
+  const across = (more: boolean) => { const b = bodyOf("nerves", 2000, more); let k = 0; for (let i = 0; i < b.n; i++) if (Math.abs(b.pos[i * 3]) > 0.3) k++; return k; };
+  assert.equal(PLAIN.back, true);
+  assert.ok(across(true) > 600);
+  assert.equal(across(false), 0);
 });
 
 test("strings never point at a dot that isn't there", () => {
@@ -111,6 +146,9 @@ test("the look and the graphs answer to plain words", () => {
   };
   assert.equal(say("show the nervous system").look.body, "nerves");
   assert.equal(say("brain stem on").look.stem, true);
+  const bare = say("notes on the back off").look;
+  assert.deepEqual([bare.back, bare.body], [false, "nerves"]);
+  assert.equal(say("back notes on").look.back, true);
   assert.equal(say("make the background dark blue").look.page, "#081330");
   assert.equal(say("connections on").look.links, true);
   assert.equal(say("show the names").look.names, true);

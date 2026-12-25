@@ -3,6 +3,7 @@ import { type Axis, axisFor, keysFor, weekStart } from "../../../shared/table.ts
 import { type KindName, type Order, type Sight, kindOf } from "../../../shared/sight.ts";
 import type { BrainData, Dim, Folder } from "../../../shared/types.ts";
 import { random } from "./shape.ts";
+import { grow } from "./tree.ts";
 
 /** Which way the text runs from its point: -1 leftwards, 0 centred, 1 rightwards. `up` moves it above (1) or below (-1). */
 export interface Label { text: string; x: number; y: number; z: number; /** Turned, in degrees. */ turn: number; a: -1 | 0 | 1; up: -1 | 0 | 1; kind: "" | "box" | "soft" | "big"; rank: number; ids?: number[] }
@@ -80,11 +81,11 @@ class Board {
     }
   }
   /** Moves and scales everything so that it fills the space from the side it first shows. */
-  fit([yaw, pitch]: [number, number]) {
+  fit([yaw, pitch]: [number, number], about = false) {
     const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch), far = 5.1;
     const reach = (k: number, dy: number) => {
       let x0 = 0, x1 = 0, y0 = 9, y1 = -9;
-      const see = (x: number, y: number, z: number) => { x *= k; y = (y - dy) * k; z *= k; const u = x * cy + z * sy, w = -x * sy + z * cy, v = y * cp - w * sp, q = far / (far - y * sp - w * cp); x0 = Math.min(x0, u * q); x1 = Math.max(x1, u * q); y0 = Math.min(y0, v * q); y1 = Math.max(y1, v * q); };
+      const see = (x: number, y: number, z: number) => { x *= k; y = (y - dy) * k; z *= k; const u = x * cy + z * sy, w = -x * sy + z * cy, side = about ? Math.hypot(x, z) : 0, v = y * cp - w * sp, q = far / (far - y * sp - w * cp); x0 = Math.min(x0, u * q, -side); x1 = Math.max(x1, u * q, side); y0 = Math.min(y0, v * q); y1 = Math.max(y1, v * q); };
       for (let i = 0; i < this.on.length; i++) if (this.on[i]) see(this.pos[i * 3], this.pos[i * 3 + 1], this.pos[i * 3 + 2]);
       for (let i = 0; i < this.lines.length; i += 3) see(this.lines[i], this.lines[i + 1], this.lines[i + 2]);
       for (const l of this.labels) if (l.kind === "box" || l.a) see(l.x, l.y, l.z);
@@ -403,7 +404,7 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
   all.sort((a, b) => d.ts[a] - d.ts[b]);
   const b = new Board(d.ids.length, room, s.scatter, !!kindOf(s.kind).form);
   const kind = kindOf(s.kind);
-  const done = (answer: string, face: [number, number] = [0, 0]): Arrangement => { if (b.deep) b.fit(face); return ({ ways: b.ways, balls: b.balls, solid: b.solid, grain: b.grain, grainFace: b.grainFace, grainOf: b.grainOf, face, pos: b.pos, on: b.on, dot: b.dot(), labels: b.labels, lines: b.lines, strength: b.strength, inks: b.inks, round: b.deep, deep: b.deep, w: room.w, h: room.h, ask: kind.ask, answer }); };
+  const done = (answer: string, face: [number, number] = [0, 0], about = false): Arrangement => { if (b.deep) b.fit(face, about); return ({ ways: b.ways, balls: b.balls, solid: b.solid, grain: b.grain, grainFace: b.grainFace, grainOf: b.grainOf, face, pos: b.pos, on: b.on, dot: b.dot(), labels: b.labels, lines: b.lines, strength: b.strength, inks: b.inks, round: b.deep, deep: b.deep, w: room.w, h: room.h, ask: kind.ask, answer }); };
   if (!all.length) return done("Nothing matches what you have picked.");
 
   const ax = axesOf(d, all, s);
@@ -422,6 +423,8 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
   const topOf = (list: Group[]) => list.reduce((m, g) => (g.ids.length > m.ids.length ? g : m), list[0]);
   /** cells[a][b] */
   const cross = () => { const c = A.map(() => B.map(() => [] as number[])); for (const i of all) if (inA[i] >= 0 && inB[i] >= 0) c[inA[i]][inB[i]].push(i); return c; };
+  /** The groups, biggest first, and apart from them what belongs to no project. */
+  const sorted = () => { const none = (g: Group) => ax.first === "folder" && g.ids.every((i) => !d.folder[i]), list = A.filter((g) => !none(g)).sort((x, y) => y.ids.length - x.ids.length); return list.length ? { list, loose: A.filter(none).flatMap((g) => g.ids) } : { list: A, loose: [] as number[] }; };
   const byB = (ids: number[]) => [...ids].sort((x, y) => inB[x] - inB[y] || d.ts[x] - d.ts[y]);
   /** Keeps a centred label inside the frame. */
   const hold = (text: string, x: number) => { const r = (text.length * 3.5 + 8) * px; return Math.max(L + r, Math.min(L + W - r, x)); };
@@ -578,6 +581,90 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
       A.forEach((g, i) => { const z = (rnd() - 0.5) * 0.42, text = named(g, i); b.planet(g.ids, [at[i][0], at[i][1], z], r[i], { fine: 2.9, halo: 0.02 }); if (text) b.label(text, at[i][0], at[i][1] - r[i] - 5 * px, 0, { z, up: -1, kind: r[i] > 0.09 ? "" : "soft", rank: g.ids.length, ids: g.ids }); });
       const top = topOf(A), low = A.reduce((m, g) => (g.ids.length < m.ids.length ? g : m), A[0]);
       return done(n < 2 ? `${top.label} is all there is, with ${entries(max)}.` : `The higher it floats, the more is in it. ${top.label} is on top with ${entries(max)}, and ${low.label} is lowest with ${num(low.ids.length)}.`, [-0.1, 0.03]);
+    }
+    case "galaxy": {
+      // It began in the middle and grew outwards. Every project is a lane of stars in one of the arms.
+      const { list, loose } = sorted(), rnd = random(17), bell = () => (rnd() + rnd() + rnd() + rnd() - 2) * 0.87, arms = Math.max(2, Math.min(4, list.length)), age = new Float32Array(d.ids.length);
+      all.forEach((i, k) => { age[i] = (k + 0.5) / total; });
+      const reach = (q: number) => lerp(0.2, 1, Math.pow(q, 0.66)), wide = (r: number) => 0.035 + 0.085 * r, WIND = 3.05;
+      // The biggest go first, each to the emptiest arm. One project alone fills them all.
+      const load = Array.from({ length: arms }, () => 0), lanes: { g: Group; arm: number; w: number; lo: number; hi: number }[] = [];
+      for (const g of list) { const w = Math.sqrt(g.ids.length), arm = load.indexOf(Math.min(...load)); load[arm] += w; lanes.push({ g, arm, w, lo: 0, hi: 0 }); }
+      for (let k = 0; k < arms; k++) { let p = -1; const own = lanes.filter((l) => l.arm === k).sort((x, y) => (x.w * 7919) % 1 - (y.w * 7919) % 1); for (const l of own) { l.lo = p; p += (2 * l.w) / load[k]; l.hi = p; } }
+      /** A spot in an arm: how far out, and how far to its side. The arm wavers, so no two lie alike. */
+      const spot = (arm: number, r: number, u: number, y: number): At => {
+        const q = r + (u + 0.5 * noise(r * 5.2, arm * 7.3, 2)) * wide(r), a = (arm / arms) * TAU + 0.16 * noise(arm * 5.1, 1, 8) + WIND * Math.log(Math.max(0.1, r) / 0.2) + 0.07 * noise(r * 8, u * 1.3, arm * 3 + 5);
+        return [q * Math.cos(a), y, q * Math.sin(a)];
+      };
+      const speck = (p: At, of: number) => { b.grain.push(...p); b.grainFace.push(0, 0, 0); b.grainOf.push(of); };
+      const flat = (r: number) => bell() * 0.03 * (1.25 - 0.8 * Math.min(1, r)), many = Math.min(62000, Math.round(0.9 / (px * 1.6) ** 2)), sw = sum(lanes.map((l) => l.w));
+      for (const l of lanes) {
+        const n = l.g.ids.length, arm = (k: number) => (list.length < 2 ? k % arms : l.arm), across = (k = 1) => lerp(l.lo, l.hi, 0.5 + bell() * 0.42 * k) + bell() * 0.16;
+        l.g.ids.forEach((i, k) => { const r = reach(age[i]) + bell() * 0.012; b.put(i, ...spot(arm(k), r, across(0.9), flat(r))); });
+        // Dust lies where the notes are: thick where a lot was written, torn into threads, with a dark lane on the inside of the arm.
+        const m = Math.round((many * l.w) / sw);
+        for (let j = 0; j < m; j++) {
+          const k = Math.floor(rnd() * n), i = l.g.ids[k], r = reach(age[i]) + bell() * 0.045, u = across(1.15) + (rnd() < 0.14 ? bell() * 1.5 : 0); if (r < 0.16) continue;
+          const thread = noise(r * 7 + l.arm * 9, u * 2.6, 4) + 0.55 * noise(r * 19, u * 6 + l.arm * 5, 9);
+          if (rnd() > 0.2 + 1.5 * Math.max(0, thread + 0.18)) continue;
+          if (Math.abs(u + 0.62 + 0.3 * noise(r * 6, l.arm * 4, 1)) < 0.13 && rnd() < 0.85) continue;
+          speck(spot(arm(k), r, u, flat(r)), i);
+        }
+        // Knots, where stars are born.
+        for (let j = 0; j < Math.ceil((90 * l.w) / sw); j++) { const k = Math.floor(rnd() * n), i = l.g.ids[k], r = reach(age[i]), c = spot(arm(k), r, across(), flat(r)), s = 0.006 + 0.012 * rnd() ** 2; for (let q = 0; q < 26 + s * 2600; q++) speck([c[0] + bell() * s, c[1] + bell() * s * 0.6, c[2] + bell() * s], rnd() < 0.1 ? -3 : i); }
+      }
+      // What belongs to no project is scattered between the arms, as far out as it is new.
+      for (const i of loose) { const r = reach(age[i]) * (1 + 0.05 * bell()), a = rnd() * TAU; b.put(i, r * Math.cos(a), flat(r) * 1.6, r * Math.sin(a)); }
+      const lean = 0.5, cl = Math.cos(lean), sl = Math.sin(lean);
+      for (let j = 0; j < many * 0.15; j++) { const bar = rnd() < 0.3, q = 0.012 + 0.2 * rnd() ** 2.1, a = rnd() * TAU, y = 1 - 2 * rnd(), h = Math.sqrt(1 - y * y), x = bar ? bell() * 0.13 : q * h * Math.cos(a), z = bar ? bell() * 0.028 : q * h * Math.sin(a); speck([x * cl - z * sl, bar ? bell() * 0.018 : q * y * 0.62, x * sl + z * cl], -3); }
+      for (let j = 0; j < many * 0.12; j++) { const r = Math.min(1.25, 0.12 - 0.34 * Math.log(1 - rnd() * 0.97)), a = rnd() * TAU; if (noise(a * 2 - WIND * 2 * Math.log(r), r * 5, 6) > rnd() * 0.9 - 0.4) speck([r * Math.cos(a), flat(r) * 1.5, r * Math.sin(a)], -3); }
+      b.room(1.7, total);
+      for (const l of lanes) { const i = l.g.ids[Math.floor(l.g.ids.length * 0.6)], r = reach(age[i]), p = spot(l.arm, r, (l.lo + l.hi) / 2, 0.035); b.label(name(l.g), p[0], p[1], 0, { z: p[2], up: 1, rank: l.g.ids.length, ids: l.g.ids }); }
+      b.label(date(t0), 0, 0.17, 0, { up: 1, kind: "soft", rank: 1e8 });
+      const top = topOf(A), late = lanes.map((l) => ({ g: l.g, n: l.g.ids.filter((i) => age[i] > 0.9).length })).reduce((m, x) => (x.n > m.n ? x : m));
+      return done(`The oldest is in the middle, from ${date(t0)}, and the newest is at the tips. ${late.g.label} is growing the most right now.${loose.length && top ? ` ${entries(loose.length)} without a project lie between the arms.` : ""}`, [0.5, 0.86]);
+    }
+    case "tree": {
+      // Every project is a limb. Its notes are the leaves, the oldest close to the trunk and the newest at the tips.
+      const { list, loose } = sorted(), t = grow(list.map((g) => g.ids.length)), rnd = random(29), bell = () => (rnd() + rnd() + rnd() + rnd() - 2) * 0.87;
+      const speck = (p: At, face: At, of: number) => { b.grain.push(...p); b.grainFace.push(...face); b.grainOf.push(of); };
+      const across = (f: At): [At, At] => { const u: At = Math.abs(f[1]) < 0.9 ? [f[2], 0, -f[0]] : [0, -f[2], f[1]], l = Math.hypot(...u), e: At = [u[0] / l, u[1] / l, u[2] / l]; return [e, [f[1] * e[2] - f[2] * e[1], f[2] * e[0] - f[0] * e[2], f[0] * e[1] - f[1] * e[0]]]; };
+      const fine = px * 1.5;
+      for (const w of t.wood) {
+        if (w.from < 0) continue;
+        const o = t.wood[w.from], v: At = [w.p[0] - o.p[0], w.p[1] - o.p[1], w.p[2] - o.p[2]], l = Math.hypot(...v), f: At = [v[0] / l, v[1] / l, v[2] / l], [e, g] = across(f), r1 = w.r, r0 = w.limb === o.limb ? Math.min(o.r, w.r * 1.5) : w.r * 1.25;
+        const own = w.limb >= 0 ? list[w.limb].ids : null, ring = (a: number, r: number, k: number): At => { const c = Math.cos(a), s = Math.sin(a); return [0, 1, 2].map((q) => o.p[q] + v[q] * k + (e[q] * c + g[q] * s) * r) as At; };
+        // Bark: specks on the round of the wood, in ridges that run along it.
+        const slim = r1 < 2.6 * px, m = slim ? (l / px) * (0.3 + 0.16 * (r1 / px)) : (TAU * r1 * l) / fine ** 2, n = Math.floor(m + rnd());
+        for (let j = 0; j < n; j++) {
+          const a = rnd() * TAU, k = rnd(), r = lerp(r0, r1, k), c = Math.cos(a), s = Math.sin(a), y = o.run + l * k;
+          if (r > 5 * px && Math.abs(noise(c * 3.4 + y * 1.1, s * 3.4, y * 4.5) + 0.35 * noise(c * 8, s * 8, y * 14)) < 0.085) continue;
+          const thin = r < 1.6 * px;
+          speck(ring(a, r, k), thin ? [0, 0, 0] : [(e[0] * c + g[0] * s) * 1.25, (e[1] * c + g[1] * s) * 1.25, (e[2] * c + g[2] * s) * 1.25], own && slim && rnd() < 0.8 ? own[Math.floor(rnd() * own.length)] : -3);
+        }
+        if (r1 > 2.5 * px) for (let j = 0; j < 8; j++) { const a = (j / 8) * TAU, h = ((j + 1) / 8) * TAU, p = ring(a, r0 * 0.88, 0), q = ring(h, r0 * 0.88, 0), x = ring(a, r1 * 0.88, 1), z = ring(h, r1 * 0.88, 1); b.solid.push(...p, ...q, ...z, ...p, ...z, ...x); }
+      }
+      // Leaves: a note is a dot on its twig, and small leaves of its colour hang round it, thicker on the side that gets the light.
+      const area = sum(t.crowns.map((q) => q.r ** 2)), many = Math.min(46000, Math.round(2.4 / (px * 2.6) ** 2));
+      list.forEach((g, i) => {
+        const { c, r } = t.crowns[i], at = t.sites[i], n = g.ids.length, near = Math.min(0.034, r * 0.2);
+        g.ids.forEach((id, k) => { const p = t.wood[at[Math.min(at.length - 1, Math.floor(((k + rnd()) / n) * at.length))]].p; b.put(id, p[0] + bell() * near, p[1] + bell() * near, p[2] + bell() * near); });
+        for (let j = 0, m = Math.max(12, (many * r * r) / area); j < m; j++) {
+          const s = Math.floor(rnd() * at.length), q = t.wood[at[s]].p, p: At = [q[0] + bell() * near * 1.3, q[1] + bell() * near * 1.3, q[2] + bell() * near * 1.3], out: At = [(p[0] - c[0]) / r, (p[1] - c[1]) / r, (p[2] - c[2]) / r], h = Math.hypot(...out) || 1;
+          if (rnd() > 0.4 + 0.6 * Math.max(0, Math.min(1, 0.45 + out[1]))) continue;
+          const of = g.ids[Math.min(n - 1, Math.floor((s / at.length) * n))], [e, f] = across([out[0] / h, out[1] / h, out[2] / h]), a = rnd() * TAU, big = px * (2.2 + 2.6 * rnd());
+          for (let w = 0; w < 5; w++) { const x = (w / 4 - 0.5) * 2 * big, y = (rnd() - 0.5) * big * (1 - Math.abs(w / 2 - 1)) * 1.3, u = x * Math.cos(a) - y * Math.sin(a), v = x * Math.sin(a) + y * Math.cos(a); speck([p[0] + e[0] * u + f[0] * v, p[1] + e[1] * u + f[1] * v, p[2] + e[2] * u + f[2] * v], [out[0] / h, out[1] / h, out[2] / h], of); }
+        }
+        b.label(name(g), c[0], c[1] + r * 0.9, 0, { z: c[2], up: 1, rank: n, ids: g.ids });
+      });
+      // What belongs to no project has fallen to the ground.
+      const fall = (): At => { const r = 0.1 + 0.62 * Math.sqrt(rnd()) * (0.6 + 0.4 * rnd()), a = rnd() * TAU; return [r * Math.cos(a), t.ground - 0.03 + 0.012 * rnd() + 0.03 * Math.exp(-r * 6), r * Math.sin(a)]; };
+      for (const i of loose) b.put(i, ...fall());
+      for (let j = 0; j < 2600; j++) speck(fall(), [0, 0, 0], loose.length && rnd() < 0.4 ? loose[Math.floor(rnd() * loose.length)] : -3);
+      if (loose.length) b.label("Unsorted", 0, t.ground - 0.05, 0, { z: 0.45, up: -1, kind: "soft", rank: 1e6, ids: loose });
+      b.room(1.5, total);
+      const top = topOf(list);
+      return done(`The biggest limb is ${top.label}, with ${entries(top.ids.length)}, ${share(top.ids.length, total)} of what is shown. New leaves grow at the tips.${loose.length ? ` ${entries(loose.length)} without a project lie on the ground.` : ""}`, [-0.3, 0.1], true);
     }
     case "clusters": {
       // One heap, biggest in the middle and smaller ones packed round it, laid over a dome.

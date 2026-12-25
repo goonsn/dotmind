@@ -106,6 +106,7 @@ function Anatomy() {
       <h3>Forms</h3>
       <Choices label="Forms" value={look.body} of={Object.entries(BODIES) as [BodyName, string][]} set={(body) => { setLook({ body, ...(["nerves", "spine", "eye", "lungs"].includes(body) && { limit: true }) }); setSight({ mix: 0 }); }} />
       {look.body === "brain" && <><div style={{ height: 6 }} /><Toggle label="Brain stem" on={look.stem} set={(stem) => setLook({ stem })} /></>}
+      {look.body === "nerves" && <><div style={{ height: 6 }} /><Toggle label="Notes all over the back" on={look.back} set={(back) => setLook({ back })} /></>}
       {look.body !== "brain" && (
         <>
           <h3>{pulses ? "Nerves" : "Detail"}</h3>
