@@ -3,6 +3,8 @@ import { tinting } from "./brain/arrange.ts";
 import { type Air, BrainScene } from "./brain/scene.ts";
 import { SPACES } from "../../shared/spaces.ts";
 import { FolderKey } from "./folder-key.tsx";
+import { HERE, PHONE } from "./device.ts";
+import { SearchButton } from "./phone.tsx";
 import { Cockpit, FlyButton } from "./fly.tsx";
 import { onPast, studio } from "./past.ts";
 import { PastHeading, Studio, TimeMachine } from "./time-machine.tsx";
@@ -55,7 +57,7 @@ export function Stage({ awake, trip, landed }: { awake: boolean; trip: Trip; lan
   const entry = useApp((a) => a.view.entry);
   const past = useApp((a) => !!a.past), filming = useApp((a) => !!a.past?.film), air = useRef<((a: Air) => void) | null>(null);
   const look = useApp((a) => a.look), sight = useApp((a) => a.sight), shut = useApp((a) => a.shut), menu = useApp((a) => a.viewMenu);
-  const filter = useFilter();
+  const filter = useFilter(), chat = useApp((a) => PHONE && a.chatOpen);
   const [hover, setHover] = useState<{ id: number; x: number; y: number; aim: number | null } | null>(null);
   const [way, setWay] = useState<{ label: string; color: number; ends: { label: string; ids: number[] }[]; x: number; y: number; of: unknown } | null>(null);
   const [over, setOver] = useState<number | null>(null);
@@ -102,7 +104,7 @@ export function Stage({ awake, trip, landed }: { awake: boolean; trip: Trip; lan
   const crowded = !!entry && size.w < 1080, [asked, setAsked] = useState(false), closed = shut || (crowded && !asked);
   useEffect(() => { if (!crowded) setAsked(false); }, [crowded]);
   const panel = sight.on && !closed, wide = size.w > 560;
-  useEffect(() => { scene.current?.setEdges(flying ? { l: 0, r: entry && size.w > 760 ? 400 : 0, t: 0, b: 0 } : { l: !wide ? 24 : panel ? 304 : crowded ? 24 : 240, r: entry && size.w > 760 ? 412 : menu && wide ? 306 : 42, t: 62, b: 96 }); }, [flying, panel, wide, menu, crowded, !entry, size.w > 760]);
+  useEffect(() => { scene.current?.setEdges(PHONE ? { l: 14, r: 14, t: 78, b: entry ? size.h * 0.6 + 8 : menu || panel ? size.h * 0.56 + 8 : chat ? size.h * 0.67 : 136 } : flying ? { l: 0, r: entry && size.w > 760 ? 400 : 0, t: 0, b: 0 } : { l: !wide ? 24 : panel ? 304 : crowded ? 24 : 240, r: entry && size.w > 760 ? 412 : menu && wide ? 306 : 42, t: 62, b: 96 }); }, [flying, panel, wide, menu, crowded, !entry, size.w > 760, chat, size.h]);
 
   // Colours and counts matter to the layout, names only to labels.
   const big = useHeld(useGroups(), flying), data = big?.brain ?? brain, sets = big?.folders ?? folders;
@@ -166,6 +168,7 @@ export function Stage({ awake, trip, landed }: { awake: boolean; trip: Trip; lan
         </>
       )}
       {!entry && !flying && !filming && <SlidersButton />}
+      {PHONE && !entry && !filming && <SearchButton />}
       {!entry && !flying && !filming && !empty && !broken && <FlyButton />}
       {menu && !entry && !flying && !filming && <ViewMenu />}
       {!flying && !filming && <Tour />}
@@ -183,9 +186,10 @@ function Welcome() {
   return (
     <div className="welcome">
       <h1>Nothing in here yet</h1>
-      <p>Every message, note and thought you bring in becomes a dot. Each project gets its own colour. It all stays on this computer.</p>
+      <p>Every message, note and thought you bring in becomes a dot. Each project gets its own colour. It all stays on this {HERE}.</p>
       {imp ? <p className="soft">Bringing in conversation {num(imp.done)} of {num(imp.total)}</p> : (
         <div className="row">
+          {PHONE && <button className="solid" onClick={() => { set({ pairing: "join" }); go({ screen: "connections" }); }}>Connect your computer</button>}
           {!!found?.claudeCode && <button className="solid" onClick={() => api("setting", { key: "live:claude-code", value: "on" }).catch(fail)}>Bring in my {num(found.claudeCode)} Claude Code sessions</button>}
           {vault && <button className={found?.claudeCode ? "line" : "solid"} onClick={() => importVault(vault.path)}>Import my Obsidian vault</button>}
           <button className="line" onClick={() => go({ screen: "bring-in" })}>{found?.claudeCode ? "Other sources" : "Bring something in"}</button>

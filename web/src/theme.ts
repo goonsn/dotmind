@@ -22,4 +22,5 @@ export function applyLook(look: Look) {
 .nav{${vars(l.menu, l)}}
 .chat{${vars(l.chat, l)}}`;
   window.desktop?.tint(l.page, ink);
+  window.dotmindPhone?.tint(l.page, ink);
 }

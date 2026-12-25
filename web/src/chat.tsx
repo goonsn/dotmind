@@ -1,7 +1,8 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { api, ask, fail, set, signIn, useApp } from "./store.ts";
+import { api, ask, fail, go, set, signIn, useApp } from "./store.ts";
 import { MODELS, modelName } from "../../shared/models.ts";
 import { Popover } from "./ui.tsx";
+import { HERE, PHONE } from "./device.ts";
 
 export const engineName = (e: string, model?: string) => (e === "none" ? "No AI" : e === "claude" ? model ? modelName(model) : "Claude" : e.split("/").pop()!.split(":")[0]);
 
@@ -21,6 +22,7 @@ function Engine() {
   const engine = useApp((a) => a.server!.engine);
   const model = useApp((a) => a.server!.claudeModel);
   const found = useApp((a) => a.found);
+  const lender = useApp((a) => a.server!.main?.name ?? "");
   const [open, setOpen] = useState(false);
   const [sure, setSure] = useState(false);
   const pick = (value: string) => { setOpen(false); setSure(false); api("setting", { key: "engine", value }).catch(fail); };
@@ -32,7 +34,7 @@ function Engine() {
       <button className="quiet" aria-expanded={open} onClick={() => setOpen(!open)}>{engineName(engine, model)}<svg width="8" height="5" viewBox="0 0 8 5"><path d="M1 1l3 3 3-3" fill="none" stroke="currentColor" strokeWidth="1.3" /></svg></button>
       {open && (
         <Popover close={close} className="up">
-          {sure || claude.signing ? (
+          {(sure || claude.signing) && !(PHONE && !claude.in) ? (
             <div className="consent">
               {!claude.signing && <p>{claude.in ? `You are signed in${claude.plan && ` on Claude ${claude.plan}`}. ` : "Your browser opens on Claude's own sign-in page. Dotmind never sees your password. "}What Claude reads to answer you is sent to Anthropic. Private entries never are.</p>}
               {claude.in ? <div className="row"><button className="solid" onClick={() => pick("claude")}>Use Claude</button><button className="quiet" onClick={() => setSure(false)}>Back</button></div>
@@ -40,15 +42,16 @@ function Engine() {
             </div>
           ) : (
             <>
-              <button className="opt" aria-pressed={engine === "none"} onClick={() => pick("none")}><b>No AI</b><span>Understands plain commands. Nothing leaves this computer.</span></button>
-              {found?.claude && <button className="opt" aria-pressed={engine === "claude"} onClick={() => (engine === "claude" && claude.in ? close() : setSure(true))}><b>Claude</b><span>{claude.in ? `Reads and reasons, on your ${claude.plan ? `${claude.plan} ` : ""}plan.` : "Reads and reasons, on your own plan. Sign in first."}</span></button>}
+              <button className="opt" aria-pressed={engine === "none"} onClick={() => pick("none")}><b>No AI</b><span>Understands plain commands. Nothing leaves this {HERE}.</span></button>
+              {found?.claude && <button className="opt" aria-pressed={engine === "claude"} disabled={PHONE && !claude.in} onClick={() => (engine === "claude" && claude.in ? close() : setSure(true))}><b>Claude</b><span>{PHONE ? claude.in ? `Answers through ${lender}, on your ${claude.plan ? `${claude.plan} ` : ""}plan.` : `Sign in to Claude on ${lender} first.` : claude.in ? `Reads and reasons, on your ${claude.plan ? `${claude.plan} ` : ""}plan.` : "Reads and reasons, on your own plan. Sign in first."}</span></button>}
               {engine === "claude" && claude.in && (
                 <div className="models">
                   <div className="seg" role="group" aria-label="Which Claude answers">{MODELS.map((m) => <button key={m} aria-pressed={model === m} onClick={() => void api("setting", { key: "claudeModel", value: m }).catch(fail)}>{modelName(m).slice(7)}</button>)}</div>
                   <p>{model === "haiku" ? "The lightest on your plan." : model === "sonnet" ? "Thinks harder and uses more of your plan." : "The strongest, and uses the most of your plan."}</p>
                 </div>
               )}
-              {found?.ollama.map((m) => <button key={m} className="opt" aria-pressed={engine === m} onClick={() => pick(m)}><b>{engineName(m)}</b><span>Runs on this computer with Ollama.</span></button>)}
+              {PHONE && !lender && <button className="opt" onClick={() => { set({ chatOpen: false, pairing: "join" }); go({ screen: "connections" }); }}><b>Claude</b><span>Connect your computer, and its Claude answers here too.</span></button>}
+              {found?.ollama.map((m) => <button key={m} className="opt" aria-pressed={engine === m} onClick={() => pick(m)}><b>{engineName(m)}</b><span>Runs on {PHONE ? lender : "this computer"} with Ollama.</span></button>)}
             </>
           )}
         </Popover>
@@ -99,7 +102,7 @@ export function Chat() {
             {m.text && <Reply text={m.text} />}
             {m.error && <p className="err">{m.error}</p>}
             {!!m.review?.n && <button className="line to-review" onClick={() => set({ review: { ids: m.review!.ids, by: m.review!.by } })}>Review {m.review.n === 1 ? "the change" : `${m.review.n} changes`}</button>}
-            {m.signedOut && m === chat.at(-1) && <SignIn />}
+            {m.signedOut && !PHONE && m === chat.at(-1) && <SignIn />}
             {!m.done && !m.text && <div className="thinking"><i /><i /><i /></div>}
             {m.done && m.yes && m === chat.at(-1) && <div className="row"><button className="solid" onClick={() => send("Yes")}>Yes</button><button className="line" onClick={() => send("Not now")}>Not now</button></div>}
           </div>

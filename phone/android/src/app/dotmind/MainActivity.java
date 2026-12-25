@@ -1,0 +1,327 @@
+package app.dotmind;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.provider.DocumentsContract;
+import android.provider.Settings;
+import android.util.Base64;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.webkit.JavascriptInterface;
+import android.webkit.RenderProcessGoneDetail;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
+import android.window.OnBackInvokedDispatcher;
+
+import org.json.JSONObject;
+
+import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/** The window. Everything in it is a page inside the app, and this gives that page what only the phone can do. */
+public final class MainActivity extends Activity {
+    private static final String HOST = "appassets.androidplatform.net";
+    private static final int PICK = 1, WRITE = 2;
+
+    private final ExecutorService work = Executors.newCachedThreadPool();
+    /** The copy of the record is written one after another, never two at once. */
+    private final ExecutorService disk = Executors.newSingleThreadExecutor();
+    private FrameLayout root;
+    private WebView web;
+    private Wifi wifi;
+    private Door door;
+    private ValueCallback<Uri[]> picking;
+    /** A file that waits for somebody to say where it goes, and the question it answers. */
+    private byte[] writing;
+    private int asked;
+
+    @Override
+    protected void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        wifi = new Wifi(this);
+        door = new Door(wifi, this::tell);
+        root = new FrameLayout(this);
+        root.setBackgroundColor(Color.BLACK);
+        setContentView(root);
+        // The page ends where the bars of the phone and the keyboard begin.
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+            root.setOnApplyWindowInsetsListener((v, all) -> {
+                android.graphics.Insets i = all.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+                v.setPadding(i.left, i.top, i.right, i.bottom);
+                return WindowInsets.CONSUMED;
+            });
+        }
+        if (Build.VERSION.SDK_INT >= 33) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::back);
+        open();
+    }
+
+    private void open() {
+        web = new WebView(this);
+        web.setBackgroundColor(Color.BLACK);
+        web.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        web.setVerticalScrollBarEnabled(false);
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setAllowFileAccess(false);
+        s.setSupportZoom(false);
+        s.setMediaPlaybackRequiresUserGesture(true);
+        web.addJavascriptInterface(new Droid(), "Droid");
+        web.setWebViewClient(new Pages());
+        web.setWebChromeClient(new Files_());
+        root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        web.loadUrl("https://" + HOST + "/index.html");
+    }
+
+    @Override
+    protected void onStart() { super.onStart(); door.awake(true); }
+
+    @Override
+    protected void onStop() { super.onStop(); door.awake(false); }
+
+    @Override
+    protected void onDestroy() {
+        door.shut();
+        root.removeAllViews();
+        web.destroy();
+        // A copy that is being written is finished first.
+        disk.shutdown();
+        work.shutdownNow();
+        super.onDestroy();
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() { back(); }
+
+    /** The page closes what is open. With nothing left to close, the app steps aside. */
+    private void back() {
+        web.evaluateJavascript("window.dotmindPhone ? dotmindPhone.goBack() : false", did -> { if (!"true".equals(did)) moveTaskToBack(true); });
+    }
+
+    // ---- talking to the page ----
+
+    private void run(String js) { root.post(() -> web.evaluateJavascript(js, null)); }
+    private void answer(int id, boolean ok, String value) { run("dotmindPhone.answer(" + id + "," + ok + "," + JSONObject.quote(value) + ")"); }
+    /** `what` is an object that is written out already. */
+    private void tell(String what) { run("window.dotmindPhone && dotmindPhone.tell(" + what + ")"); }
+
+    private interface Job { String run() throws Exception; }
+    private void later(ExecutorService on, int id, Job job) {
+        on.execute(() -> {
+            try { answer(id, true, job.run()); } catch (Exception | OutOfMemoryError e) { answer(id, false, e.getMessage() == null ? "That did not work." : e.getMessage()); }
+        });
+    }
+
+    /** What the page can ask of the phone. */
+    private final class Droid {
+        @JavascriptInterface
+        public String about() {
+            String name = Settings.Global.getString(getContentResolver(), "device_name");
+            if (name == null || name.trim().isEmpty()) name = Build.MODEL;
+            try { return new JSONObject().put("name", name.trim()).toString(); } catch (org.json.JSONException e) { return "{\"name\":\"Phone\"}"; }
+        }
+
+        @JavascriptInterface
+        public void tint(String color, boolean dark) {
+            root.post(() -> {
+                int c;
+                try { c = Color.parseColor(color); } catch (IllegalArgumentException e) { return; }
+                root.setBackgroundColor(c);
+                web.setBackgroundColor(c);
+                bars(c, dark);
+            });
+        }
+
+        @JavascriptInterface
+        public void post(int id, String url, String body, int wait) {
+            later(work, id, () -> wifi.post(url, Base64.decode(body, Base64.DEFAULT), wait));
+        }
+
+        @JavascriptInterface
+        public void find(int id, String text) { later(work, id, () -> wifi.find(text)); }
+
+        @JavascriptInterface
+        public void load(int id) {
+            later(disk, id, () -> {
+                File f = new File(getFilesDir(), "record.gz");
+                return f.exists() ? Base64.encodeToString(Files.readAllBytes(f.toPath()), Base64.NO_WRAP) : "";
+            });
+        }
+
+        @JavascriptInterface
+        public void save(int id, String body) {
+            later(disk, id, () -> {
+                File f = new File(getFilesDir(), "record.gz"), next = new File(getFilesDir(), "record.new");
+                try (FileOutputStream out = new FileOutputStream(next)) {
+                    out.write(Base64.decode(body, Base64.DEFAULT));
+                    out.getFD().sync();
+                }
+                if (!next.renameTo(f)) throw new IOException("The copy could not be kept.");
+                return "";
+            });
+        }
+
+        /** The phone's own window for saving, which has Drive in it when that is installed. */
+        @JavascriptInterface
+        public void write(int id, String name, String body) {
+            byte[] b = Base64.decode(body, Base64.DEFAULT);
+            root.post(() -> {
+                if (writing != null) answer(asked, true, "");
+                writing = b;
+                asked = id;
+                Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE, name);
+                try { startActivityForResult(i, WRITE); } catch (android.content.ActivityNotFoundException e) { writing = null; answer(id, false, "This phone has no app for saving files."); }
+            });
+        }
+
+        @JavascriptInterface
+        public void listen(int id) { later(work, id, () -> door.open()); }
+
+        @JavascriptInterface
+        public void unlisten() { work.execute(door::shut); }
+
+        @JavascriptInterface
+        public void reply(int knock, int status, String body) { door.reply(knock, status, Base64.decode(body, Base64.DEFAULT)); }
+
+        @JavascriptInterface
+        public void say(int heard, String text) { door.say(heard, text); }
+    }
+
+    @SuppressWarnings("deprecation")
+    private void bars(int color, boolean dark) {
+        if (Build.VERSION.SDK_INT < 35) { getWindow().setStatusBarColor(color); getWindow().setNavigationBarColor(color); }
+        if (Build.VERSION.SDK_INT >= 30) {
+            int light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            WindowInsetsController c = getWindow().getInsetsController();
+            if (c != null) c.setSystemBarsAppearance(dark ? 0 : light, light);
+        } else getWindow().getDecorView().setSystemUiVisibility(dark ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+    }
+
+    // ---- the page's own files ----
+
+    private final class Pages extends WebViewClient {
+        /** Everything comes out of the app itself. Any other address gets nothing. */
+        @Override
+        public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest ask) {
+            Uri u = ask.getUrl();
+            String path = u.getPath() == null ? "" : u.getPath();
+            if (!"https".equals(u.getScheme()) || !HOST.equals(u.getHost()) || path.contains("..")) return none();
+            if (path.startsWith("/knock/")) {
+                byte[] body = door.body(path.substring(7));
+                return body == null ? none() : page("application/octet-stream", new ByteArrayInputStream(body));
+            }
+            try { return page(kind(path), getAssets().open("www" + ("/".equals(path) ? "/index.html" : path))); } catch (IOException e) { return none(); }
+        }
+
+        @Override
+        public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest ask) {
+            Uri u = ask.getUrl();
+            if (HOST.equals(u.getHost())) return false;
+            if (ask.hasGesture() && "https".equals(u.getScheme())) try { startActivity(new Intent(Intent.ACTION_VIEW, u).addCategory(Intent.CATEGORY_BROWSABLE)); } catch (android.content.ActivityNotFoundException e) { /* no browser */ }
+            return true;
+        }
+
+        /** The phone may stop the page when it runs out of memory. It starts again with everything still there. */
+        @Override
+        public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail why) {
+            door.shut();
+            root.removeAllViews();
+            view.destroy();
+            open();
+            return true;
+        }
+
+        private WebResourceResponse page(String kind, InputStream body) {
+            Map<String, String> h = new HashMap<>();
+            h.put("Cache-Control", "no-store");
+            h.put("X-Content-Type-Options", "nosniff");
+            return new WebResourceResponse(kind, kind.startsWith("text/") ? "utf-8" : null, 200, "OK", h, body);
+        }
+        private WebResourceResponse none() { return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", new HashMap<>(), new ByteArrayInputStream(new byte[0])); }
+        private String kind(String path) {
+            switch (path.substring(path.lastIndexOf('.') + 1)) {
+                case "js": return "text/javascript";
+                case "css": return "text/css";
+                case "wasm": return "application/wasm";
+                case "svg": return "image/svg+xml";
+                case "png": return "image/png";
+                case "woff2": return "font/woff2";
+                case "json": return "application/json";
+                default: return "text/html";
+            }
+        }
+    }
+
+    // ---- choosing files ----
+
+    private final class Files_ extends WebChromeClient {
+        @Override
+        public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> done, FileChooserParams how) {
+            if (picking != null) picking.onReceiveValue(null);
+            picking = done;
+            Intent i = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+                .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, how.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
+            try { startActivityForResult(i, PICK); } catch (android.content.ActivityNotFoundException e) { picking = null; return false; }
+            return true;
+        }
+    }
+
+    private void put(Uri to) {
+        byte[] b = writing;
+        writing = null;
+        if (b == null) {
+            // Dotmind was closed meanwhile, so there is nothing to put into the empty file.
+            if (to != null) try { DocumentsContract.deleteDocument(getContentResolver(), to); } catch (Exception e) { /* it stays, empty */ }
+            return;
+        }
+        int id = asked;
+        if (to == null) { answer(id, true, ""); return; }
+        later(work, id, () -> {
+            try (OutputStream out = getContentResolver().openOutputStream(to)) {
+                if (out == null) throw new IOException("Nothing can be saved there.");
+                out.write(b);
+            }
+            return "saved";
+        });
+    }
+
+    @Override
+    protected void onActivityResult(int what, int how, Intent got) {
+        if (what == WRITE) { put(how == RESULT_OK && got != null ? got.getData() : null); return; }
+        if (what != PICK || picking == null) { super.onActivityResult(what, how, got); return; }
+        Uri[] all = null;
+        if (how == RESULT_OK && got != null) {
+            if (got.getClipData() != null) {
+                all = new Uri[got.getClipData().getItemCount()];
+                for (int i = 0; i < all.length; i++) all[i] = got.getClipData().getItemAt(i).getUri();
+            } else if (got.getData() != null) all = new Uri[] {got.getData()};
+        }
+        // Another app may not hand over a file of this one.
+        if (all != null) for (Uri u : all) if (!"content".equals(u.getScheme())) { all = null; break; }
+        picking.onReceiveValue(all);
+        picking = null;
+    }
+}

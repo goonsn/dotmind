@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { api, count, detect, fail, importVault, num, refresh, toast, useApp } from "../store.ts";
 import { Switch } from "../ui.tsx";
+import { HERE, PHONE } from "../device.ts";
+import { OneFile, isOneFile } from "../one-file.tsx";
 import { AutoSave } from "./auto-save.tsx";
 import { ClaudeChats } from "./claude-chats.tsx";
 
@@ -12,14 +14,17 @@ export function BringIn() {
   const [over, setOver] = useState(false);
   const [busy, setBusy] = useState("");
   const [path, setPath] = useState("");
-  const files = useRef<HTMLInputElement>(null);
+  const files = useRef<HTMLInputElement>(null), [pack, setPack] = useState<File>();
   useEffect(() => { void detect(); }, []);
   const live = (key: string, on: boolean) => api("setting", { key: `live:${key}`, value: on ? "on" : "off" }).catch(fail);
 
-  const take = async (list: FileList | File[]) => {
+  const take = async (all: FileList | File[]) => {
+    const list = [...all].filter((f) => !isOneFile(f)), whole = [...all].find(isOneFile);
+    if (whole) setPack(whole);
+    if (!list.length) return;
     let kept = 0;
     let bad = "", parts = false;
-    for (const f of [...list]) {
+    for (const f of list) {
       setBusy(f.name);
       try {
         const r = await fetch(`/api/file?name=${encodeURIComponent(f.name)}&ts=${f.lastModified}`, { method: "POST", headers: { "x-dotmind": "1", "x-from": encodeURIComponent(window.desktop?.pathOf(f) ?? "") }, body: f });
@@ -37,9 +42,9 @@ export function BringIn() {
   return (
     <section className="view" onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={(e) => e.currentTarget === e.target && setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); void take(e.dataTransfer.files); }}>
       <div className="page">
-        <header className="page-head"><div><h1>Add</h1><p>Kept on this computer. Text only goes to an AI when you use one. Your own record holds {count(s.ownCount)}.</p></div></header>
+        <header className="page-head"><div><h1>Add</h1><p>Kept on this {HERE}. Text only goes to an AI when you use one. Your own record holds {count(s.ownCount)}.</p></div></header>
 
-        <ClaudeChats choose={() => files.current!.click()} reading={busy} over={over} />
+        {!PHONE && <><ClaudeChats choose={() => files.current!.click()} reading={busy} over={over} />
 
         <h2>Saved by itself</h2>
         <AutoSave website={false} />
@@ -68,14 +73,17 @@ export function BringIn() {
               </form>
             )}
           </li>
-        </ul>
+        </ul></>}
+
+        <h2>From your other device</h2>
+        <OneFile saves={false} given={pack} done={() => setPack(undefined)} />
 
         <h2>Exports and files</h2>
         <button className={`drop ${over ? "over" : ""}`} onClick={() => files.current!.click()} disabled={!!busy}>
-          <b>{busy ? `Reading ${busy}` : "Drop files here, or choose them"}</b>
+          <b>{busy ? `Reading ${busy}` : PHONE ? "Choose files" : "Drop files here, or choose them"}</b>
           <span>A ChatGPT export as it arrived (.zip), or any .md, .txt or .json file. Dropping the same export again only adds what is new.</span>
         </button>
-        <input ref={files} type="file" multiple hidden accept=".zip,.json,.md,.txt" onChange={(e) => { if (e.target.files?.length) void take(e.target.files); e.target.value = ""; }} />
+        <input ref={files} type="file" multiple hidden accept={PHONE ? undefined : ".zip,.json,.md,.txt,.dotmind"} onChange={(e) => { if (e.target.files?.length) void take(e.target.files); e.target.value = ""; }} />
         <div className="howto">
           <div><b>From ChatGPT</b><p>Settings, Data controls, Export data. The file comes by email.</p></div>
         </div>

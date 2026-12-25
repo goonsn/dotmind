@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "re
 import { createPortal } from "react-dom";
 import { SOURCE_NAMES } from "../../shared/types.ts";
 import { colorOf } from "../../shared/palette.ts";
-import { type Entry, api, clock, day, folderOf, tintOf, open } from "./store.ts";
+import { type Entry, api, clock, day, folderOf, tintOf, open, renumbered } from "./store.ts";
 
 export const Dot = ({ color, size = 8 }: { color: number | null | undefined; size?: number }) => (
   <i className="dot" style={{ background: colorOf(color), width: size, height: size }} />
@@ -27,6 +27,7 @@ export function usePeek(id: number | null) {
   return entry && entry.id === id ? entry : null;
 }
 export const forgetPeeks = () => peeks.clear();
+renumbered.add(forgetPeeks);
 
 /** A card that follows the pointer and stays inside the window. */
 export function Tip({ x, y, children }: { x: number; y: number; children: ReactNode }) {

@@ -55,7 +55,7 @@ export async function film() {
   const { past, brain } = get();
   if (!past || past.film || !brain?.ids.length || !studio.open) return;
   const type = ["video/mp4;codecs=avc1.640028", "video/mp4", "video/webm;codecs=vp9", "video/webm"].find((m) => MediaRecorder.isTypeSupported(m));
-  if (!type) return fail(new Error("This computer can't make videos."));
+  if (!type) return fail(new Error("This device can't make videos."));
   const W = 1920, H = 1080, S = 1.5, sheet = document.createElement("canvas"); sheet.width = W; sheet.height = H;
   const c = sheet.getContext("2d", { alpha: false })!, css = getComputedStyle(document.documentElement), v = (n: string) => css.getPropertyValue(n).trim(), font = getComputedStyle(document.body).fontFamily;
   const ink = v("--ink"), soft = v("--ink2"), bg = v("--bg"), here = v("--here"), one = v("--one") || ink;

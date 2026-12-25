@@ -7,6 +7,8 @@ import { Chat, engineName } from "./chat.tsx";
 import { EntryPanel } from "./entry.tsx";
 import { Reviewing } from "./reviewing.tsx";
 import { Palette } from "./palette.tsx";
+import { PHONE } from "./device.ts";
+import { Tabs } from "./phone.tsx";
 import { brain, calm, clear, setSky } from "./flight.ts";
 import { Stage, type Trip } from "./stage.tsx";
 import { api, closeTable, fail, get, go, num, run, set, setSpace, setSpaces, useApp } from "./store.ts";
@@ -197,7 +199,7 @@ export function App() {
   const s = view.screen;
   return (
     <div className={`app ${chatOpen ? "with-chat" : ""}`}>
-      <Nav />
+      {PHONE ? <Tabs /> : <Nav />}
       <main className="main">
         {offline && <div className="offline" role="alert">Lost the connection to Dotmind. Trying again.</div>}
         <Stage awake={s === "brain"} trip={way.trip} landed={landed} />

@@ -10,6 +10,12 @@ Run `npm install`, then `npm run dist`. It makes `release/Dotmind Setup.exe`, wh
 
 The installer isn't signed, so Windows may ask before it opens the first time.
 
+## On your phone
+
+There is an Android app with everything in it, and all your notes are on the phone itself. It syncs with your computer, or with another phone, over your own Wi-Fi: More, then Connections on the computer and Devices on the phone. Away from home you can save all your notes to one file, with a password if you like, and open it on the other device.
+
+`npm run phone` makes `release/Dotmind.apk`. It needs Android's build tools and a JDK, and no Gradle. Set `ANDROID_HOME` and `JAVA_HOME` to where yours are.
+
 ## Making it yours
 
 The button with three sliders, top right on the Brain page, opens View: what shows, how it turns, and the switch for **dotsight**. Everything else is in dotsight, and changes while you watch.
@@ -44,3 +50,4 @@ The Connections page connects Claude Code with one button and gives the settings
 - `server/actions.ts`: everything the window, chat and assistants can do, in one list
 - `server/store.ts`: the record itself
 - `web/src/brain/`: the brain's shape and drawing
+- `phone/`: what makes the same window and record run on Android

@@ -30,12 +30,20 @@ test("every graph places every entry inside the page", () => {
     assert.ok(a.pos.every(Number.isFinite) && a.lines.every(Number.isFinite), `${kind} has a broken number`);
     assert.ok(a.labels.every((l) => Number.isFinite(l.x + l.y)), `${kind} has a lost label`);
     assert.ok(a.on.reduce((n, v) => n + v, 0) > 0, `${kind} is empty`);
-    // The grain that fills a shape belongs to entries that are in it. Forms are solid, answers lie flat.
+    // The grain that fills a shape belongs to entries that are in it. Every one is solid and can be walked round.
     assert.ok(a.grain.length > 3000 && a.grain.every(Number.isFinite) && a.grainFace.every(Number.isFinite), `${kind} has broken grain`);
     assert.ok(a.grain.length === a.grainOf.length * 3 && a.grainFace.length === a.grain.length, `${kind} lost a speck`);
     assert.ok(a.grainOf.every((i) => i < 0 || a.on[i]), `${kind} has grain that belongs to nothing`);
-    assert.equal(a.deep, !!kindOf(kind).form, kind);
-    assert.equal(a.pos.some((v, i) => i % 3 === 2 && Math.abs(v) > 0.02), a.deep, `${kind} should be ${a.deep ? "solid" : "flat"}`);
+    assert.equal(a.deep, true, kind);
+    // Forms turn by themselves. Answers stay where they are left, so they can be read.
+    assert.equal(a.round, !!kindOf(kind).form, kind);
+    assert.ok(a.pos.some((v, i) => i % 3 === 2 && Math.abs(v) > 0.02), `${kind} should be solid`);
+    // An answer has a front and a back, and a body in between.
+    if (!kindOf(kind).form) {
+      assert.ok(a.solid.length > 0 && a.solid.every(Number.isFinite), `${kind} has no body`);
+      const faces = new Set(a.grainFace.filter((_, i) => i % 3 === 2).map((v) => Math.sign(Math.round(v))));
+      assert.ok(faces.has(1) && faces.has(-1), `${kind} has no front or no back`);
+    }
     for (let i = 0; i < a.on.length; i++) if (a.on[i]) {
       assert.ok(Math.abs(a.pos[i * 3]) < 1.32, `${kind} runs off the side`);
       assert.ok(Math.abs(a.pos[i * 3 + 1]) < 0.98, `${kind} runs off the top or bottom`);

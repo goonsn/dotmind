@@ -7,6 +7,8 @@ import { type Sight, SIGHT, cleanSight, parseSight } from "../../shared/sight.ts
 import { type GroupMap, type Gathered, gather, homeOf, groupNames } from "../../shared/groups.ts";
 import { SPACES, type SpaceMap, guessSpaces } from "../../shared/spaces.ts";
 import { applyLook } from "./theme.ts";
+import { PHONE } from "./device.ts";
+import { rename } from "../../shared/ids.ts";
 import type { BrainData, Entry, Filter, Folder, NoteMeta, View } from "../../shared/types.ts";
 
 export interface Msg { id: number; who: "me" | "ai"; text: string; chips: string[]; done: boolean; error?: string; signedOut?: boolean; yes?: boolean; review?: { ids: number[]; by: string; n: number } }
@@ -18,7 +20,11 @@ export interface Server {
   importing: { source: string; done: number; total: number; kept: number } | null; sorting: { stage: "folders" | "chats" | "notes"; done: number; total: number } | null; claudeModel: string;
   live: Record<string, boolean>; claudeApp: { met: number; saved: number }; follow: { path: string; whose: string }[]; reading: boolean; engine: string; greeted: boolean; claude: { in: boolean; plan: string; known: boolean; signing: boolean };
   look: string; sight: string; spaces: string; groups: GroupMap;
+  /** The device this one follows, if it does. */
+  main?: MainState;
 }
+export interface MainState { id: string; name: string; now: "none" | "syncing" | "ok" | "away" | "dropped"; at: number; waiting: number; part: number | null; why: string }
+export interface HostState { devices: { id: string; name: string; since: number; seen: number }[]; open: boolean; failed: string; number: string; name: string; address: string[]; port: number }
 export interface Found {
   claudeCode: number; codex: number; vaults: { path: string; notes: number }[]; claude: boolean; claudeLinked: boolean | null; claudeApp: boolean;
   ollama: string[]; home: string; mcp: { command: string; args: string[]; env?: Record<string, string> };
@@ -33,13 +39,14 @@ interface App {
   past: Past | null; flying: boolean;
   /** What your AI just changed, while its window is open. */
   review: { ids: number[]; by: string } | null;
+  devices: { name: string; host: HostState } | null; pairing: "" | "host" | "join"; more: boolean;
 }
 export interface Past { t: number; playing: boolean; secs: number; film: { done: number; of: number } | null }
 
 let app: App = {
   server: null, brain: null, view: { screen: "brain", filter: {} }, chat: [], busy: false, toast: null, found: null,
-  palette: false, chatOpen: innerWidth > 1080,
-  whole: null, look: parseLook(localStorage.look ?? ""), sight: parseSight(localStorage.sight ?? ""), space: localStorage.space ?? "all", spaces: {}, viewMenu: false, shut: false, tour: 0, offline: false, asked: "", past: null, flying: false, review: null,
+  palette: false, chatOpen: innerWidth > 1080 && !PHONE,
+  whole: null, look: parseLook(localStorage.look ?? ""), sight: parseSight(localStorage.sight ?? ""), space: localStorage.space ?? "all", spaces: {}, viewMenu: false, shut: false, tour: 0, offline: false, asked: "", past: null, flying: false, review: null, devices: null, pairing: "", more: false,
 };
 applyLook(app.look);
 const subs = new Set<() => void>();
@@ -230,6 +237,9 @@ export function ask(text: string) {
   api("chat", { text: words, engine: app.server?.engine ?? "none" }).catch((e) => { patchMsg(id + 1, (m) => ({ ...m, error: (e as Error).message, done: true })); set({ busy: false }); });
 }
 
+/** Things that remember entries by their number. */
+export const renumbered = new Set<() => void>();
+
 export function start() {
   refresh().then(() => { if (!moved) set({ view: app.server!.view }); }).catch(() => set({ offline: true }));
   void detect();
@@ -254,6 +264,14 @@ export function start() {
   on("working", (working) => app.server && set({ server: { ...app.server, working } }));
   on("sorting", (sorting) => app.server && set({ server: { ...app.server, sorting } }));
   on("importing", (importing) => app.server && set({ server: { ...app.server, importing } }));
+  on("main", (main: MainState) => app.server && set({ server: { ...app.server, main } }));
+  on("devices", (host: HostState) => set({ devices: { name: app.devices?.name ?? "", host } }));
+  // What was made away from the main copy got its lasting number.
+  on("moved", ({ pairs }: { pairs: [number, number][] }) => {
+    const to = new Map(pairs), now = <T,>(v: T): T => rename(v, (id) => to.get(id));
+    renumbered.forEach((f) => f());
+    set({ view: now(app.view), ...(app.review && { review: { ...app.review, ids: now(app.review.ids) } }), chat: app.chat.map((m) => (m.review ? { ...m, review: { ...m.review, ids: now(m.review.ids) } } : m)) });
+  });
   on("asked", ({ by }) => set({ asked: by }));
   on("chat", (d) => {
     if (d.done) { patchMsg(d.id, (m) => ({ ...m, done: true })); set({ busy: false }); return; }

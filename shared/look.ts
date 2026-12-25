@@ -20,7 +20,7 @@ export interface Look {
   links: boolean; linkFaint: number; ties: boolean;
   /** The name of every part, written beside it. */
   names: boolean;
-  turning: boolean; limit: boolean; tilt: boolean; nerveStyle: "dots" | "lines";
+  turning: boolean; limit: boolean; nerveStyle: "dots" | "lines";
   pulse: boolean; pulseSpeed: number; pulseEvery: number; nerveWidth: number; nerveFaint: number; nerveColor: string; pulseColor: string;
   dotSize: number; dotForm: DotForm; glow: number; depth: number; spare: number;
   spin: number; breathe: number;
@@ -38,7 +38,7 @@ export interface Look {
 export const PLAIN: Look = {
   body: "brain", stem: false, back: true,
   links: false, linkFaint: 0.3, ties: true, names: false,
-  turning: true, limit: false, tilt: false, nerveStyle: "dots",
+  turning: true, limit: false, nerveStyle: "dots",
   pulse: true, pulseSpeed: 1, pulseEvery: 3.4, nerveWidth: 1, nerveFaint: 0.3, nerveColor: "", pulseColor: "",
   dotSize: 1, dotForm: "round", glow: 1, depth: 1, spare: 1,
   spin: 1, breathe: 1,
@@ -84,7 +84,7 @@ export function cleanLook(raw: any, base: Look = PLAIN): Look {
   if (Object.hasOwn(FORMS, raw.dotForm)) out.dotForm = raw.dotForm;
   if (Object.hasOwn(PALETTES, raw.palette)) out.palette = raw.palette;
   if (raw.nerveStyle === "dots" || raw.nerveStyle === "lines") out.nerveStyle = raw.nerveStyle;
-  for (const k of ["pulse", "stem", "back", "links", "turning", "limit", "tilt", "ties", "names", "oneAll"]) if (typeof raw[k] === "boolean") out[k] = raw[k];
+  for (const k of ["pulse", "stem", "back", "links", "turning", "limit", "ties", "names", "oneAll"]) if (typeof raw[k] === "boolean") out[k] = raw[k];
   for (const [k, [lo, hi]] of Object.entries(RANGES)) if (Number.isFinite(raw[k])) out[k] = Math.max(lo, Math.min(hi, raw[k]));
   for (const k of ["page", "menu", "chat", "mark"]) if (HEX.test(raw[k])) out[k] = raw[k].toLowerCase();
   for (const k of ["text", "lines", "nerveColor", "pulseColor", "one"]) if (raw[k] === "" || HEX.test(raw[k])) out[k] = raw[k].toLowerCase();

@@ -1,6 +1,6 @@
 {
   "name": "dotmind",
-  "version": "0.4.0",
+  "version": "0.6.1",
   "private": true,
   "type": "module",
   "description": "A second brain made of dots, shared by you and your AI assistants.",
@@ -11,6 +11,7 @@
     "start": "npm run build && electron .",
     "build": "vite build web && node app/build.mjs",
     "dist": "node app/latest.mjs clear && npm run build && electron-builder --win && node app/latest.mjs",
+    "phone": "node phone/build.mjs && node phone/apk.mjs",
     "serve": "node server/main.ts --port 4747",
     "dev": "vite web",
     "check": "tsc --noEmit",
@@ -25,6 +26,7 @@
     "three": "^0.188.0"
   },
   "devDependencies": {
+    "@sqlite.org/sqlite-wasm": "^3.55.0-build1",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",

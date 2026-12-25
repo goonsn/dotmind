@@ -29,7 +29,7 @@ function relay(req: Request): Promise<Response> {
   if (url.host !== "app") return Promise.resolve(new Response(null, { status: 404 }));
   return new Promise((ok) => {
     const headers: Record<string, string> = { host: "localhost" };
-    for (const name of ["content-type", "x-dotmind", "x-from", "accept"]) { const v = req.headers.get(name); if (v) headers[name] = v; }
+    for (const name of ["content-type", "x-dotmind", "x-from", "x-pass", "accept"]) { const v = req.headers.get(name); if (v) headers[name] = v; }
     const out = request({ socketPath: PIPE, path: url.pathname + url.search, method: req.method, headers }, (res) => {
       const h = new Headers();
       for (const [k, v] of Object.entries(res.headers)) if (typeof v === "string" && !/^(?:connection|keep-alive|transfer-encoding)$/.test(k)) h.set(k, v);
@@ -158,8 +158,13 @@ else {
   void app.whenReady().then(async () => {
     Menu.setApplicationMenu(null);
     protocol.handle("dotmind", relay);
-    // The only thing the window ever saves is a video, and you choose where.
-    session.defaultSession.on("will-download", (_e, item) => item.setSaveDialogOptions({ title: "Save your video", defaultPath: join(app.getPath("videos"), item.getFilename()) }));
+    // The window only ever saves a video or all your notes, and you choose where.
+    session.defaultSession.on("will-download", (_e, item) => {
+      const name = item.getFilename(), notes = name.endsWith(".dotmind");
+      item.setSaveDialogOptions({ title: notes ? "Save all your notes" : "Save your video", defaultPath: join(app.getPath(notes ? "downloads" : "videos"), name), ...(notes && { filters: [{ name: "Dotmind", extensions: ["dotmind"] }] }) });
+      // From its folder it is one drag to wherever it should go.
+      if (notes) item.once("done", (_d, how) => { if (how === "completed") shell.showItemInFolder(item.getSavePath()); });
+    });
     // An assistant can start Dotmind without a window. The tray icon shows that it is running.
     const quiet = process.argv.includes("--background");
     if (quiet) {

@@ -4,3 +4,5 @@ web/dist
 *.db-*
 out
 release
+phone/www/
+phone/android/out/

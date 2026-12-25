@@ -1,6 +1,8 @@
 import { Fragment, useEffect, useState } from "react";
 import type { NoteLine } from "../../../shared/types.ts";
 import { type Entry, api, count, day, fail, folderOf, tintOf, get, go, run, useApp } from "../store.ts";
+import { PHONE } from "../device.ts";
+import { Back } from "../phone.tsx";
 import { Cite, Dot, EntryRow } from "../ui.tsx";
 
 export interface FullNote {
@@ -45,12 +47,12 @@ export function Notes() {
   const picked = useApp((a) => a.view.note);
   const filter = useApp((a) => a.view.filter);
   const shown = filter.folders?.length ? notes.filter((n) => filter.folders!.includes(n.folderId ?? 0)) : notes;
-  const id = shown.some((n) => n.id === picked) ? picked : shown[0]?.id;
+  const id = shown.some((n) => n.id === picked) ? picked : PHONE ? undefined : shown[0]?.id;
   const note = useNote(id);
   if (!notes.length) return <section className="view"><div className="empty"><h1>No notes yet</h1><p>A note says what you know about something, and each line points to the entries it came from. Write one yourself, or ask an assistant to.</p><button className="solid" onClick={() => go({ screen: "write", note: undefined })}>Write a note</button></div></section>;
   return (
     <section className="view notes">
-      <div className="note-list">
+      {!(PHONE && id) && <div className="note-list">
         <header><h1>Notes</h1><button className="line" onClick={() => go({ screen: "write", note: undefined })}>New</button></header>
         {filter.folders?.length ? <button className="quiet" onClick={() => go({ filter: {} })}>Only {folderOf(filter.folders[0])?.name}. Show all</button> : null}
         {shown.map((n) => (
@@ -59,9 +61,10 @@ export function Notes() {
             {n.stale > 0 && <em>{count(n.stale, "newer entry", "newer entries")}</em>}
           </button>
         ))}
-      </div>
+      </div>}
       {note ? (
         <article className="note" key={note.id}>
+          {PHONE && <Back label="Notes" to={() => go({ note: undefined })} />}
           <header>
             <h1>{note.title}</h1>
             <p className="soft"><Dot color={tintOf(note.folderId)} /> {folderOf(note.folderId)?.name ?? "No folder"}. Written by {note.by}, last changed {day(note.updated)}.</p>
@@ -80,7 +83,7 @@ export function Notes() {
             </div>
           )}
         </article>
-      ) : <p className="center soft">{shown.length ? "" : "No notes in this folder."}</p>}
+      ) : PHONE ? null : <p className="center soft">{shown.length ? "" : "No notes in this folder."}</p>}
     </section>
   );
 }

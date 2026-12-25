@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef } from "react";
+import { PHONE } from "./device.ts";
 import { film, leavePast, pace, play, studio } from "./past.ts";
 import { PeriodStrip } from "./strip.tsx";
 import { count, matcher, useApp } from "./store.ts";
@@ -13,7 +14,7 @@ export function TimeMachine() {
       {past && (
         <div className="time-bar">
           <div className="choices" role="group" aria-label="How long it plays">{[15, 30, 60].map((s) => <button key={s} aria-pressed={past.secs === s} onClick={() => pace(s)}>{s} s</button>)}</div>
-          <button className="line" onClick={() => void film()}>Save as video</button>
+          {!PHONE && <button className="line" onClick={() => void film()}>Save as video</button>}
           <button className="line" onClick={leavePast}>Back to today</button>
         </div>
       )}

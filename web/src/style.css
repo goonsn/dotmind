@@ -709,3 +709,24 @@ a.btn.solid { color: var(--bg); }
 .change .edit textarea { line-height: 1.55; }
 .to-review { justify-self: start; }
 @media (max-width: 640px) { .change > header { flex-wrap: wrap; } .diffs, .change .edit, .change > .small { margin-left: 0; } }
+
+/* Connecting another device */
+.joining { border: 1px solid var(--ink); padding: 18px 20px 20px; display: grid; gap: 12px; justify-items: start; }
+.joining h3 { font-size: 17px; font-weight: 600; }
+.joining p { color: var(--ink2); font-size: 13.5px; max-width: 54ch; }
+.joining .todo { counter-reset: todo; display: grid; gap: 9px; }
+.joining .todo li { counter-increment: todo; position: relative; padding-left: 30px; font-size: 14px; max-width: 54ch; }
+.joining .todo li::before { content: counter(todo); position: absolute; left: 0; top: 1px; width: 19px; height: 19px; border: 1px solid var(--ink); display: grid; place-items: center; font-size: 11px; line-height: 1; }
+.joining .err { color: var(--bad); }
+.joining .six { display: flex; gap: 0.32em; font-size: 54px; line-height: 1.15; font-variant-numeric: tabular-nums; letter-spacing: 0.04em; color: var(--ink); }
+.joining .six b { font-weight: 600; }
+.joining .spot { color: var(--ink); font-weight: 500; user-select: text; font-variant-numeric: tabular-nums; }
+.joining .spots { display: grid; gap: 8px; width: 100%; }
+.joining .spots button { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; min-height: 48px; padding: 8px 14px; }
+.joining .spots span { font-size: 13px; opacity: 0.7; font-variant-numeric: tabular-nums; }
+.joining form { display: flex; gap: 10px; width: 100%; max-width: 380px; }
+.joining form input { flex: 1; min-width: 0; }
+.joining .bar { width: 100%; height: 3px; background: var(--rule); }
+.joining .bar i { display: block; height: 100%; background: var(--ink); transform-origin: 0 0; transition: transform 0.25s; }
+.one-file input { width: 100%; max-width: 380px; }
+.one-file .row { display: flex; gap: 10px; }

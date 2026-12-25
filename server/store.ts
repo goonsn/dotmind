@@ -23,6 +23,8 @@ export interface NewEntry {
   text: string;
   folderId?: number | null;
   tags?: string[];
+  /** Another of your devices has it already, so nothing here keeps it out. */
+  kept?: boolean;
 }
 
 const SCHEMA = `
@@ -68,9 +70,18 @@ export class Store {
   private db: DatabaseSync;
   private cache = new Map<string, ReturnType<DatabaseSync["prepare"]>>();
   private depth = 0;
+  /** Something was forgotten for good, so the log beside the record is emptied as well. */
+  private wipe = false;
   private undo: Undo[] | null = null;
   private brainCache: BrainData | null = null;
   private ruleCache: { kind: string; value: string }[] | null = null;
+
+  /** Goes up with every write. */
+  rev = 0;
+  /** The number for a new row. A phone gives out its own, so they never clash with the PC's. */
+  next: () => number | null = () => null;
+  /** Hears about every row that is made, or was there already when it should have been made. */
+  made: (table: string, id: number) => void = () => {};
 
   constructor(path: string) {
     this.path = path;
@@ -89,7 +100,7 @@ export class Store {
   }
   all(sql: string, ...p: any[]) { return this.stmt(sql).all(...p) as Row[]; }
   get(sql: string, ...p: any[]) { return this.stmt(sql).get(...p) as Row | undefined; }
-  run(sql: string, ...p: any[]) { return Number(this.stmt(sql).run(...p).lastInsertRowid); }
+  run(sql: string, ...p: any[]) { this.rev++; return Number(this.stmt(sql).run(...p).lastInsertRowid); }
 
   /** A complete copy in one file, taken while the record is open. */
   copyTo(path: string) { this.db.prepare("VACUUM INTO ?").run(path); }
@@ -109,6 +120,7 @@ export class Store {
       this.depth--;
       this.brainCache = null;
       this.ruleCache = null;
+      if (this.wipe) { this.wipe = false; this.db.exec("PRAGMA wal_checkpoint(TRUNCATE)"); }
     }
   }
 
@@ -122,7 +134,8 @@ export class Store {
       try {
         const out = fn();
         const text = typeof summary === "function" ? summary(out) : summary;
-        const changeId = this.run("INSERT INTO changes(at, actor, summary, undo) VALUES(?,?,?,?)", Date.now(), actor, text, JSON.stringify(undo));
+        const changeId = this.run("INSERT INTO changes(id, at, actor, summary, undo) VALUES(?,?,?,?,?)", this.next(), Date.now(), actor, text, JSON.stringify(undo));
+        this.made("changes", changeId);
         return { out, changeId };
       } finally {
         this.undo = outer;
@@ -136,10 +149,12 @@ export class Store {
     if (before) this.undo!.push({ table, id, before: { ...before } });
     this.run(`UPDATE ${table} SET ${keys.map((k) => `${k} = ?`).join(", ")} WHERE id = ?`, ...keys.map((k) => set[k]), id);
   }
-  private insert(table: string, row: Row): number {
+  private insert(table: string, cells: Row): number {
+    const own = table === "note_versions" ? null : this.next(), row = own ? { id: own, ...cells } : cells;
     const keys = Object.keys(row);
     const id = this.run(`INSERT INTO ${table}(${keys.join(", ")}) VALUES(${keys.map(() => "?").join(", ")})`, ...keys.map((k) => row[k]));
     this.undo?.push({ table, id, before: null });
+    this.made(table, id);
     return id;
   }
 
@@ -238,7 +253,7 @@ export class Store {
   makeFolder(name: string, by = "you"): number {
     const clean = name.trim().slice(0, 60);
     const same = this.get("SELECT id FROM folders WHERE lower(name) = lower(?)", clean);
-    if (same) return this.live(same.id);
+    if (same) { this.made("folders", this.live(same.id)); return this.live(same.id); }
     const used = this.all("SELECT color, COUNT(*) n FROM folders WHERE merged_into IS NULL GROUP BY color");
     const times = COLORS.map((_, i) => used.find((u) => u.color === i)?.n ?? 0);
     const color = times.indexOf(Math.min(...times));
@@ -275,8 +290,9 @@ export class Store {
 
   thread(source: string, sourceId: string, title = ""): number {
     const row = this.get("SELECT id FROM threads WHERE source = ? AND source_id = ?", source, sourceId);
-    if (row) return row.id;
-    return this.run("INSERT INTO threads(source, source_id, title) VALUES(?,?,?)", source, sourceId, scrub(title).text.slice(0, 160));
+    const id: number = row?.id ?? this.run("INSERT INTO threads(id, source, source_id, title) VALUES(?,?,?,?)", this.next(), source, sourceId, scrub(title).text.slice(0, 160));
+    this.made("threads", id);
+    return id;
   }
   threadRow(id: number) { return this.get("SELECT * FROM threads WHERE id = ?", id); }
   titleThread(id: number, title: string) { this.run("UPDATE threads SET title = ? WHERE id = ?", scrub(title).text.slice(0, 160), id); }
@@ -316,7 +332,7 @@ export class Store {
   add(n: NewEntry): { id: number; fresh: boolean } | null {
     const { text } = scrub(n.text.replace(/\r\n/g, "\n").replaceAll("\0", "").trim().slice(0, 200_000));
     const folderId = n.folderId ?? null;
-    if (!text || this.keptOut(n.source, text, folderId)) return null;
+    if (!text || (!n.kept && this.keptOut(n.source, text, folderId))) return null;
     return this.tx(() => {
       const old = n.sourceId ? this.get("SELECT id, text FROM entries WHERE source = ? AND source_id = ?", n.source, n.sourceId) : undefined;
       if (old) {
@@ -380,7 +396,8 @@ export class Store {
         if (kept.length !== undo.length) this.run("UPDATE changes SET undo = ? WHERE id = ?", JSON.stringify(kept), c.id);
       }
     });
-    this.db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+    this.wipe = true;
+    if (!this.depth) this.tx(() => {});
   }
 
   setPrivate(id: number, on: boolean) { this.tx(() => this.update("entries", id, { private: on ? 1 : 0 })); }
@@ -470,6 +487,15 @@ export class Store {
   }
 
   /** Walks the whole chain and reports the first seal that does not fit. */
+  /** Seals everything from here on again, after rows got new numbers. */
+  reseal(from: number) {
+    let prev = this.get("SELECT hash FROM versions WHERE seq < ? ORDER BY seq DESC LIMIT 1", from)?.hash ?? "dotmind";
+    for (const r of this.all("SELECT * FROM versions WHERE seq >= ? ORDER BY seq", from)) {
+      prev = sha([prev, r.entry_id, r.n, r.editor, r.at, r.body_hash].join("|"));
+      if (prev !== r.hash) this.run("UPDATE versions SET hash = ? WHERE seq = ?", prev, r.seq);
+    }
+  }
+
   verify(): { ok: boolean; seals: number; head: string; brokenAt?: number } {
     let prev = "dotmind";
     let seals = 0;

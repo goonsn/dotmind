@@ -9,6 +9,7 @@ import { type Body, bodyOf, nearest } from "./bodies.ts";
 import { regions } from "./shape.ts";
 import { tracts } from "./tracts.ts";
 import { type Bolts, bolts } from "./bolts.ts";
+import { PHONE } from "../device.ts";
 
 // Where a dot is: on its way between two bodies, between two arrangements, or between the body and the arrangement.
 const PLACE = /* glsl */ `
@@ -29,7 +30,7 @@ const PLACE = /* glsl */ `
   }`;
 const VERT = /* glsl */ `
   ${PLACE}
-  uniform float uNear, uDot, uAlt, uAltWas, uBare, uSpare, uDeep, uAway, uFly, uAlone; uniform bool uHalo;
+  uniform float uNear, uClose, uDot, uAlt, uAltWas, uBare, uSpare, uDeep, uAway, uFly, uAlone; uniform bool uHalo;
   varying vec3 vCol; varying float vA, vPx;
   void main() {
     float k, mv, sw;
@@ -42,7 +43,7 @@ const VERT = /* glsl */ `
     float beat = beatAt(kind.w) * uBeat * (1. - k);
     float body = uDot * mix(mix(.15, .25, uBare) * uSpare, mix(.2, .35, lit) * part.x, real) * mix(was, 1., mv) * here;
     float laid = real * part.x * mix(uAltWas * part.z, uAlt * part.y, sw);
-    float size = mix(body * 1.25 * uNear, laid * min(uNear, .85), k) * (1. + pulse * .9 + sel * 1.4 + beat * .5) * (1. + .8 * uAlone * lit * real * (1. - sel));
+    float size = mix(body * 1.25 * uNear, laid * min(uClose, .85), k) * (1. + pulse * .9 + sel * 1.4 + beat * .5) * (1. + .8 * uAlone * lit * real * (1. - sel));
     // With a note open, what has nothing to do with it goes into the page.
     float gone = uAlone * (1. - lit * real);
     vec3 dim = mix(uPage, tint, .24);
@@ -162,7 +163,7 @@ const STRING = /* glsl */ `
 // The fine grain that fills an arrangement. Every speck belongs to an entry: it swells out of it, and dims with it.
 const SAND = /* glsl */ `
   attribute vec3 seat, face, hue; attribute vec2 seed; attribute float owner;
-  uniform sampler2D uState; uniform float uOn, uOut, uPx, uDist, uDepth, uDeep, uNear, uGrain, uHush, uStir; uniform vec3 uPage, uInk;
+  uniform sampler2D uState; uniform float uOn, uOut, uPx, uDist, uDepth, uDeep, uClose, uGrain, uHush, uStir; uniform vec3 uPage, uInk;
   varying vec3 vCol;
   void main() {
     int o = int(owner + .5);
@@ -178,7 +179,7 @@ const SAND = /* glsl */ `
     a = min(1., a * (1. + .2 * uStir)) * uOn;
     vCol = mix(uPage, mix(hue, uInk, seed.x > .94 ? .44 : .04), a);
     gl_Position = a < .01 ? vec4(2., 2., 2., 1.) : projectionMatrix * view;
-    gl_PointSize = max(2., (1.15 + .8 * seed.y * seed.y) * uGrain * uNear * uPx / -view.z) * (1. + .32 * uStir);
+    gl_PointSize = max(2., (1.15 + .8 * seed.y * seed.y) * uGrain * uClose * uPx / -view.z) * (1. + .32 * uStir);
   }`;
 const SAND_FILL = /* glsl */ `
   varying vec3 vCol; uniform vec3 uPage;
@@ -238,7 +239,7 @@ interface Part { el: HTMLElement; mid: THREE.Vector3; at: THREE.Vector3; pull: T
 interface Reel { w: number; h: number; dpr: number; draw: (picture: HTMLCanvasElement, words: Word[]) => void }
 interface Flight { p: THREE.Vector3; v: THREE.Vector3; yaw: number; pitch: number; toYaw: number; toPitch: number; roll: number; pace: number; keys: Set<string>; leaving: boolean; near: number[]; aim: number; at: number; inside: number; mid: { id: number; p: THREE.Vector3 }[]; press: number[] | null; size: THREE.Vector3 }
 export interface Edges { l: number; r: number; t: number; b: number }
-interface Tag { el: HTMLElement; x: number; y: number; z: number; w: number; h: number; ax: number; ay: number; turn: number; seen: number; color?: string }
+interface Tag { out: number; at?: number; el: HTMLElement; x: number; y: number; z: number; w: number; h: number; ax: number; ay: number; turn: number; seen: number; color?: string }
 interface Sand { soft: boolean; points: THREE.Points; on: { value: number }; out: { value: number }; deep: { value: number } }
 
 /** From afar only the connections that rank low are drawn, spread evenly over all of them. */
@@ -253,7 +254,7 @@ export class BrainScene {
   private uni = {
     uTime: { value: 0 }, uGrow: { value: 0 }, uMove: { value: 1 }, uMix: { value: 0 }, uSwap: { value: 1 }, uSplit: { value: 0 }, uBreathe: { value: 1 }, uPx: { value: 1 }, uDist: { value: 5 }, uDepth: { value: 1 },
     uFront: { value: 0 }, uGap: { value: 3 }, uBeat: { value: 0 }, uPage: { value: new THREE.Vector3() }, uInk: { value: new THREE.Vector3(1, 1, 1) }, uPulse: { value: new THREE.Vector3(1, 1, 1) },
-    uNear: { value: 1 }, uFly: { value: 0 }, uReach: { value: 0.3 }, uDot: { value: 0.03 }, uAlt: { value: 0.01 }, uAltWas: { value: 0.01 }, uBare: { value: 0 }, uSpare: { value: 1 }, uForm: { value: 0 }, uGlow: { value: 0.3 }, uLight: { value: 0 },
+    uNear: { value: 1 }, uClose: { value: 1 }, uFly: { value: 0 }, uReach: { value: 0.3 }, uDot: { value: 0.03 }, uAlt: { value: 0.01 }, uAltWas: { value: 0.01 }, uBare: { value: 0 }, uSpare: { value: 1 }, uForm: { value: 0 }, uGlow: { value: 0.3 }, uLight: { value: 0 },
     uAway: { value: 0 }, uAlone: { value: 0 }, uWide: { value: 1 }, uThick: { value: 1 }, uDeep: { value: 0 }, uStir: { value: 0 }, uOwn: { value: 1 }, uGrain: { value: 0.0026 }, uHush: { value: 1 }, uState: { value: null as THREE.DataTexture | null }, uTint: { value: null as THREE.DataTexture | null }, uFaint: { value: 0.24 }, uShow: { value: 0 }, uSpeck: { value: 1 }, uBeatOn: { value: 1 }, uNerve: { value: new THREE.Vector3(1, 1, 1) },
   };
   private links: THREE.LineSegments; private ties: THREE.LineSegments;
@@ -683,7 +684,7 @@ export class BrainScene {
   }
   /** Where the picture may go. In a narrow window the panels lie over it. */
   private clear(): Edges { const e = this.edges; return this.size.w - e.l - e.r < 260 ? { ...e, l: 20, r: 20 } : e; }
-  private room() { const { w, h } = this.size, e = this.clear(), px = TALL / h; return { w: Math.max(260, w - e.l - e.r - (e === this.edges ? 24 : 0)) * px, h: Math.max(180, h - e.t - e.b - 16) * px, px }; }
+  private room() { const { w, h } = this.size, e = this.clear(), px = TALL / h; return { w: Math.max(260, w - e.l - e.r - (e === this.edges ? 24 : 0)) * px, h: Math.max(180, h - e.t - e.b - 16) * px, px, grit: PHONE ? px * 0.6 : px }; }
 
   private arrange(glide: boolean) {
     if (!this.data || !this.sight || !this.ids.length) return;
@@ -754,7 +755,7 @@ export class BrainScene {
         el.onmouseleave = () => { if (on) { on = false; this.hint(null); } };
       }
       this.labels.append(el);
-      this.tags.push({ el, x: t.x, y: t.y, z: t.z, w: 0, h: 0, ax: t.a === 0 ? 0.5 : t.a < 0 ? 1 : 0, ay: t.up === 1 ? 1 : t.up === -1 ? 0 : 0.5, turn: t.turn, seen: -1 });
+      this.tags.push({ el, x: t.x, y: t.y, z: t.z, out: t.out, w: 0, h: 0, ax: t.a === 0 ? 0.5 : t.a < 0 ? 1 : 0, ay: t.up === 1 ? 1 : t.up === -1 ? 0 : 0.5, turn: t.turn, seen: -1 });
     }
     for (const t of this.tags) { t.w = t.el.offsetWidth; t.h = t.el.offsetHeight; }
   }
@@ -774,7 +775,7 @@ export class BrainScene {
     g.setAttribute("position", new THREE.Float32BufferAttribute(a.grain, 3)); g.setAttribute("seat", new THREE.BufferAttribute(seat, 3)); g.setAttribute("face", new THREE.Float32BufferAttribute(a.grainFace, 3));
     g.setAttribute("hue", new THREE.BufferAttribute(hue, 3, true)); g.setAttribute("seed", new THREE.BufferAttribute(seed, 2, true)); g.setAttribute("owner", new THREE.Float32BufferAttribute(a.grainOf, 1));
     if (this.sand) { if (glide && !this.calm) this.gone.push(this.sand); else this.empty(this.sand); }
-    const on = { value: 0 }, out = { value: 0 }, deep = { value: a.deep ? 1 : 0 };
+    const on = { value: 0 }, out = { value: 0 }, deep = { value: a.round ? 1 : 0.3 };
     const points = new THREE.Points(g, new THREE.ShaderMaterial({ uniforms: { ...this.uni, uOn: on, uOut: out, uDeep: deep }, vertexShader: SAND, fragmentShader: SAND_FILL, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor }));
     points.frustumCulled = false;
     points.renderOrder = 1;
@@ -784,7 +785,7 @@ export class BrainScene {
       ball.frustumCulled = false; ball.renderOrder = -1; ball.visible = false; points.add(ball);
     }
     if (a.solid.length) {
-      const body = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide }));
+      const body = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1.5, polygonOffsetUnits: 6 }));
       body.geometry.setAttribute("position", new THREE.Float32BufferAttribute(a.solid, 3));
       body.frustumCulled = false; body.renderOrder = -1; body.visible = false; points.add(body);
     }
@@ -958,7 +959,7 @@ export class BrainScene {
   /** What the fibres were gathered for, and what they are being gathered for now. */
   private spun = ""; private spinning = ""; private crowd = 1;
   /** Whether connections belong on what is showing. A wheel has its own, and a chart is no place for them. */
-  private tied() { return this.uni.uMix.value < 0.01 ? this.uni.uSplit.value < 0.01 && this.uni.uMove.value >= 1 : this.uni.uMix.value > 0.99 && this.solid() && this.sight?.s.kind !== "wheel" && this.uni.uSwap.value >= 1; }
+  private tied() { return this.uni.uMix.value < 0.01 ? this.uni.uSplit.value < 0.01 && this.uni.uMove.value >= 1 : this.uni.uMix.value > 0.99 && !!this.layout?.round && this.sight?.s.kind !== "wheel" && this.uni.uSwap.value >= 1; }
   /** Gathers every connection there is into fibres, a little at a time: along each conversation, from one conversation of a project to the next, and all that was found besides. */
   private gather() {
     const flat = this.uni.uMix.value > 0.5, key = `${flat ? this.drew + this.made.w.toFixed(2) + this.made.h.toFixed(2) : this.look.body + this.look.stem + this.look.back}`;
@@ -1040,7 +1041,7 @@ export class BrainScene {
   }
   /** Shows what an entry is connected to while the pointer rests on it. Everything else steps back. */
   tie(id: number | null, others: number[] = []) {
-    const i = id === null || this.down ? -1 : this.at.get(id) ?? -1, flat = this.uni.uMix.value > 0.5;
+    const i = id === null || (this.down && !this.touch) ? -1 : this.at.get(id) ?? -1, flat = this.uni.uMix.value > 0.5;
     const near = others.filter((o) => { const j = this.at.get(o); return j !== undefined && this.there(j) && (!flat || !!this.geo.getAttribute("part").array[j * 3 + 1]); });
     if (i < 0 || !near.length || this.focus) { this.hot = null; return; }
     this.hot = new Set([i, ...near.map((o) => this.at.get(o)!)]); this.hotAt = i;
@@ -1082,7 +1083,7 @@ export class BrainScene {
       if (this.lit[i] < 0.5 || this.data!.ts[i] > this.until) continue;
       const p = this.where(i).applyMatrix4(this.rig.matrixWorld), far = -v.copy(p).applyMatrix4(this.cam.matrixWorldInverse).z;
       p.project(this.cam);
-      const near = this.uni.uNear.value, size = flat ? Math.min(near, 0.85) * this.uni.uAlt.value * part[i * 3 + 1] : near * this.uni.uDot.value * 0.44 * part[i * 3], key = (tint[i * 3] * 255 << 16) | (tint[i * 3 + 1] * 255 << 8) | (tint[i * 3 + 2] * 255);
+      const near = this.uni.uNear.value, size = flat ? Math.min(this.uni.uClose.value, 0.85) * this.uni.uAlt.value * part[i * 3 + 1] : near * this.uni.uDot.value * 0.44 * part[i * 3], key = (tint[i * 3] * 255 << 16) | (tint[i * 3 + 1] * 255 << 8) | (tint[i * 3 + 2] * 255);
       let c = names.get(key);
       if (!c) names.set(key, c = `rgb(${[0, 1, 2].map((k) => Math.round(tint[i * 3 + k] * 255)).join()})`);
       out.set(this.ids[i], { x: (p.x + 1) * w / 2, y: (1 - p.y) * h / 2, r: Math.max(1.2, size * px / far / 2), c });
@@ -1097,8 +1098,42 @@ export class BrainScene {
 
   // ---- pointer ----
 
+  /** Fingers on the glass. One turns the picture or picks a dot, two move and zoom it. */
+  private fingers = new Map<number, { x: number; y: number }>();
+  private touch = false;
+  private pinch: { x: number; y: number; d: number; from: number } | null = null;
+  private spread() { const [a, b] = this.fingers.values(); return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.max(20, Math.hypot(a.x - b.x, a.y - b.y)) }; }
+  /** What lies between the fingers stays between them. */
+  private squeeze() {
+    const p = this.pinch!, s = this.spread(), box = this.canvas.getBoundingClientRect(), e = this.edges, was = this.zoom;
+    this.zoom = Math.max(0.5, Math.min(8, (was * s.d) / p.d));
+    const k = this.zoom / was, ox = s.x - box.left - (e.l + this.size.w - e.r) / 2, oy = s.y - box.top - (e.t + this.size.h - e.b) / 2;
+    this.shift((s.x - p.x) * k + ox * (1 - k), (s.y - p.y) * k + oy * (1 - k));
+    // Squeezed back to its whole size, the picture is wanted in the middle again.
+    this.back = this.zoom <= 1 && s.d < p.from * 0.9;
+    this.pinch = { ...s, from: p.from };
+  }
+  private shift(dx: number, dy: number) {
+    if (this.mixGoal > 0.5 && !this.solid()) { const px = TALL / this.size.h / this.zoom; this.panX += dx * px; this.panY -= dy * px; return; }
+    const px = (this.cam.position.z * TALL) / VIEW / this.size.h;
+    this.at0.add(new THREE.Vector3(-dx * px, dy * px, 0).applyQuaternion(this.rig.quaternion.clone().invert())).clampLength(0, 1.1);
+    this.back = false; this.rest = 0; this.goal = null;
+  }
+
   private onDown = (e: PointerEvent) => {
     if (this.reel) return;
+    this.touch = e.pointerType === "touch";
+    if (this.touch && !this.flight) {
+      this.fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (this.fingers.size > 1) {
+        this.canvas.setPointerCapture(e.pointerId);
+        const s = this.spread(); this.pinch = { ...s, from: s.d };
+        this.down = { x: e.clientX, y: e.clientY, moved: true, slide: false }; this.spin = this.tilt = 0; this.hot = null; this.mark(null);
+        return;
+      }
+      const box = this.canvas.getBoundingClientRect();
+      this.mouse = { x: e.clientX - box.left, y: e.clientY - box.top }; this.sifted.t = 0;
+    }
     if (this.flight) { this.flight.press = [e.clientX, e.clientY]; return; }
     if (e.button > 2) return;
     this.down = { x: e.clientX, y: e.clientY, moved: false, slide: e.button > 0 };
@@ -1114,24 +1149,23 @@ export class BrainScene {
   private onMove = (e: PointerEvent) => {
     if (this.reel) return;
     if (this.flight) { this.gaze(e); return; }
+    if (e.pointerType === "touch") {
+      const f = this.fingers.get(e.pointerId); if (!f) return;
+      f.x = e.clientX; f.y = e.clientY;
+      if (this.pinch) { if (this.fingers.size > 1) this.squeeze(); return; }
+    }
     const box = this.canvas.getBoundingClientRect();
     const x = e.clientX - box.left, y = e.clientY - box.top;
     if (this.mouse?.x !== x || this.mouse.y !== y) this.pointedAt = performance.now();
     this.mouse = { x, y };
     if (!this.down) return;
     const dx = e.clientX - this.down.x, dy = e.clientY - this.down.y;
-    if (!this.down.moved && Math.hypot(dx, dy) < 4) return;
+    if (!this.down.moved && Math.hypot(dx, dy) < (this.touch ? 10 : 4)) return;
     this.down = { ...this.down, x: e.clientX, y: e.clientY, moved: true }; this.hot = null; this.mark(null);
     const now = performance.now(), gap = Math.max(4, Math.min(60, now - this.movedAt)) / 1000;
     this.movedAt = now;
     // A flat drawing is moved, a solid one is turned.
-    if (this.mixGoal > 0.5 && !this.solid()) { const px = TALL / this.size.h / this.zoom; this.panX += dx * px; this.panY -= dy * px; return; }
-    if (this.down.slide) {
-      const px = (this.cam.position.z * TALL) / VIEW / this.size.h;
-      this.at0.add(new THREE.Vector3(-dx * px, dy * px, 0).applyQuaternion(this.rig.quaternion.clone().invert())).clampLength(0, 1.1);
-      this.back = false; this.rest = 0; this.goal = null;
-      return;
-    }
+    if (this.down.slide || (this.mixGoal > 0.5 && !this.solid())) { this.shift(dx, dy); return; }
     // Turns a second, smoothed and capped, so letting go only glides a little whatever the screen's speed.
     const ease = (was: number, now: number) => Math.max(-1.6, Math.min(1.6, was * 0.6 + now * 0.4));
     this.spin = ease(this.spin, (dx * 0.0055) / gap);
@@ -1140,7 +1174,20 @@ export class BrainScene {
     this.faced = this.yaw; this.swing = this.rest = 0; this.goal = null;
     this.pitch = Math.max(-0.7, Math.min(1.2, this.pitch + dy * 0.004));
   };
-  private onDrop = () => { this.down = null; this.labels.classList.remove("held"); };
+  private onDrop = (e?: PointerEvent) => {
+    if (e?.pointerType === "touch" && this.lift(e)) return;
+    this.down = null; this.labels.classList.remove("held");
+    if (this.touch) this.mouse = null;
+  };
+  /** One finger gone. Says whether another is still there to carry on with. */
+  private lift(e: PointerEvent) {
+    this.fingers.delete(e.pointerId);
+    const [f] = this.fingers.values();
+    if (!f) { this.pinch = null; return false; }
+    if (this.fingers.size > 1) { const s = this.spread(); this.pinch = { ...s, from: s.d }; } else this.pinch = null;
+    this.down = { x: f.x, y: f.y, moved: true, slide: false }; this.spin = this.tilt = 0; this.movedAt = performance.now();
+    return true;
+  }
   private onUp = (e: PointerEvent) => {
     if (this.flight) {
       const at = this.flight.press, held = document.pointerLockElement === this.canvas; this.flight.press = null;
@@ -1149,12 +1196,21 @@ export class BrainScene {
       if (!held) { this.hooks.pick(null); void Promise.resolve(this.canvas.requestPointerLock()).catch(() => {}); } else if (this.flight.aim >= 0) this.hooks.pick(this.ids[this.flight.aim]);
       return;
     }
+    if (e.pointerType === "touch" && this.lift(e)) return;
     // Held still before letting go: no throw.
     if (performance.now() - this.movedAt > 60) this.spin = this.tilt = 0;
     if (this.down && !this.down.moved && !this.down.slide) {
+      const quick = performance.now() - this.heldAt < 400;
+      if (this.touch) {
+        // A finger that rests on a dot only looks at it. A tap opens it.
+        const dot = quick ? this.find() : null, way = quick && dot === null ? this.under(this.mouse!) : null;
+        if (way) this.hooks.take(way); else if (quick) this.hooks.pick(dot);
+        this.onDrop();
+        return;
+      }
       const dot = this.aim ?? this.find();
       // Held on a line, it only shows. A click opens what is in it.
-      if (dot === null && this.line) { if (performance.now() - this.heldAt < 400) { const l = this.line; this.used = this.mouse && { ...this.mouse }; this.mark(null); this.hooks.take(l); } } else this.hooks.pick(dot);
+      if (dot === null && this.line) { if (quick) { const l = this.line; this.used = this.mouse && { ...this.mouse }; this.mark(null); this.hooks.take(l); } } else this.hooks.pick(dot);
     }
     this.onDrop();
   };
@@ -1174,6 +1230,11 @@ export class BrainScene {
   private choose(now: number): { over: number | null; aim: number | null } {
     const m = this.mouse, none = { over: null, aim: null };
     if (!m || this.down?.moved) return none;
+    if (this.touch) {
+      if (!this.down || !this.look.ties || now - this.heldAt < 380) return none;
+      const f = this.over ?? this.find();
+      return { over: f, aim: f };
+    }
     if (this.down) return { over: this.over, aim: this.aim };
     if (!this.look.ties) { const f = this.find(); return { over: f, aim: f }; }
     // A chosen dot stays chosen while the pointer keeps to it or to one of its lines, whatever else lies on the way.
@@ -1219,7 +1280,7 @@ export class BrainScene {
     const g = this.geo, to = g.getAttribute("to").array, alt = g.getAttribute("alt").array, ap = g.getAttribute("apart").array, part = g.getAttribute("part").array;
     const k = this.uni.uMix.value, s = this.uni.uSplit.value * (1 - k), j = 1 - k;
     // Where lines can be pointed at too, a dot only answers from close by.
-    const reach = k > 0.95 && this.layout?.ways.length ? 5 : 11;
+    const reach = (k > 0.95 && this.layout?.ways.length ? 5 : 11) * (this.touch ? 2 : 1);
     let best = -1, low = Infinity;
     for (let i = 0; i < this.ids.length; i++) {
       if (!this.there(i) || (k > 0.5 && !part[i * 3 + 1])) continue;
@@ -1255,7 +1316,7 @@ export class BrainScene {
       const u = Math.max(0, Math.min(1, ((m.x - ax) * dx + (m.y - ay) * dy) / (dx * dx + dy * dy || 1))), d = Math.hypot(m.x - ax - dx * u, m.y - ay - dy * u);
       // The one it was on already keeps it, so two that cross don't flicker.
       const c = d + wa * 2 - (w === this.line ? 3 : 0);
-      if (d < 7 && c < low) { low = c; best = w; }
+      if (d < (this.touch ? 14 : 7) && c < low) { low = c; best = w; }
     }
     return best;
   }
@@ -1350,7 +1411,7 @@ export class BrainScene {
     for (const x of this.gone) x.on.value = Math.min(this.quiet ? Math.sqrt(Math.max(0, x.on.value ** 2 - dt * 2.2)) : x.on.value - dt * 3, Math.max(0, flat * 2 - 1));
     for (const x of this.gone.filter((q) => q.on.value <= 0)) this.empty(x);
     this.gone = this.gone.filter((x) => x.on.value > 0);
-    u.uDeep.value += ((this.layout?.deep ? 1 : 0) - u.uDeep.value) * near(4);
+    u.uDeep.value += ((!this.layout ? 0 : this.layout.round ? 1 : 0.3) - u.uDeep.value) * near(4);
     u.uHush.value += ((this.focus ? -0.85 : this.hushed || this.hot ? 0.15 : 1) - u.uHush.value) * near(7);
     if (this.quiet || u.uSwap.value > 0.55) this.lineIn = Math.min(1, this.lineIn + dt * 2.6);
     const shown = Math.max(0, flat * 2.2 - 1.2) * (this.lineIn);
@@ -1376,7 +1437,7 @@ export class BrainScene {
       if (own && (this.sand || this.strings.visible)) { const px = own.image.data as Float32Array; let moved = false; for (let i = 0; i < this.lit.length; i++) if (px[i] !== a[i * 3]) { px[i] = a[i * 3]; moved = true; } if (moved) own.needsUpdate = true; }
     }
 
-    const solid = this.solid(), laid = this.mixGoal > 0.5;
+    const laid = this.mixGoal > 0.5;
     if (!this.down && !this.flight) {
       // It turns until it is held or a dot is pointed at, then starts again gently from where it was left.
       const held = this.hot || this.focus || (l.ties && this.over !== null);
@@ -1385,16 +1446,9 @@ export class BrainScene {
       this.yaw += this.spin * this.free * dt;
       if (this.faced !== null) this.faced += this.spin * this.free * dt;
       this.rest = Math.min(1, this.rest + dt / 3);
-      const pace = this.calm || !l.turning ? 0 : dt * 0.085 * l.spin * this.rest ** 2 * this.free;
+      const pace = this.calm || !l.turning || (laid && !this.layout?.round) ? 0 : dt * 0.085 * l.spin * this.rest ** 2 * this.free;
       const face = (goal: number, rate: number) => { const turn = Math.round((this.yaw - goal) / (2 * Math.PI)) * 2 * Math.PI; this.yaw += (goal + turn - this.yaw) * near(rate); };
-      if (laid && !solid) {
-        // Leaning with the mouse: the side under it goes back.
-        const m = l.tilt ? this.mouse : null, e = this.edges, mid = (e.l + this.size.w - e.r) / 2;
-        const side = (v: number) => Math.max(-1, Math.min(1, v));
-        face(m ? 0.5 * side((m.x - mid) / Math.max(200, mid - e.l)) : 0, m ? 7 : 3);
-        this.pitch += ((m ? 0.42 * side((m.y / this.size.h) * 2 - 1) : 0) - this.pitch) * near(m ? 7 : 3);
-      }
-      else if (this.goal) {
+      if (this.goal) {
         this.rest = 0;
         face(this.goal[0], 3); this.pitch += (this.goal[1] - this.pitch) * near(3);
         if (Math.abs(Math.sin((this.yaw - this.goal[0]) / 2)) + Math.abs(this.pitch - this.goal[1]) < 0.01) this.goal = null;
@@ -1428,6 +1482,8 @@ export class BrainScene {
     u.uDist.value = this.cam.position.z;
     // Seen whole, the dots are fine. Coming closer they grow faster than the picture does.
     u.uNear.value = Math.min(1.1, 0.55 * Math.max(0.8, this.zoom) ** 0.75) * Math.min(1, 3 / this.zoom) ** 0.7;
+    // On a phone an arrangement is a third as wide, and coming closer is how you read it. There the dots grow slower than the picture.
+    u.uClose.value = PHONE ? 0.46 / Math.max(1, this.zoom) ** 0.3 : u.uNear.value;
     if (this.flight) this.soar(dt, near);
     this.linkFade = Math.min(1, this.linkFade + dt * 1.7);
     this.tieFade = this.hot ? Math.min(1, this.tieFade + dt * 4) : Math.max(0, this.tieFade - dt * 7);
@@ -1439,12 +1495,14 @@ export class BrainScene {
     this.labels.style.opacity = String(shown);
     this.labels.style.visibility = shown > 0.01 ? "visible" : "hidden";
     if (shown > 0.01) {
-      const v = new THREE.Vector3(), taken: number[][] = [], deep = !!this.layout?.deep;
+      const v = new THREE.Vector3(), taken: number[][] = [], deep = !!this.layout?.deep, behind = !!this.layout && !this.layout.round && Math.cos(this.yaw) < 0;
       for (const n of this.tags) {
-        v.set(n.x, n.y, n.z).applyMatrix4(this.rig.matrixWorld);
+        v.set(n.x, n.y, behind ? n.z - n.out : n.z + n.out).applyMatrix4(this.rig.matrixWorld);
+        // Seen from behind, what stood on the left of a shape is on its right.
+        const ax = behind && !n.turn ? 1 - n.ax : n.ax; n.at = ax;
         const near = deep ? Math.max(0, Math.min(1, (v.z + 0.75) / 1.35)) : 1;
         v.project(this.cam);
-        const x = (v.x * 0.5 + 0.5) * w, y = (0.5 - v.y * 0.5) * h, x0 = x - n.ax * n.w, y0 = y - n.ay * n.h;
+        const x = (v.x * 0.5 + 0.5) * w, y = (0.5 - v.y * 0.5) * h, x0 = x - ax * n.w, y0 = y - n.ay * n.h;
         // Labels keep out of each other's way as the drawing turns.
         const clear = !!n.turn || !taken.some((q) => x0 < q[2] + 4 && x0 + n.w + 4 > q[0] && y0 < q[3] && y0 + n.h > q[1]);
         if (clear && !n.turn) taken.push([x0, y0, x0 + n.w, y0 + n.h]);
@@ -1456,9 +1514,10 @@ export class BrainScene {
 
     this.callOut(dt, now, flat);
     if (this.reel) {
+      const behind = !!this.layout && !this.layout.round && Math.cos(this.yaw) < 0;
       const words: Word[] = shown < 0.02 ? [] : this.tags.filter((t) => t.seen > 0).map((t) => {
-        const v = new THREE.Vector3(t.x, t.y, t.z).applyMatrix4(this.rig.matrixWorld).project(this.cam), x = (v.x * 0.5 + 0.5) * w, y = (0.5 - v.y * 0.5) * h;
-        return { text: t.el.textContent ?? "", x: t.turn ? x : x - t.ax * t.w, y: t.turn ? y : y - t.ay * t.h, w: t.w, h: t.h, ax: t.ax, turn: t.turn, kind: t.el.className, color: (t.color ??= getComputedStyle(t.el).color), seen: t.seen * shown };
+        const v = new THREE.Vector3(t.x, t.y, behind ? t.z - t.out : t.z + t.out).applyMatrix4(this.rig.matrixWorld).project(this.cam), x = (v.x * 0.5 + 0.5) * w, y = (0.5 - v.y * 0.5) * h;
+        return { text: t.el.textContent ?? "", x: t.turn ? x : x - (t.at ?? t.ax) * t.w, y: t.turn ? y : y - t.ay * t.h, w: t.w, h: t.h, ax: t.ax, turn: t.turn, kind: t.el.className, color: (t.color ??= getComputedStyle(t.el).color), seen: t.seen * shown };
       });
       if (this.called.style.visibility === "visible") for (const p of this.parts) if (p.seen > 0) words.push({ text: p.el.textContent ?? "", x: p.x, y: p.y, w: p.w, h: p.h, ax: 0, turn: 0, kind: "part", color: (p.ink ??= getComputedStyle(p.el).color), seen: p.seen * +this.called.style.opacity, dot: p.color });
       this.reel.draw(this.canvas, words);

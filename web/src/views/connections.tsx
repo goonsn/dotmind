@@ -2,6 +2,9 @@ import { useEffect, useState } from "react";
 import { api, clock, count, day, detect, fail, num, set, toast, useApp } from "../store.ts";
 import { SignIn } from "../chat.tsx";
 import { Switch } from "../ui.tsx";
+import { PHONE } from "../device.ts";
+import { Devices } from "../devices.tsx";
+import { OneFile } from "../one-file.tsx";
 import { AutoSave } from "./auto-save.tsx";
 
 interface Req { id: number; at: number; agent: string; tool: string; detail: string; entries: number }
@@ -23,9 +26,15 @@ export function Connections() {
   return (
     <section className="view">
       <div className="page">
-        <header className="page-head"><div><h1>Connections</h1><p>Connected assistants can keep things here, find what you said before, and move this window.</p></div></header>
+        <header className="page-head"><div><h1>{PHONE ? "Devices" : "Connections"}</h1><p>{PHONE ? "Everything is on this phone and works without a connection. Changes go across when both are on the same Wi-Fi." : "Your other devices, and the assistants that may use your record."}</p></div></header>
 
-        <h2>Saved by itself</h2>
+        {!PHONE && <h2>Your devices</h2>}
+        <Devices />
+
+        <h2>All your notes in one file</h2>
+        <OneFile />
+
+        {!PHONE && <><h2>Saved by itself</h2>
         <AutoSave />
 
         <h2>What assistants may do</h2>
@@ -47,7 +56,7 @@ export function Connections() {
 
         <h2>What they asked for</h2>
         {log && !log.length && <p className="soft">No assistant has asked for anything yet.</p>}
-        {!!log?.length && <ul className="log">{log.slice(0, 14).map((r) => <li key={r.id}><time>{day(r.at, false)}, {clock(r.at)}</time><span><b>{r.agent}</b> {r.detail.startsWith("refused") ? "was refused, reading is off" : <>{DID[r.tool] ?? r.tool.replaceAll("_", " ")} <i>{said(r.detail)}</i></>}</span><em>{r.entries ? count(r.entries) : ""}</em></li>)}</ul>}
+        {!!log?.length && <ul className="log">{log.slice(0, 14).map((r) => <li key={r.id}><time>{day(r.at, false)}, {clock(r.at)}</time><span><b>{r.agent}</b> {r.detail.startsWith("refused") ? "was refused, reading is off" : <>{DID[r.tool] ?? r.tool.replaceAll("_", " ")} <i>{said(r.detail)}</i></>}</span><em>{r.entries ? count(r.entries) : ""}</em></li>)}</ul>}</>}
 
         {s.rules.length > 0 && <><h2>Kept out of the record</h2><ul className="sources-list">{s.rules.map((r) => <li key={r.id}><div><b>{r.kind === "word" ? `Anything containing “${r.value}”` : r.value}</b></div><button className="line" onClick={() => api("rule/drop", { id: r.id }).catch(fail)}>Allow again</button></li>)}</ul></>}
 
@@ -58,7 +67,7 @@ export function Connections() {
 
         <h2>Seals</h2>
         <ul className="sources-list"><li><div><b>Check that nothing was altered</b><p>{seal ? seal.ok ? `All ${num(seal.seals)} seals fit. The latest is ${seal.head.slice(0, 16)}.` : `The chain breaks after ${num(seal.seals)} seals. Something changed the file outside Dotmind.` : "Each entry is sealed to the one before it when it comes in, so a quiet edit to the file would show."}</p></div><button className="line" onClick={() => api("verify").then(setSeal).catch(fail)}>Check</button></li></ul>
-        {found && <p className="soft small">Your record is one file: {found.home.replaceAll("/", "\\")}\record.db</p>}
+        {found?.home && <p className="soft small">Your record is one file: {found.home.replaceAll("/", "\\")}\record.db</p>}
       </div>
     </section>
   );

@@ -5,6 +5,7 @@ import { PALETTES, luminance, type PaletteName, colorOf, soften, stripOf } from 
 import { DIMS, KINDS, type KindName, type Order, type Sight, type Tint, kindOf } from "../../shared/sight.ts";
 import type { Dim } from "../../shared/types.ts";
 import { axesOf, tinting, valuesOf } from "./brain/arrange.ts";
+import { PHONE } from "./device.ts";
 import { Choices, Choose, Colour, Slide, Toggle } from "./controls.tsx";
 import { api, fail, filterBy, get, matcher, num, resetView, set, setBig, setGroup, setLook, setSight, useApp, useGroups } from "./store.ts";
 
@@ -31,7 +32,7 @@ export function ViewMenu() {
     <aside className="side view-menu" aria-label="View settings">
       <header><h2>View</h2><button className="quiet icon" aria-label="Close view settings" onClick={() => set({ viewMenu: false })}><X /></button></header>
       <div className="side-body">
-        <Toggle label="dotsight" on={sight.on} set={(on) => { setSight({ on }); set({ shut: false }); }} />
+        <Toggle label="dotsight" on={sight.on} set={(on) => { setSight({ on }); set({ shut: false, ...(PHONE && on && { viewMenu: false }) }); }} />
         <h3>Dots</h3>
         <Knob label="Dot size" k="dotSize" />
         <h3>Connections</h3>
@@ -39,7 +40,7 @@ export function ViewMenu() {
         {look.links && (sight.on && sight.mix > 0.5 && (sight.kind === "wheel" || !kindOf(sight.kind).form)
           ? <p className="small soft">{sight.kind === "wheel" ? "The wheel already draws its own connections. You see these in the brain and the other forms." : "You see these in the brain and the forms, not on a chart."}</p>
           : <Knob label="Brightness" k="linkFaint" />)}
-        <Toggle label="Show when hovering" on={look.ties} set={(ties) => setLook({ ties })} />
+        <Toggle label={PHONE ? "Show when touching" : "Show when hovering"} on={look.ties} set={(ties) => setLook({ ties })} />
         <DataColours />
         <h3>Projects</h3>
         <Toggle label="Show names" on={look.names} set={(names) => setLook({ names })} />
@@ -209,7 +210,6 @@ export function SightPanel({ told, onOver, shut, flip }: { told: { ask: string; 
               <Answer {...told} />
               <div style={{ height: 8 }} />
               {<Toggle label="Counts" on={s.counts} set={(counts) => show({ counts })} />}
-              {!kind.form && <Toggle label="Tilt with the mouse" on={look.tilt} set={(tilt) => setLook({ tilt })} />}
                 {(kind.first || kind.then) && (
                   <>
                     <h3>Axes</h3>

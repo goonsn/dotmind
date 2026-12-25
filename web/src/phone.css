@@ -1,0 +1,137 @@
+/* The phone. Everything here sits under .phone, so the desktop window never sees it. */
+.phone { font-size: 15px; --top: env(safe-area-inset-top, 0px); --foot: env(safe-area-inset-bottom, 0px); --bar: calc(56px + var(--foot)); -webkit-tap-highlight-color: transparent; }
+.phone body { overscroll-behavior: none; user-select: none; }
+.phone :is(.words, .lines, .msg, input, textarea) { user-select: text; }
+.phone input, .phone textarea, .phone select { font-size: 16px; min-height: 44px; }
+.phone .solid, .phone .line, .phone .danger { min-height: 44px; padding: 8px 16px; }
+.phone .quiet { min-height: 40px; }
+.phone .quiet.icon { width: 44px; height: 44px; }
+.phone .app, .phone .app.with-chat { display: block; height: 100%; }
+.phone .main { position: absolute; inset: var(--top) 0 var(--bar); border: 0; }
+.phone kbd { display: none; }
+
+.tabbar { position: fixed; z-index: 45; left: 0; right: 0; bottom: 0; height: var(--bar); padding-bottom: var(--foot); display: grid; grid-template-columns: repeat(5, 1fr); background: var(--bg); border-top: 1px solid var(--edge); }
+.tabbar button { position: relative; display: grid; place-content: center; justify-items: center; gap: 1px; font-size: 11.5px; color: var(--ink2); }
+.tabbar button[aria-current] { color: var(--ink); font-weight: 650; }
+.tabbar button[aria-current]::before { content: ""; position: absolute; top: -1px; left: 50%; width: 30px; margin-left: -15px; height: 2px; background: var(--here); }
+.tabbar em { position: absolute; top: 6px; left: calc(50% + 11px); min-width: 16px; padding: 0 4px; font-size: 11px; line-height: 16px; text-align: center; background: var(--ink); color: var(--bg); font-weight: 600; }
+
+.shade { position: fixed; z-index: 42; inset: 0; background: rgb(0 0 0 / 0.55); }
+.sheet-up { position: fixed; z-index: 43; left: 0; right: 0; bottom: var(--bar); background: var(--bg); border-top: 1px solid var(--ink); animation: up 0.22s cubic-bezier(0.2, 0.9, 0.25, 1); }
+@keyframes up { from { transform: translateY(40%); opacity: 0; } }
+.more > button { position: relative; display: grid; width: 100%; padding: 13px 20px; border-top: 1px solid var(--rule); }
+.more > button b { font-size: 16px; }
+.more > button span { color: var(--ink2); font-size: 13.5px; }
+.more > button em { position: absolute; right: 20px; top: 50%; margin-top: -11px; min-width: 24px; text-align: center; line-height: 22px; border: 1px solid var(--edge); }
+.more .pc { display: flex; align-items: center; gap: 12px; padding: 14px 20px; }
+.more .pc i { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+.more .pc div { display: grid; margin-right: auto; }
+.more .pc span { color: var(--ink2); font-size: 13px; }
+
+/* Short messages stand over the bar, clear of titles and buttons. */
+.phone .toast, .phone .app:has(.view.notes) .toast, .phone body:has(.view.notes) .toast { position: fixed; z-index: 41; top: auto; bottom: calc(var(--bar) + 12px); max-width: calc(100% - 32px); }
+
+/* The brain */
+.phone .stage .heading { left: 20px; right: 128px; top: 14px; gap: 0 10px; }
+.phone .stage .heading h1 { font-size: 22px; letter-spacing: -0.02em; flex-basis: 100%; }
+.phone .sliders { right: 16px; top: 14px; width: 44px; height: 44px; }
+.phone .sliders.find { right: 68px; }
+.phone .fly-in, .phone .chat-tab { display: none; }
+.phone .stage .key { left: 0; right: 0; bottom: 84px; width: auto; }
+.phone .key h2 { display: none; }
+.phone .key ul { display: flex; gap: 8px; overflow-x: auto; max-height: none; padding: 0 16px; scrollbar-width: none; }
+.phone .key ul::-webkit-scrollbar { display: none; }
+.phone .key li { flex: none; border: 1px solid var(--edge); background: var(--bg); text-shadow: none; }
+.phone .key li > button:first-child { padding: 0 12px; min-height: 38px; gap: 8px; }
+.phone .key li:has([aria-pressed="true"]) { border-color: var(--ink); }
+.phone .key .n { color: var(--ink2); font-size: 13px; }
+.phone .key .more, .phone .key > .quiet { display: none !important; }
+.phone .play { left: 16px; bottom: 28px; width: 44px; height: 44px; }
+.phone .stage .strip { left: 72px; right: 16px; bottom: 10px; }
+.phone .time-bar { left: 16px; right: 16px; bottom: 134px; flex-wrap: wrap; }
+.phone .ball-names span { font-size: 12px; }
+
+/* Menus come up from below, so the brain stays in sight over them. */
+.phone .view-menu, .phone .sight { left: 0; right: 0; top: auto; bottom: 0; width: auto; height: auto; max-height: 56%; border-width: 1px 0 0; border-color: var(--ink); z-index: 14; animation: up 0.22s cubic-bezier(0.2, 0.9, 0.25, 1); }
+.phone .side > header { padding: 4px 6px 4px 20px; }
+.phone .side > header h2 { font-size: 17px; }
+.phone .side > header .quiet.icon { width: 44px; height: 44px; }
+.phone .side-body { padding: 4px 20px 20px; }
+.phone .side h3 { font-size: 13px; margin-top: 20px; }
+.phone .set { min-height: 46px; }
+.phone .set input[type="range"] { width: 150px; }
+.phone .set select { min-height: 38px; font-size: 15px; max-width: 190px; }
+.phone .set .switch { width: 46px; height: 26px; padding: 3px; }
+.phone .set .switch i { width: 18px; height: 18px; }
+.phone .set .switch[aria-checked="true"] i { transform: translateX(20px); }
+.phone input[type="range"] { min-height: 40px; }
+.phone input[type="range"]::-webkit-slider-thumb { width: 12px; height: 24px; margin-top: -12px; }
+.phone .choices button { min-height: 44px; font-size: 15px; padding: 4px 12px; }
+.phone .palettes button { min-height: 42px; font-size: 15px; }
+.phone .ones button { min-height: 32px; }
+.phone .sight .fold { width: 100%; }
+.phone .sight.shut { height: 53px; width: 190px; left: 16px; bottom: 134px; border-width: 1px; border-color: var(--edge); }
+.phone .sight.shut > header { padding-left: 14px; }
+.phone .with-sight .heading, .phone .with-shut .heading { left: 20px; }
+.phone .side .legend button { min-height: 34px; font-size: 14px; }
+
+/* A note from the brain */
+.phone .panel { top: auto; width: 100%; height: 60%; border: 0; border-top: 1px solid var(--ink); animation: up 0.22s cubic-bezier(0.2, 0.9, 0.25, 1); }
+.phone .panel > header { padding: 4px 6px 2px 20px; }
+.phone .words { max-height: none; font-size: 16px; }
+.phone .does .line { min-height: 42px; padding: 6px 14px; }
+.phone .tabs button { min-height: 44px; font-size: 15px; }
+
+/* The chat */
+.phone .chat { position: fixed; z-index: 40; left: 0; right: 0; top: auto; bottom: var(--bar); width: 100%; height: 62%; margin: 0; border: 0; border-top: 1px solid var(--ink); animation: up 0.22s cubic-bezier(0.2, 0.9, 0.25, 1); }
+.phone .chat header { padding: 4px 6px 4px 20px; }
+.phone .chat header h2 { font-size: 17px; }
+.phone .msgs { padding: 14px 20px; }
+.phone .tries button { min-height: 44px; padding: 9px 13px; }
+.phone .tries button:nth-of-type(n + 5) { display: none; }
+.phone .ask { margin: 0 14px 12px; }
+.phone .send { width: 40px; height: 40px; }
+
+/* Pages */
+.phone .notes, .phone .write { display: block; overflow-y: auto; }
+.phone .note-list { border: 0; padding: 14px 0 24px; overflow: visible; }
+.phone .note-list > header { padding: 0 16px 14px 20px; }
+.phone .note-list > header h1 { font-size: 26px; letter-spacing: -0.02em; }
+.phone .note-list > button:not(.quiet) { padding: 13px 20px; border-top: 1px solid var(--rule); font-size: 16px; }
+.phone .note { padding: 8px 20px 40px; overflow: visible; }
+.phone .back-to { display: flex; align-items: center; gap: 9px; min-height: 44px; color: var(--ink2); }
+.phone .lines { font-size: 17px; }
+.phone .cite { padding: 8px 5px; }
+.phone .write { display: flex; flex-direction: column; overflow: hidden; }
+.phone .paper { flex: 1; padding: 18px 20px 12px; }
+.phone .paper .title { font-size: 26px; min-height: 0; }
+.phone .sheet textarea { font-size: 17px; }
+.phone .paper footer .quiet { display: none; }
+.phone .sources { flex: none; border: 0; border-top: 1px solid var(--rule); padding: 12px 0 14px; display: flex; gap: 10px; overflow-x: auto; scrollbar-width: none; }
+.phone .sources h2 { display: none; }
+.phone .sources > p { margin: 0; padding: 0 20px; }
+.phone .sources:has(button) > p { display: none; }
+.phone .sources > button { flex: none; width: 250px; border-color: var(--edge); padding: 10px 12px; }
+.phone .sources > button:first-of-type { margin-left: 20px; }
+.phone .view > .heading, .phone .page-head { padding-top: 14px; }
+.phone .palette { top: var(--top); left: 0; right: 0; width: 100%; max-width: none; margin: 0; transform: none; }
+.phone .stage .heading .line { min-height: 32px; padding: 0 2px; border: 0; text-decoration: underline; text-underline-offset: 4px; }
+.phone .stage .heading .answer { flex: 0 0 calc(100% + 108px); padding-top: 6px; margin-right: -108px; }
+.phone .stage .heading .answer p { display: none; }
+.phone .stage .heading .answer b { font-size: 14px; font-weight: 450; color: var(--ink2); max-width: none; text-wrap: pretty; }
+
+.phone .page { padding: 10px 20px 48px; }
+.phone .page-head h1 { font-size: 26px; }
+.phone .sources-list li { flex-wrap: wrap; gap: 12px 16px; }
+.phone .sources-list li > div { flex: 1 1 200px; }
+.phone .sources-list li b { font-size: 16px; }
+.phone .sources-list li p, .phone .joining p { font-size: 14px; }
+.phone .joining { border-width: 1px 0; padding: 20px 0; }
+.phone .joining h3 { font-size: 20px; }
+.phone .joining .todo li { font-size: 15.5px; }
+.phone .joining .six { font-size: min(19vw, 84px); }
+.phone .more .pc i.off { background: var(--ink3); }
+.phone .log li { flex-wrap: wrap; gap: 2px 12px; }
+.phone .log time { width: 100%; }
+.phone .log .quiet { min-height: 36px; }
+.phone .howto { display: none; }
