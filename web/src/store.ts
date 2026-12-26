@@ -3,7 +3,7 @@ import { useMemo, useSyncExternalStore } from "react";
 import { passes } from "../../shared/table.ts";
 import { findPeriod } from "../../shared/period.ts";
 import { type Look, PLAIN, cleanLook, parseLook } from "../../shared/look.ts";
-import { type Sight, SIGHT, cleanSight, parseSight } from "../../shared/sight.ts";
+import { type Sight, SIGHT, cleanSight, parseSight, sifting } from "../../shared/sight.ts";
 import { type GroupMap, type Gathered, gather, homeOf, groupNames } from "../../shared/groups.ts";
 import { SPACES, type SpaceMap, guessSpaces } from "../../shared/spaces.ts";
 import { applyLook } from "./theme.ts";
@@ -100,9 +100,10 @@ function narrow(d: BrainData, folders: Folder[], s: Sight, space: string, spaces
   const year = space === "year" ? new Date(new Date().getFullYear(), 0, 1).getTime() : 0;
   const known = new Set(folders.map((f) => f.id));
   const who = s.only ? ["me", "ai", "other"].indexOf(s.only) : -1;
-  if (!own && !year && who < 0 && s.notes && s.record && (s.unsorted || !s.on)) return d;
-  const keep = d.ids.map((_, i) => (!own || own.has(d.folder[i])) && d.ts[i] >= year && (who < 0 || !s.on || d.speaker[i] === who)
-    && (NOTES.has(d.sources[d.source[i]]) ? s.notes : s.record) && (!s.on || s.unsorted || known.has(d.folder[i])));
+  const sift = sifting(s);
+  if (!own && !year && who < 0 && s.notes && s.record && (s.unsorted || !sift)) return d;
+  const keep = d.ids.map((_, i) => (!own || own.has(d.folder[i])) && d.ts[i] >= year && (who < 0 || !sift || d.speaker[i] === who)
+    && (NOTES.has(d.sources[d.source[i]]) ? s.notes : s.record) && (!sift || s.unsorted || known.has(d.folder[i])));
   const cut = (a: number[]) => a.filter((_, i) => keep[i]);
   return { ...d, ids: cut(d.ids), folder: cut(d.folder), ts: cut(d.ts), speaker: cut(d.speaker), thread: cut(d.thread), source: cut(d.source), tags: cut(d.tags), size: cut(d.size) };
 }
@@ -125,7 +126,7 @@ export function setLook(patch: Partial<Look>) {
 }
 export function setSight(patch: Partial<Sight>) {
   const sight = cleanSight(patch, app.sight);
-  const cut = (["on", "notes", "record", "only", "unsorted"] as const).some((k) => sight[k] !== app.sight[k]);
+  const cut = sifting(sight) !== sifting(app.sight) || (["notes", "record", "only", "unsorted"] as const).some((k) => sight[k] !== app.sight[k]);
   set({ sight, ...(cut && { brain: showing({ ...app, sight }) }) });
   save("sight", sight);
 }

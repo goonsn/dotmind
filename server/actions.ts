@@ -307,7 +307,7 @@ export const ACTIONS: Action[] = [
     about: "Arrange the dots of the brain into a graph or form, such as candles, flow, clock, calendar, lifelines or planets (spheres). " + Object.entries(KINDS).map(([k, v]) => `${k}: ${v.ask}`).join(" "),
     props: { kind: S("Which one, or off for the brain.", ["off", ...Object.keys(KINDS)]), first: S("Property for the first axis. Leave out for what suits it.", DIMS), then: S("Property for the second axis.", DIMS), folder: FOLDER, period: PERIOD, speaker: SPEAKER }, required: ["kind"],
     run: ({ store }, a) => {
-      if (a.kind === "off") return { chip: "Back to the brain", sight: { on: false }, view: { screen: "brain" as Screen }, text: "The window shows the brain again." };
+      if (a.kind === "off") return { chip: "Back to the brain", sight: { on: false, mix: 0 }, view: { screen: "brain" as Screen }, text: "The window shows the brain again." };
       if (!Object.hasOwn(KINDS, a.kind)) throw new Error(`Graphs: ${Object.keys(KINDS).join(", ")}.`);
       const k = KINDS[a.kind as KindName], f = filterOf(store, a);
       return { chip: `Showing ${k.name.toLowerCase()}`, sight: { on: true, mix: 1, kind: a.kind, first: a.first ?? "", then: a.then ?? "", firstOrder: "", thenOrder: "", merge: [] }, view: { screen: "brain" as Screen, filter: f }, text: `${k.name}: ${k.ask}` };

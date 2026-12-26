@@ -61,7 +61,7 @@ const VERT = /* glsl */ `
     gl_PointSize = size * born * uPx / -view.z * (uHalo ? 5.2 : 1.);
     if (!uHalo) gl_PointSize = max(gl_PointSize, mix(mix(1.9, 4.2 * step(.0001, body), here), 2.2 * step(.0001, laid), k) * real * born);
     // The nearest ones never cover what is behind them.
-    if (!uHalo) gl_PointSize = min(gl_PointSize, mix(uPx * uDot * mix(1.15, 9., uFly), 9999., k));
+    if (!uHalo) gl_PointSize = min(gl_PointSize, mix(uPx * uDot * mix(1.15, 9., uFly), mix(9999., uPx * uAlt * 5., uFly), k));
     vPx = gl_PointSize;
     if (born <= 0. || gone > .97 || (size <= 0. && (real < .5 || k > .02)) || uAway * real * state.x > .5 || (uHalo && vA < .02)) gl_Position = vec4(2., 2., 2., 1.);
   }`;
@@ -163,7 +163,7 @@ const STRING = /* glsl */ `
 // The fine grain that fills an arrangement. Every speck belongs to an entry: it swells out of it, and dims with it.
 const SAND = /* glsl */ `
   attribute vec3 seat, face, hue; attribute vec2 seed; attribute float owner;
-  uniform sampler2D uState; uniform float uOn, uOut, uPx, uDist, uDepth, uDeep, uClose, uGrain, uHush, uStir; uniform vec3 uPage, uInk;
+  uniform sampler2D uState; uniform float uOn, uOut, uPx, uDist, uDepth, uDeep, uClose, uGrain, uHush, uStir, uFly; uniform vec3 uPage, uInk;
   varying vec3 vCol;
   void main() {
     int o = int(owner + .5);
@@ -176,10 +176,13 @@ const SAND = /* glsl */ `
     float turned = m < .1 ? 1. : m > 1.3 && m < 1.9 ? smoothstep(.05, .45, n.z) * (.5 + .55 * n.z) : m > 2. ? .2 + .8 * pow(abs(n.z) * .5, .8) : n.z > 0. ? .5 + .5 * n.z : .22;
     if (owner < -2.5 && m > 1.3 && m < 1.9) turned = min(1., turned * 1.7);
     float a = turned * (.5 + .5 * seed.x) * (.35 + .65 * near) * clamp(lit + 1., 0., 1.) * mix(.2, 1., clamp(lit, 0., 1.));
+    // In flight the grain fades into the distance along with the dots, and out of the way right at the eye.
+    a *= mix(1., smoothstep(-uDist - 1.9, -uDist + .3, view.z) * smoothstep(.02, .1, -view.z), uFly);
     a = min(1., a * (1. + .2 * uStir)) * uOn;
     vCol = mix(uPage, mix(hue, uInk, seed.x > .94 ? .44 : .04), a);
     gl_Position = a < .01 ? vec4(2., 2., 2., 1.) : projectionMatrix * view;
     gl_PointSize = max(2., (1.15 + .8 * seed.y * seed.y) * uGrain * uClose * uPx / -view.z) * (1. + .32 * uStir);
+    gl_PointSize = min(gl_PointSize, mix(9999., uGrain * uPx * 4., uFly));
   }`;
 const SAND_FILL = /* glsl */ `
   varying vec3 vCol; uniform vec3 uPage;
@@ -190,6 +193,8 @@ const STROKE = /* glsl */ `
   uniform float uPx, uThick, uDist, uDepth, uDeep, uHush; varying vec4 vInk;
   void main() {
     vec4 va = modelViewMatrix * vec4(a, 1.), vb = modelViewMatrix * vec4(b, 1.);
+    // A line that runs past the eye ends just before it.
+    if (va.z > -.01 && vb.z < -.01) va = mix(va, vb, (va.z + .01) / (va.z - vb.z)); else if (vb.z > -.01 && va.z < -.01) vb = mix(vb, va, (vb.z + .01) / (vb.z - va.z));
     vec2 d = vb.xy / -vb.z - va.xy / -va.z;
     d = length(d) > 1e-7 ? normalize(d) : vec2(1., 0.);
     vec4 p = mix(va, vb, position.x);
@@ -237,7 +242,7 @@ export interface Word { text: string; x: number; y: number; w: number; h: number
 /** A part of the body and the name beside it. */
 interface Part { el: HTMLElement; mid: THREE.Vector3; at: THREE.Vector3; pull: THREE.Vector3; own: number[]; color: string; w: number; h: number; on: number; seen: number; off: number; to: number; x: number; y: number; ink?: string }
 interface Reel { w: number; h: number; dpr: number; draw: (picture: HTMLCanvasElement, words: Word[]) => void }
-interface Flight { p: THREE.Vector3; v: THREE.Vector3; yaw: number; pitch: number; toYaw: number; toPitch: number; roll: number; pace: number; keys: Set<string>; leaving: boolean; near: number[]; aim: number; at: number; inside: number; mid: { id: number; p: THREE.Vector3 }[]; press: number[] | null; size: THREE.Vector3 }
+interface Flight { p: THREE.Vector3; v: THREE.Vector3; yaw: number; pitch: number; toYaw: number; toPitch: number; roll: number; pace: number; keys: Set<string>; leaving: boolean; near: number[]; aim: number; at: number; inside: number; mid: { id: number; p: THREE.Vector3 }[]; press: number[] | null; size: THREE.Vector3; /** Through an arrangement instead of the body. */ laid: boolean }
 export interface Edges { l: number; r: number; t: number; b: number }
 interface Tag { out: number; at?: number; el: HTMLElement; x: number; y: number; z: number; w: number; h: number; ax: number; ay: number; turn: number; seen: number; color?: string }
 interface Sand { soft: boolean; points: THREE.Points; on: { value: number }; out: { value: number }; deep: { value: number } }
@@ -653,7 +658,7 @@ export class BrainScene {
   setSight(s: Sight, pass: ((i: number) => boolean) | null) {
     const fresh = !this.sight || this.sight.s.kind !== s.kind || this.sight.s.mode !== s.mode;
     this.sight = { s, pass };
-    this.splitGoal = s.split ? 1 : 0;
+    this.splitGoal = s.split && !(this.flight && !this.flight.leaving) ? 1 : 0;
     this.setMix(s.mix);
     if (fresh) { this.faced = null; this.panX = this.panY = 0; this.back = true; if (s.mix > 0.5) this.zoom = 1; }
     this.arrange(true);
@@ -672,12 +677,14 @@ export class BrainScene {
     this.edges = e;
     // With a panel gone there can be far more room than the picture was laid out for. Then it spreads out into it.
     clearTimeout(this.wider);
-    this.wider = window.setTimeout(() => { const now = this.room(); if (this.layout && Math.max(this.made.w / now.w, this.made.h / now.h) < 0.85) this.arrange(true); }, 260);
+    this.wider = window.setTimeout(() => { if (this.flight) return; const now = this.room(); if (this.layout && Math.max(this.made.w / now.w, this.made.h / now.h) < 0.85) this.arrange(true); }, 260);
   }
   /** The picture only scales when a panel or the window changes. It is laid out again once a window of another shape has settled, in one step. */
   private soon() {
     clearTimeout(this.late);
     this.late = window.setTimeout(() => {
+      // Nothing moves around the person inside.
+      if (this.flight) return;
       const now = this.room(), a = this.made.w / this.made.h, b = now.w / now.h;
       if (!this.layout || Math.abs(Math.log(a / b)) > 0.12) this.arrange(false);
     }, 220);
@@ -837,21 +844,30 @@ export class BrainScene {
     const r = this.room(); this.fit = Math.max(0.8, this.made.w / r.w, this.made.h / r.h);
   }
 
-  /** A flight through the body: the pointer looks around, keys move. */
+  /** A flight through what is showing: the pointer looks around, keys move. */
   private flight: Flight | null = null; private airborne = 0; private stars: THREE.Points | null = null;
   fly(on: boolean) {
+    this.splitGoal = this.sight?.s.split && !on ? 1 : 0;
     if (!on) { if (this.flight) { this.flight.leaving = true; this.flight.keys.clear(); } return; }
     if (this.flight && !this.flight.leaving) return;
     this.mouse = null; this.down = null; this.tie(null); this.mark(null); this.back = true;
-    const to = this.geo.getAttribute("to")?.array, sum = new Map<number, { p: THREE.Vector3; n: number }>();
-    const size = new THREE.Vector3(0.4, 0.4, 0.4);
-    if (to && this.data) for (let i = 0; i < this.ids.length; i++) {
+    const laid = this.mixGoal > 0.5 && !!this.layout, to = this.geo.getAttribute("to")?.array, sum = new Map<number, { p: THREE.Vector3; n: number }>();
+    const size = new THREE.Vector3(0.4, 0.4, 0.4), start = new THREE.Vector3(0, 0.02, Math.max(0.5, (this.body?.deep ?? 1) * 0.42));
+    if (laid) {
+      // Around a flat chart there is room to fly in front of it and behind it.
+      const { grain, pos, on: there } = this.layout!, most = (x: number, y: number, z: number) => size.set(Math.max(size.x, Math.abs(x)), Math.max(size.y, Math.abs(y)), Math.max(size.z, Math.abs(z)));
+      for (let i = 0; i < there.length; i++) if (there[i]) most(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]);
+      for (let i = 0; i < grain.length; i += 3) most(grain[i], grain[i + 1], grain[i + 2]);
+      size.multiplyScalar(1.25); size.z = Math.max(size.z, 0.9);
+      const out = new THREE.Vector3(0, 0, 1).applyQuaternion(this.rig.quaternion.clone().invert());
+      start.z = 0.86 / out.divide(size).length();
+    } else if (to && this.data) for (let i = 0; i < this.ids.length; i++) {
       size.set(Math.max(size.x, Math.abs(to[i * 3])), Math.max(size.y, Math.abs(to[i * 3 + 1])), Math.max(size.z, Math.abs(to[i * 3 + 2])));
       const f = this.data.folder[i], s = sum.get(f) ?? { p: new THREE.Vector3(), n: 0 };
       s.p.x += to[i * 3]; s.p.y += to[i * 3 + 1]; s.p.z += to[i * 3 + 2]; s.n++; sum.set(f, s);
     }
     this.flight = {
-      p: new THREE.Vector3(0, 0.02, Math.max(0.5, (this.body?.deep ?? 1) * 0.42)), v: new THREE.Vector3(), yaw: 0, pitch: 0, toYaw: 0, toPitch: 0, roll: 0, pace: 1, keys: new Set(), leaving: false, near: [], aim: -1, at: 0, inside: -1, press: null, size,
+      p: start, laid, v: new THREE.Vector3(), yaw: 0, pitch: 0, toYaw: 0, toPitch: 0, roll: 0, pace: 1, keys: new Set(), leaving: false, near: [], aim: -1, at: 0, inside: -1, press: null, size,
       mid: [...sum].filter(([, s]) => s.n > 2).map(([id, s]) => ({ id, p: s.p.multiplyScalar(1 / s.n) })),
     };
   }
@@ -881,7 +897,7 @@ export class BrainScene {
     const home = f.p.clone().applyQuaternion(this.rig.quaternion.clone().invert()), out_ = home.clone().divide(f.size).length();
     if (out_ > 1.08) f.p.multiplyScalar(1 - (1 - 1.08 / out_) * near(6));
     const ahead = new THREE.Vector3(0, 0, -1).applyQuaternion(turn);
-    if (out_ > 0.98 && push.dot(ahead) > 0.01 && ahead.dot(f.p) > 0) {
+    if (out_ > (f.laid ? 0.7 : 0.98) && push.dot(ahead) > 0.01 && ahead.dot(f.p) > 0) {
       const d = f.p.clone().normalize().negate(), goal = Math.atan2(-d.x, -d.z), off = Math.atan2(Math.sin(goal - f.toYaw), Math.cos(goal - f.toYaw));
       f.toYaw += off * near(1.3); f.toPitch += (Math.asin(d.y) * 0.6 - f.toPitch) * near(1.3);
     }
@@ -899,12 +915,12 @@ export class BrainScene {
     // Dots stop breathing, so every line keeps meeting its two dots.
     u.uBreathe.value = this.look.breathe * (1 - w);
     u.uDist.value += (0.85 - u.uDist.value) * w; u.uNear.value += (0.5 - u.uNear.value) * w; u.uFly.value = w;
-    if (f.leaving && this.airborne <= 0) { this.flight = null; this.stars.visible = false; cam.quaternion.identity(); cam.fov = 27; cam.near = 0.1; this.lens(); u.uFly.value = 0; this.rest = 0; }
+    if (f.leaving && this.airborne <= 0) { this.flight = null; this.stars.visible = false; cam.quaternion.identity(); cam.fov = 27; cam.near = 0.1; this.lens(); u.uFly.value = 0; this.rest = 0; this.soon(); }
   }
   /** What is around the eye right now. */
   private around(now: number) {
     const f = this.flight; if (!f || f.leaving || !this.data) return;
-    const m = new THREE.Matrix4().multiplyMatrices(this.cam.matrixWorldInverse, this.rig.matrixWorld).elements, to = this.geo.getAttribute("to").array, { w, h } = this.size;
+    const m = new THREE.Matrix4().multiplyMatrices(this.cam.matrixWorldInverse, this.rig.matrixWorld).elements, to = this.geo.getAttribute(f.laid ? "alt" : "to").array, there = f.laid ? this.layout!.on : null, { w, h } = this.size;
     const s = h / 2 / Math.tan((this.cam.fov * Math.PI) / 360);
     const see = (x: number, y: number, z: number) => { const d = -(m[2] * x + m[6] * y + m[10] * z + m[14]); return { x: w / 2 + ((m[0] * x + m[4] * y + m[8] * z + m[12]) / d) * s, y: h / 2 - ((m[1] * x + m[5] * y + m[9] * z + m[13]) / d) * s, d }; };
     const spot = (i: number) => see(to[i * 3], to[i * 3 + 1], to[i * 3 + 2]);
@@ -914,7 +930,7 @@ export class BrainScene {
       const cards: { i: number; x: number; y: number; q: number }[] = [], round: { f: number; d: number }[] = [];
       let aim = -1, low = Infinity;
       for (let i = 0; i < this.ids.length; i++) {
-        if (!this.there(i)) continue;
+        if (!this.there(i) || (there && !there[i])) continue;
         const x = to[i * 3], y = to[i * 3 + 1], z = to[i * 3 + 2], cx = m[0] * x + m[4] * y + m[8] * z + m[12], cy = m[1] * x + m[5] * y + m[9] * z + m[13], d = -(m[2] * x + m[6] * y + m[10] * z + m[14]), far = Math.hypot(cx, cy, d);
         if (far < 0.3) round.push({ f: this.data.folder[i], d: far });
         if (d < 0.02 || d > 1.1) continue;
@@ -1392,7 +1408,7 @@ export class BrainScene {
     this.nerveIn = Math.min(1, this.nerveIn + dt / 1.4);
     u.uShow.value = ease(this.nerveIn) * Math.max(0, 1 - flat * 2.4) * u.uGrow.value * (1 - u.uSplit.value * 0.6) * (1 - u.uAlone.value);
     u.uAlone.value += ((this.focus && u.uMix.value < 0.5 ? 1 : 0) - u.uAlone.value) * near(7);
-    const on = (this.strings.material as THREE.ShaderMaterial).uniforms.uOn, lines = this.flight ? Math.max(0.5, this.linksGoal) : this.linksGoal, tied = lines > 0 && this.tied();
+    const on = (this.strings.material as THREE.ShaderMaterial).uniforms.uOn, lines = this.flight && !this.flight.laid ? Math.max(0.5, this.linksGoal) : this.linksGoal, tied = lines > 0 && this.tied();
     if (tied) this.gather();
     // From afar a few thousand fine lines are enough to see every way. Coming closer brings in the rest.
     // A flight keeps the lines it began with.
@@ -1495,18 +1511,19 @@ export class BrainScene {
     this.labels.style.opacity = String(shown);
     this.labels.style.visibility = shown > 0.01 ? "visible" : "hidden";
     if (shown > 0.01) {
-      const v = new THREE.Vector3(), taken: number[][] = [], deep = !!this.layout?.deep, behind = !!this.layout && !this.layout.round && Math.cos(this.yaw) < 0;
+      const v = new THREE.Vector3(), at = new THREE.Vector3(), taken: number[][] = [], deep = !!this.layout?.deep, behind = !!this.layout && !this.layout.round && Math.cos(this.yaw) < 0;
       for (const n of this.tags) {
         v.set(n.x, n.y, behind ? n.z - n.out : n.z + n.out).applyMatrix4(this.rig.matrixWorld);
         // Seen from behind, what stood on the left of a shape is on its right.
         const ax = behind && !n.turn ? 1 - n.ax : n.ax; n.at = ax;
-        const near = deep ? Math.max(0, Math.min(1, (v.z + 0.75) / 1.35)) : 1;
+        // In flight a name shows while it is ahead, and fades with the distance.
+        const fly = u.uFly.value, off = fly ? -at.copy(v).applyMatrix4(this.cam.matrixWorldInverse).z : 1, near = fly ? Math.max(0, Math.min(1, 1.7 - off * 0.6)) : deep ? Math.max(0, Math.min(1, (v.z + 0.75) / 1.35)) : 1;
         v.project(this.cam);
         const x = (v.x * 0.5 + 0.5) * w, y = (0.5 - v.y * 0.5) * h, x0 = x - ax * n.w, y0 = y - n.ay * n.h;
         // Labels keep out of each other's way as the drawing turns.
-        const clear = !!n.turn || !taken.some((q) => x0 < q[2] + 4 && x0 + n.w + 4 > q[0] && y0 < q[3] && y0 + n.h > q[1]);
+        const clear = off > 0.12 && (!!n.turn || !taken.some((q) => x0 < q[2] + 4 && x0 + n.w + 4 > q[0] && y0 < q[3] && y0 + n.h > q[1]));
         if (clear && !n.turn) taken.push([x0, y0, x0 + n.w, y0 + n.h]);
-        const seen = !clear ? 0 : n.el.className === "box" ? 1 : Math.round((0.4 + 0.6 * near) * 50) / 50;
+        const seen = !clear ? 0 : fly ? Math.round(near * 50) / 50 : n.el.className === "box" ? 1 : Math.round((0.4 + 0.6 * near) * 50) / 50;
         if (seen !== n.seen) { n.seen = seen; n.el.style.opacity = String(seen); n.el.style.pointerEvents = seen ? "" : "none"; }
         n.el.style.transform = n.turn ? `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) rotate(${n.turn}deg) translate(${-n.ax * 100}%, -50%)` : `translate(${x0.toFixed(1)}px, ${y0.toFixed(1)}px)`;
       }

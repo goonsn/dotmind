@@ -110,13 +110,13 @@ export function Stage({ awake, trip, landed }: { awake: boolean; trip: Trip; lan
   const big = useHeld(useGroups(), flying), data = big?.brain ?? brain, sets = big?.folders ?? folders;
   const shape = sets.map((f) => `${f.id}:${f.color}:${f.count}:${f.name}`).join();
   const paint = `${look.palette}${look.one}${look.oneAll}${JSON.stringify(look.own)}${look.page}${look.vivid}`;
-  const tint = sight.on ? sight.tint : "folder", even = sight.on ? sight.size : "even", newest = sight.on && sight.newest;
+  const tint = sight.tint, even = sight.size, newest = sight.newest;
   useEffect(() => { scene.current?.setData(data, sets, tinting(data, sets, tint), newest, even); }, [data, shape, paint, look.body, look.stem, look.back, tint, newest, even]);
-  // A flight goes through the body, so a picture folds back into it first.
-  const goal = sight.on && !flying ? sight.mix : 0;
+  // A flight goes through what is showing. Halfway between the two there is nothing to fly through.
+  const goal = flying ? Math.round(sight.mix) : sight.mix;
   useEffect(() => { scene.current?.fly(flying); if (flying) { setHover(null); setWay(null); } }, [flying]);
-  const plan = JSON.stringify([sight.kind, sight.mode, sight.first, sight.firstOrder, sight.then, sight.thenOrder, sight.counts, sight.scatter, sight.unsorted, sight.keep, sight.merge, sight.split, sight.on]);
-  useEffect(() => { scene.current?.setSight({ ...sight, mix: goal, split: sight.on && sight.split && !flying }, matcher(brain, filter)); }, [plan, filter, data, shape, flying]);
+  const plan = JSON.stringify([sight.kind, sight.mode, sight.first, sight.firstOrder, sight.then, sight.thenOrder, sight.counts, sight.scatter, sight.unsorted, sight.keep, sight.merge, sight.split]);
+  useEffect(() => { scene.current?.setSight({ ...sight, mix: goal }, matcher(brain, filter)); }, [plan, filter, data, shape]);
   useEffect(() => { scene.current?.setMix(goal); }, [goal]);
   useEffect(() => {
     const m = over !== null ? (i: number) => data.folder[i] === over : some ? (i: number) => some.has(i) : matcher(brain, filter);

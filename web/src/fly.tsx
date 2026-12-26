@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import type { Air } from "./brain/scene.ts";
 import { day, folderOf, num, open, set, tintOf, useApp, useGroups } from "./store.ts";
+import { kindOf } from "../../shared/sight.ts";
 import { leavePast } from "./past.ts";
 import { Dot, usePeek } from "./ui.tsx";
 
 export function FlyButton() {
   return (
-    <button className="fly-in" title="Fly through your brain, full screen" onClick={() => { leavePast(); open(undefined); set({ flying: true, viewMenu: false }); }}>
+    <button className="fly-in" title="Fly through what you see, full screen" onClick={() => { leavePast(); open(undefined); set({ flying: true, viewMenu: false }); }}>
       <svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="miter"><path d="M1.2 7.2L13.6 1.4 9.4 13.6 6.8 8.4z" /><path d="M6.8 8.4L13.6 1.4" /></svg>
       Fly inside
     </button>
@@ -21,7 +22,7 @@ function Card({ id }: { id: number | null }) {
 
 /** Everything that floats over the brain during a flight. Its places change with every picture, so they are set directly. */
 export function Cockpit({ hear, scene }: { hear: React.RefObject<((a: Air) => void) | null>; scene: () => { steer(key: string, held: boolean): void; letGoKeys(): void } | null }) {
-  const entry = useApp((a) => a.view.entry), big = useGroups(), folders = useApp((a) => a.server!.folders), sets = big?.folders ?? folders;
+  const entry = useApp((a) => a.view.entry), title = useApp((a) => (a.sight.mix >= 0.5 ? kindOf(a.sight.kind).name : "Your brain")), big = useGroups(), folders = useApp((a) => a.server!.folders), sets = big?.folders ?? folders;
   const [cards, setCards] = useState<(number | null)[]>([null, null, null]), [inside, setInside] = useState<number | null>(null), [held, setHeld] = useState(false), [aim, setAim] = useState(false), [pace, setPace] = useState(1), [fresh, setFresh] = useState(true);
   const boxes = useRef<(HTMLDivElement | null)[]>([]), names = useRef<HTMLDivElement>(null), slots = useRef<(number | null)[]>([null, null, null]), root = useRef<HTMLDivElement>(null);
 
@@ -85,7 +86,7 @@ export function Cockpit({ hear, scene }: { hear: React.RefObject<((a: Air) => vo
       <div className="regions" ref={names}>{sets.filter((f) => f.count).map((f) => <span key={f.id} data-id={f.id}>{f.name}</span>)}</div>
       {cards.map((id, i) => <div key={i} className="near" ref={(el) => { boxes.current[i] = el; }}><Card id={id} /></div>)}
       <svg className={`sight-mark ${aim ? "on" : ""}`} width="26" height="26" viewBox="0 0 26 26" fill="none" stroke="currentColor"><path d="M13 3v6M13 17v6M3 13h6M17 13h6" /></svg>
-      <div className="heading"><h1>{at?.name ?? "Your brain"}</h1>{at && <span>{num(at.count)} {at.count === 1 ? "entry" : "entries"}</span>}</div>
+      <div className="heading"><h1>{at?.name ?? title}</h1>{at && <span>{num(at.count)} {at.count === 1 ? "entry" : "entries"}</span>}</div>
       <button className="line leave" onClick={() => { open(undefined); set({ flying: false }); }}>Leave</button>
       <p className={`keys ${fresh || !held ? "" : "gone"}`}>
         {!held && !entry && <b>Click to look around with the mouse</b>}

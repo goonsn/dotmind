@@ -1,4 +1,8 @@
 {
+  "0.6.5": [
+    "Fly inside goes through the shape you picked, not only through the body",
+    "Closing the dotsight menu keeps your shape. Back to anatomy is in the View menu"
+  ],
   "0.6.4": [
     "The walkthrough fits on the phone, tells you what to tap, and makes room for open menus",
     "Horizon no longer has a black patch on top",

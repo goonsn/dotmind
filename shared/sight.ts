@@ -45,6 +45,7 @@ export type Tint = (typeof TINTS)[number];
 
 /** How the dots are arranged. An empty axis or order means "what suits this kind". */
 export interface Sight {
+  /** Whether the dotsight menu is there. The picture stays as it is without it. */
   on: boolean;
   /** 0 is the body, 1 the arrangement. */
   mix: number;
@@ -78,4 +79,6 @@ export function cleanSight(raw: any, base: Sight = SIGHT): Sight {
   if (Number.isInteger(raw.keep)) out.keep = Math.max(0, Math.min(100, raw.keep));
   return out;
 }
+/** Whether the entries dotsight leaves out are left out now: with its menu there to change that, or for the picture it made. */
+export const sifting = (s: Sight) => s.on || s.mix > 0.5;
 export const parseSight = (text: string): Sight => { try { return cleanSight(JSON.parse(text)); } catch { return { ...SIGHT }; } };

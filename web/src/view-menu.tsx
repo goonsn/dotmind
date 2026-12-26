@@ -33,11 +33,12 @@ export function ViewMenu() {
       <header><h2>View</h2><button className="quiet icon" aria-label="Close view settings" onClick={() => set({ viewMenu: false })}><X /></button></header>
       <div className="side-body">
         <Toggle label="dotsight" on={sight.on} set={(on) => { setSight({ on }); set({ shut: false, ...(PHONE && on && { viewMenu: false }) }); }} />
+        {!sight.on && sight.mix > 0.5 && <button className="link" onClick={() => setSight({ mix: 0 })}>Back to anatomy</button>}
         <h3>Dots</h3>
         <Knob label="Dot size" k="dotSize" />
         <h3>Connections</h3>
         <Toggle label="Show every connection" on={look.links} set={(links) => setLook({ links })} />
-        {look.links && (sight.on && sight.mix > 0.5 && (sight.kind === "wheel" || !kindOf(sight.kind).form)
+        {look.links && (sight.mix > 0.5 && (sight.kind === "wheel" || !kindOf(sight.kind).form)
           ? <p className="small soft">{sight.kind === "wheel" ? "The wheel already draws its own connections. You see these in the brain and the other forms." : "You see these in the brain and the forms, not on a chart."}</p>
           : <Knob label="Brightness" k="linkFaint" />)}
         <Toggle label={PHONE ? "Show when touching" : "Show when hovering"} on={look.ties} set={(ties) => setLook({ ties })} />
@@ -195,7 +196,7 @@ export function SightPanel({ told, onOver, shut, flip }: { told: { ask: string; 
       <header>
         <h2>dot<span style={{ color: "var(--one, #4aa5ff)" }}>sight</span></h2>
         <button className="quiet icon" aria-label={shut ? "Expand" : "Collapse"} aria-expanded={!shut} onClick={flip}><svg width="11" height="7" viewBox="0 0 11 7" fill="none" stroke="currentColor" strokeWidth="1.4"><path d="M1 6l4.5-4.5L10 6" /></svg></button>
-        <button className="quiet icon" aria-label="Turn dotsight off" onClick={() => setSight({ on: false })}><X /></button>
+        <button className="quiet icon" aria-label="Close dotsight" onClick={() => setSight({ on: false })}><X /></button>
       </header>
       <div className="fold" inert={shut}>
         <div className="side-body">
