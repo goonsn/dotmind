@@ -27,6 +27,8 @@ h2 { font-size: 14px; font-weight: 600; }
 time, .n, .entry-head time, em { font-variant-numeric: tabular-nums; }
 
 .dot { display: inline-block; border-radius: 50%; flex: none; }
+/* While the brain's colours travel, the dots beside it that stand for a project go along. */
+[data-turned] .dot[style*="--c"] { background: oklch(from var(--c) calc(l + min(c * 10, 1) * 0.09 * (cos((h + var(--turn) - 100) * 1deg) - cos((h - 100) * 1deg))) c calc(h + var(--turn))) !important; }
 .soft { color: var(--ink2); }
 .small { font-size: 12.5px; }
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }

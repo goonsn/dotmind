@@ -24,6 +24,8 @@ export interface Look {
   names: boolean;
   /** Projects run into each other instead of each having its own part. With the names on, each still has its part. */
   mixed: boolean;
+  /** The project colours travel slowly round the colour wheel. */
+  drift: boolean;
   turning: boolean; limit: boolean; nerveStyle: "dots" | "lines";
   pulse: boolean; pulseSpeed: number; pulseEvery: number; nerveWidth: number; nerveFaint: number; nerveColor: string; pulseColor: string;
   dotSize: number; dotForm: DotForm; glow: number; depth: number; spare: number;
@@ -41,7 +43,7 @@ export interface Look {
 }
 export const PLAIN: Look = {
   body: "brain", stem: true, back: true,
-  links: true, linkStyle: "dots", linkFaint: 0.3, ties: true, names: false, mixed: true,
+  links: true, linkStyle: "dots", linkFaint: 0.3, ties: true, names: false, mixed: true, drift: true,
   turning: true, limit: false, nerveStyle: "dots",
   pulse: true, pulseSpeed: 1, pulseEvery: 3.4, nerveWidth: 1, nerveFaint: 0.3, nerveColor: "", pulseColor: "",
   dotSize: 1, dotForm: "round", glow: 1, depth: 1, spare: 1,
@@ -89,7 +91,7 @@ export function cleanLook(raw: any, base: Look = PLAIN): Look {
   if (Object.hasOwn(LINKS, raw.linkStyle)) out.linkStyle = raw.linkStyle;
   if (Object.hasOwn(PALETTES, raw.palette)) out.palette = raw.palette;
   if (raw.nerveStyle === "dots" || raw.nerveStyle === "lines") out.nerveStyle = raw.nerveStyle;
-  for (const k of ["pulse", "stem", "back", "links", "turning", "limit", "ties", "names", "mixed", "oneAll"]) if (typeof raw[k] === "boolean") out[k] = raw[k];
+  for (const k of ["pulse", "stem", "back", "links", "turning", "limit", "ties", "names", "mixed", "drift", "oneAll"]) if (typeof raw[k] === "boolean") out[k] = raw[k];
   for (const [k, [lo, hi]] of Object.entries(RANGES)) if (Number.isFinite(raw[k])) out[k] = Math.max(lo, Math.min(hi, raw[k]));
   for (const k of ["page", "menu", "chat", "mark"]) if (HEX.test(raw[k])) out[k] = raw[k].toLowerCase();
   for (const k of ["text", "lines", "nerveColor", "pulseColor", "one"]) if (raw[k] === "" || HEX.test(raw[k])) out[k] = raw[k].toLowerCase();
@@ -105,6 +107,8 @@ export function worn(l: Look): Look & { rest: string } {
   const ink = l.text || inkOn(l.page);
   return { ...l, own: {}, rest: l.oneAll ? blend(l.one, ink, 0.45) : "", ...(l.oneAll && { nerveColor: "", pulseColor: "", mark: l.one, lines: l.one }) };
 }
+/** Only the standard colours travel. A ramp, one colour or colours picked by hand stay what you chose. */
+export const drifting = (l: Look) => l.drift && !l.one && l.palette === "dotmind" && !Object.keys(l.own).length;
 /** Ready-made colours for "one colour". */
 export const ONES: [string, string][] = [["Blue", "#2f8bff"], ["Teal", "#14c8b4"], ["Green", "#3fd45a"], ["Yellow", "#ffd22e"], ["Orange", "#ff8a1f"], ["Red", "#ff4338"], ["Pink", "#ff5fb4"], ["Purple", "#9d6bff"], ["Grey", "#a0a0a0"]];
 /** Black or white, whichever can be read on this background. */

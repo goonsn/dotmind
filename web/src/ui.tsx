@@ -1,12 +1,12 @@
 import { LOGO_DOTS } from "./logo.ts";
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { SOURCE_NAMES } from "../../shared/types.ts";
 import { colorOf } from "../../shared/palette.ts";
 import { type Entry, api, clock, day, folderOf, tintOf, open, renumbered } from "./store.ts";
 
 export const Dot = ({ color, size = 8 }: { color: number | null | undefined; size?: number }) => (
-  <i className="dot" style={{ background: colorOf(color), width: size, height: size }} />
+  <i className="dot" style={{ "--c": colorOf(color), background: colorOf(color), width: size, height: size } as CSSProperties} />
 );
 
 export const whoOf = (e: Entry) => (e.speaker === "me" ? "You" : e.author);

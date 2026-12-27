@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { BODIES, PLAIN, PULSING, RANGES, THEMES, cleanLook, colour, parseLook, worn } from "../shared/look.ts";
+import { BODIES, PLAIN, PULSING, RANGES, THEMES, cleanLook, colour, drifting, parseLook, worn } from "../shared/look.ts";
 import { colorOf, shadesOf, soften, usePalette } from "../shared/palette.ts";
 import { gather, groupNames, guessGroups } from "../shared/groups.ts";
 import { KINDS, SIGHT, cleanSight, kindOf } from "../shared/sight.ts";
@@ -50,6 +50,15 @@ test("every graph places every entry inside the page", () => {
       assert.ok(Math.abs(a.pos[i * 3 + 1]) < 0.98, `${kind} runs off the top or bottom`);
     }
     assert.ok(a.answer.length > 5, `${kind} says nothing`);
+  }
+});
+
+test("a flat line graph lies exactly over the dots that fill it", () => {
+  for (const size of [room, { ...room, w: room.w * 0.35 }]) {
+    const a = arrange(data, folders, { ...SIGHT, on: true, kind: "candles", flat: true }, null, size), line: number[] = [], fill = a.grain.filter((_, i) => i % 3 === 0);
+    a.inks.forEach((k, i) => { if (k === "up" || k === "down") line.push(a.lines[i * 6], a.lines[i * 6 + 3]); });
+    const span = (l: number[]) => l.reduce(([p, q], v) => [Math.min(p, v), Math.max(q, v)], [9, -9]), [l0, l1] = span(line), [f0, f1] = span(fill);
+    assert.ok(fill.length > 100 && Math.abs(l0 - f0) < 0.01 && Math.abs(l1 - f1) < 0.01, `line ${l0} to ${l1}, dots ${f0} to ${f1}`);
   }
 });
 
@@ -132,15 +141,16 @@ test("every body has room for any number of entries", () => {
 
 test("the nervous system is broad, has a head, and stays off without its shape", () => {
   const b = bodyOf("nerves", 1600);
-  assert.ok(b.wide > b.tall * 0.6, "too slim");
+  assert.ok(b.wide > b.tall * 0.42, "too slim");
+  assert.ok(b.wide < b.tall * 0.56, "too bulky");
   assert.ok(b.dust.n > 3000);
   assert.equal(bodyOf("brain", 1600).dust.n, 0);
 });
 
 test("the back holds notes only when it is switched on", () => {
-  const across = (more: boolean) => { const b = bodyOf("nerves", 2000, more); let k = 0; for (let i = 0; i < b.n; i++) if (Math.abs(b.pos[i * 3]) > 0.3) k++; return k; };
+  const across = (more: boolean) => { const b = bodyOf("nerves", 2000, more); let k = 0; for (let i = 0; i < b.n; i++) if (Math.abs(b.pos[i * 3]) > 0.3 && b.pos[i * 3 + 1] < 0.6) k++; return k; }; // below the head
   assert.equal(PLAIN.back, true);
-  assert.ok(across(true) > 600);
+  assert.ok(across(true) > 400);
   assert.equal(across(false), 0);
 });
 
@@ -285,4 +295,12 @@ test("big folders are five, can be renamed and take in every project", () => {
   const own = { ...map, 15: "Secret plans", "as:Games and shows": "Play" }, then = gather(brain, folders, own);
   assert.ok(then.folders.some((f) => f.name === "Play") && then.folders.some((f) => f.name === "Secret plans"));
   assert.equal(then.folders.find((f) => f.name === "Play")!.color, is.folders.find((f) => f.name === "Games and shows")!.color);
+});
+
+test("the colours only travel while they are the standard ones", () => {
+  const plain = parseLook("{}");
+  assert.equal(plain.drift, true);
+  assert.equal(drifting(plain), true);
+  for (const change of [{ drift: false }, { one: "#3a8fe8" }, { palette: "blue" }, { own: { 1: "#ffffff" } }]) assert.equal(drifting({ ...plain, ...change } as any), false, JSON.stringify(change));
+  assert.equal(parseLook('{"drift":false,"mixed":true}').drift, false);
 });

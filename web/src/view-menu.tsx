@@ -8,6 +8,7 @@ import type { Dim } from "../../shared/types.ts";
 import { axesOf, tinting, valuesOf } from "./brain/arrange.ts";
 import { PHONE } from "./device.ts";
 import { Choices, Choose, Colour, Slide, Toggle } from "./controls.tsx";
+import { Dot } from "./ui.tsx";
 import { api, fail, filterBy, get, matcher, num, resetView, set, setBig, setGroup, setLook, setSight, useApp, useGroups } from "./store.ts";
 
 const X = () => <svg width="11" height="11" viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" strokeWidth="1.4" /></svg>;
@@ -45,6 +46,7 @@ export function ViewMenu() {
         <Toggle label={PHONE ? "Show when touching" : "Show when hovering"} on={look.ties} set={(ties) => setLook({ ties })} />
         <DataColours />
         <h3>Projects</h3>
+        <Toggle label="Colours slowly shift" on={look.drift} set={(drift) => setLook({ drift })} />
         <Toggle label="Mix projects together" on={look.mixed && !look.names} set={(mixed) => setLook({ mixed, ...(mixed && { names: false }) })} />
         <Toggle label="Show names" on={look.names} set={(names) => setLook({ names })} />
         <Grouping />
@@ -248,7 +250,7 @@ export function SightPanel({ told, onOver, shut, flip }: { told: { ask: string; 
               const f = s.tint === "folder" ? folders.find((x) => x.name === k.label) : undefined;
               return <button key={k.label} onMouseEnter={() => onOver(new Set(brain.ids.map((_, e) => e).filter((e) => key.of[e] === i)))} onMouseLeave={() => onOver(null)} onClick={() => { onOver(null); if (!f) return;
                 const ids = big?.of.get(f.id) ?? [f.id], on = String(get().view.filter.folders) === String(ids);
-                filterBy({ ...filter, folders: on ? undefined : ids, label: on || !big ? undefined : f.name }); }}><i className="dot" style={{ background: colorOf(k.color), width: 8, height: 8 }} /><span className="name">{k.label}</span></button>;
+                filterBy({ ...filter, folders: on ? undefined : ids, label: on || !big ? undefined : f.name }); }}><Dot color={k.color} /><span className="name">{k.label}</span></button>;
             })}
           </div>
           <Choose label="Size" value={s.size} of={[["even", "All the same"], ["length", "Length"], ["recent", "Newer is larger"]]} set={(size) => setSight({ size })} />
@@ -273,7 +275,7 @@ function Sorter() {
       <div className="sorter">
         {big.folders.map((g) => (
           <details key={g.name}>
-            <summary><i className="dot" style={{ background: colorOf(g.color), width: 8, height: 8 }} /><span>{g.name}</span><em>{num(g.count)}</em></summary>
+            <summary><Dot color={g.color} /><span>{g.name}</span><em>{num(g.count)}</em></summary>
             <ul>
               {folders.filter((f) => f.count && homeOf(map, f.id) === big.key.get(g.id)).map((f) => (
                 <li key={f.id}>

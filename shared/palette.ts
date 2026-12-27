@@ -4,9 +4,9 @@
  * folders reuse the extras; the region of the brain and the key tell them apart.
  */
 export const COLORS = [
-  "#8f7df5", "#e09a35", "#3a8fe8", "#57b36a", "#d563b4", "#c9a83a", "#22b0a0", "#e8644e",
-  "#7fb8d8", "#a3b85a", "#b98a64", "#b79ad8", "#6f82e0", "#d99686",
-  "#a552d6", "#7fc4a6", "#ad7f24", "#d67f9f", "#2497b5", "#98934f",
+  "#e8644e", "#22b0a0", "#e09a35", "#3a8fe8", "#d563b4", "#c9a83a", "#8f7df5", "#57b36a",
+  "#7fb8d8", "#a3b85a", "#d98a5c", "#b79ad8", "#e0627e", "#d99686",
+  "#a552d6", "#7fc4a6", "#c98a2e", "#d67f9f", "#2497b5", "#8cbf4f",
 ];
 export const UNSORTED = "#8c8c8c";
 

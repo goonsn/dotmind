@@ -145,7 +145,7 @@ export class Board {
     let k = 1, dy = 0;
     for (let pass = 0; pass < 3; pass++) { const q = reach(k, dy); dy += q.mid / cp / k; k *= Math.min((this.w * 0.97) / q.w, (this.h * 0.94 - 30 * this.px) / q.h) * (this.flat ? 1.03 : 1.09); }
     // On paper the middle is the middle of all there is, names and all.
-    if (this.flat) { const { side } = reach(k, dy); for (const a of [this.pos, this.lines]) for (let i = 0; i < a.length; i += 3) a[i] -= side / k; for (const l of this.labels) l.x -= side / k; }
+    if (this.flat) { const { side } = reach(k, dy); for (const a of [this.pos, this.lines, this.grain]) for (let i = 0; i < a.length; i += 3) a[i] -= side / k; for (const l of this.labels) l.x -= side / k; }
     for (const a of [this.pos, this.lines, this.grain, this.solid]) for (let i = 0; i < a.length; i += 3) { a[i] *= k; a[i + 1] = (a[i + 1] - dy) * k; a[i + 2] *= k; }
     for (const l of this.labels) { l.x *= k; l.y = (l.y - dy) * k; l.z *= k; l.out *= k; }
     for (let i = 0; i < this.balls.length; i += 4) { this.balls[i] *= k; this.balls[i + 1] = (this.balls[i + 1] - dy) * k; this.balls[i + 2] *= k; this.balls[i + 3] *= k; }

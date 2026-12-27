@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { Look } from "../../../shared/look.ts";
-import { PULSING, inkOn, worn } from "../../../shared/look.ts";
+import { PULSING, drifting, inkOn, worn } from "../../../shared/look.ts";
 import { blend, colorOf, luminance, soften } from "../../../shared/palette.ts";
 import type { Sight } from "../../../shared/sight.ts";
 import { type BrainData, CHATS, type Folder } from "../../../shared/types.ts";
@@ -13,6 +13,21 @@ import { type Bolts, bolts, strands } from "./bolts.ts";
 import { KNOTS, ROUND, streams, within } from "./streams.ts";
 import { PHONE } from "../device.ts";
 
+// The project colours travel round the colour wheel together, so they stay as far apart as they were. Greys stay grey.
+const TURN = /* glsl */ `
+  uniform float uTurn, uTurned;
+  vec3 turned(vec3 c) {
+    if (uTurned < .002) return c;
+    vec3 l = mix(c / 12.92, pow((c + .055) / 1.055, vec3(2.4)), step(.04045, c));
+    vec3 m = pow(max(vec3(dot(l, vec3(.4122, .5363, .0515)), dot(l, vec3(.2119, .6807, .1074)), dot(l, vec3(.0883, .2817, .63))), 0.), vec3(1. / 3.));
+    float L = dot(m, vec3(.21045, .79362, -.00407)), a = dot(m, vec3(1.978, -2.42859, .45059)), b = dot(m, vec3(.0259, .78277, -.80868)), C = length(vec2(a, b));
+    if (C < .02) return c;
+    // Yellow is only yellow when it is light, and blue may be darker.
+    float h = atan(b, a), g = h + uTurn; L += .09 * (cos(g - 1.75) - cos(h - 1.75)); a = C * cos(g); b = C * sin(g);
+    m = vec3(L + .39634 * a + .21580 * b, L - .10556 * a - .06385 * b, L - .08948 * a - 1.29149 * b); m = m * m * m;
+    l = clamp(vec3(dot(m, vec3(4.07674, -3.30771, .23097)), dot(m, vec3(-1.26844, 2.60976, -.34132)), dot(m, vec3(-.0042, -.70342, 1.70761))), 0., 1.);
+    return mix(c, mix(l * 12.92, 1.055 * pow(l, vec3(1. / 2.4)) - .055, step(.0031308, l)), uTurned);
+  }`;
 // Where a dot is: on its way between two bodies, between two arrangements, or between the body and the arrangement.
 const PLACE = /* glsl */ `
   attribute vec3 from, to, alt, was2, apart, tint; attribute vec4 kind; attribute vec3 part; attribute vec3 state;
@@ -31,19 +46,19 @@ const PLACE = /* glsl */ `
     return p + normalize(a + .001) * sin(k * 3.14159) * .22;
   }`;
 const VERT = /* glsl */ `
-  ${PLACE}
-  uniform float uNear, uClose, uDot, uAlt, uAltWas, uBare, uSpare, uDeep, uAway, uFly, uAlone, uThin, uMixed, uCss; uniform bool uHalo; attribute float inner;
+  ${TURN} ${PLACE}
+  uniform float uFold, uNear, uClose, uDot, uAlt, uAltWas, uBare, uSpare, uDeep, uAway, uFly, uAlone, uThin, uMixed, uCss; uniform bool uHalo; attribute float inner, fold;
   varying vec3 vCol; varying float vA, vPx;
   void main() {
     float k, mv, sw;
-    vec3 p = place(k, mv, sw);
+    vec3 p = place(k, mv, sw), tint = turned(tint);
     float real = kind.x, was = kind.y;
     float born = smoothstep(0., 1., clamp((uGrow * 1.25 - kind.z) * 5., 0., 1.));
     float lit = clamp(state.x, 0., 1.), here = clamp(state.x + 1., 0., 1.), pulse = state.y, sel = state.z;
     vec4 view = modelViewMatrix * vec4(p, 1.);
     float depth = smoothstep(-uDist - .62, -uDist + .5, view.z);
     float beat = beatAt(kind.w) * uBeat * (1. - k);
-    float body = uDot * mix(mix(.15, .25, uBare) * uSpare, mix(.2, .35, lit) * part.x, real) * mix(was, 1., mv) * here * mix(1., .46, inner * uThin * (1. - state.z)) * mix(1., .72, uMixed * real);
+    float body = uDot * mix(mix(.15, .25, uBare) * uSpare, mix(.2, .35, lit) * part.x, real) * mix(was, 1., mv) * here * mix(1., .46, inner * uThin * (1. - state.z)) * mix(1., .72, uMixed * real) * mix(1., mix(.62, 1.32, fold) * mix(.72, 1.28, depth), uFold * real);
     float laid = real * part.x * mix(uAltWas * part.z, uAlt * part.y, sw);
     float size = mix(body * 1.25 * uNear, laid * min(uClose, .85), k) * (1. + pulse * .9 + sel * 1.4 + beat * .5) * (1. + .8 * uAlone * lit * real * (1. - sel));
     // With a note open, what has nothing to do with it goes into the page.
@@ -54,7 +69,7 @@ const VERT = /* glsl */ `
     col = mix(col, uPulse, beat * .85);
     col = mix(col, mix(tint, uInk, .55), clamp(pulse + sel, 0., 1.));
     col = mix(col, uInk, .42 * k * real * lit);
-    col = mix(col, uPage, (1. - depth) * mix(.45 * uDepth * (1. - k + k * uDeep), .86, uFly));
+    col = mix(col, uPage, (1. - depth) * mix(mix(.45, .74, uFold * (1. - k)) * uDepth * (1. - k + k * uDeep), .86, uFly));
     // What is still to come is a faint speck where it will be.
     col = mix(mix(uPage, uInk, .42), col, here);
     vCol = mix(col, uPage, gone);
@@ -118,6 +133,7 @@ const NERVE_FILL = /* glsl */ `
   }`;
 // Specks of nerve. Faint at rest, white as the beat passes, then slowly faint again.
 const DUST = /* glsl */ `
+  ${TURN}
   attribute vec3 speck, face, own; attribute float kind; uniform float uOwn, uHush, uPx, uWide, uFront, uGap, uFaint, uShow, uDist, uDepth, uBeatOn, uSpeck, uStir; uniform vec3 uNerve, uPulse;
   varying vec3 vCol; varying float vA;
   void main() {
@@ -128,7 +144,7 @@ const DUST = /* glsl */ `
     float rest = min(1., uFaint * (.4 + 1.5 * speck.z * speck.z));
     // A speck where notes are has the colour of their project, and dims when only some of the notes are lit.
     float mine = kind * uOwn;
-    vCol = mix(mix(uNerve, own, mine), uPulse, beat);
+    vCol = mix(mix(uNerve, turned(own), mine), uPulse, beat);
     rest *= mix(1., mix(.3, 1., max(uHush, 0.)), mine);
     if (dot(face, face) > .1) rest = min(1., rest * 1.7);
     // Specks on a surface fade as they turn away, so you never see through a solid shape.
@@ -143,10 +159,11 @@ const DUST_FILL = /* glsl */ `
   void main() { float a = (1. - smoothstep(.55, 1., length(gl_PointCoord - .5) * 2.)) * vA; if (a < .004) discard; gl_FragColor = vec4(vCol, a); }`;
 /** Every connection, drawn as a fine jagged bolt. Each is as dim as the dimmer of the two dots it joins. Their shape holds still: only a strike runs along them. */
 const STRING = /* glsl */ `
+  ${TURN}
   attribute vec4 fibre; attribute float force;
   uniform sampler2D uState, uTint; uniform float uDist, uDepth, uFly, uReach;
   varying float vA; varying vec3 vC;
-  vec3 hue(float i) { int o = int(i + .5); return texelFetch(uTint, ivec2(o & 1023, o >> 10), 0).rgb; }
+  vec3 hue(float i) { int o = int(i + .5); return turned(texelFetch(uTint, ivec2(o & 1023, o >> 10), 0).rgb); }
   float lit(float i) { int o = int(i + .5); return texelFetch(uState, ivec2(o & 1023, o >> 10), 0).r; }
   void main() {
     vec4 view = modelViewMatrix * vec4(position, 1.);
@@ -166,10 +183,11 @@ const STRING = /* glsl */ `
 
 /** Every connection as a fine strand. Thicker close by and at its ends, thinner far off and in the middle. */
 const FIBRE = /* glsl */ `
+  ${TURN}
   attribute vec3 a, b; attribute vec4 fibre; attribute vec2 run;
   uniform sampler2D uState, uTint; uniform float uDist, uDepth, uFly, uReach, uPx, uThick;
   varying float vA, vV, vHalf; varying vec3 vC;
-  vec3 hue(float i) { int o = int(i + .5); return texelFetch(uTint, ivec2(o & 1023, o >> 10), 0).rgb; }
+  vec3 hue(float i) { int o = int(i + .5); return turned(texelFetch(uTint, ivec2(o & 1023, o >> 10), 0).rgb); }
   float lit(float i) { int o = int(i + .5); return texelFetch(uState, ivec2(o & 1023, o >> 10), 0).r; }
   void main() {
     float here = smoothstep(fibre.z - .05, fibre.z, uReach), on = min(lit(fibre.x), lit(fibre.y)), s = mix(run.x, run.y, position.x);
@@ -206,10 +224,11 @@ function mingled(own: Int16Array, zone?: Uint8Array) {
 }
 /** Rows of fine dots from entry to entry with now and then one on its way, and the signals in the stem. */
 const STREAM = /* glsl */ `
+  ${TURN}
   attribute float seed; attribute float tone; attribute vec2 ends, pass;
   uniform sampler2D uState, uTint; uniform highp sampler2D uWays; uniform float uFlow, uDist, uDepth, uFly, uPx, uThick, uOn, uCalm; uniform vec3 uInk, uPage;
   varying vec3 vC; varying float vA, vPx, vCore, vGlow;
-  vec3 hue(float i) { int o = int(i + .5); return texelFetch(uTint, ivec2(o & 1023, o >> 10), 0).rgb; }
+  vec3 hue(float i) { int o = int(i + .5); return turned(texelFetch(uTint, ivec2(o & 1023, o >> 10), 0).rgb); }
   float lit(float i) { int o = int(i + .5); return texelFetch(uState, ivec2(o & 1023, o >> 10), 0).r; }
   vec4 knot(int k) { int o = int(position.x + .5) * ${KNOTS} + clamp(k, 0, ${KNOTS - 1}); return texelFetch(uWays, ivec2(o & 1023, o >> 10), 0); }
   float odd(float n) { return fract(sin(seed * 917.3 + n * 78.233) * 43758.5453); }
@@ -241,7 +260,7 @@ const STREAM = /* glsl */ `
     vCore = mix(vCore, clamp(.0026 * near, .8 * px, 1.7 * px) * (1. + .5 * after), stem);
     vCore = mix(vCore, clamp(.0072 * near, 2. * px, 4.6 * px), head * stem);
     vGlow = vA * stem * max(.06 * after, .14 * head * step(turn, pass.y));
-    vA *= mix(mix(.3 + .55 * seen + .7 * after, step(turn, pass.y) * 1.5, head), mix(.1 + .4 * after, step(turn, pass.y) * .95, head), stem);
+    vA *= mix(mix(.46 + .54 * seen + .7 * after, step(turn, pass.y) * 1.5, head), mix(.1 + .4 * after, step(turn, pass.y) * .95, head), stem);
     vPx = (vCore + 1.) * mix(1., mix(1. + 2.6 * smoothstep(.02, .2, after), 3.4, head), stem);
     gl_PointSize = vPx;
     gl_Position = projectionMatrix * view;
@@ -256,22 +275,16 @@ const SIGNAL_FILL = /* glsl */ `
     if (a < .004) discard;
     gl_FragColor = vec4(vC, a);
   }`;
-const STREAM_FILL = /* glsl */ `
-  varying vec3 vC; varying float vA, vPx;
-  void main() {
-    float a = clamp(vPx * .5 - length(gl_PointCoord - .5) * vPx, 0., 1.) * min(1., vA);
-    if (a < .004) discard;
-    gl_FragColor = vec4(vC, a);
-  }`;
 /** What one entry is connected to: strong where it leaves the entry, finer towards the other end. */
 const TIE = /* glsl */ `
+  ${TURN}
   attribute vec3 a, b, dye, dyed; attribute vec2 run; uniform float uPx, uThick; varying float vV, vHalf, vS; varying vec3 vC;
   void main() {
     vec4 va = modelViewMatrix * vec4(a, 1.), vb = modelViewMatrix * vec4(b, 1.);
     if (max(va.z, vb.z) > -.02) { gl_Position = vec4(2., 2., 2., 1.); return; }
     vec2 d = vb.xy / -vb.z - va.xy / -va.z; d = length(d) > 1e-7 ? normalize(d) : vec2(1., 0.);
     vec4 p = mix(va, vb, position.x);
-    vS = mix(run.x, run.y, position.x); vC = mix(dye, dyed, position.x);
+    vS = mix(run.x, run.y, position.x); vC = turned(mix(dye, dyed, position.x));
     vHalf = max(.5, mix(1.05, .55, smoothstep(0., .9, vS)) * uThick); vV = position.y * (vHalf + 1.);
     p.xy += vec2(-d.y, d.x) * vV * -p.z / uPx;
     gl_Position = projectionMatrix * p;
@@ -283,22 +296,6 @@ const TIE_FILL = /* glsl */ `
     if (a < .004) discard;
     // The end still on its way is bright, so you see where it is going.
     gl_FragColor = vec4(mix(vC, uInk, .75 * smoothstep(.22, 0., uOn - vS) * step(uOn, 1.)), a * .92);
-  }`;
-/** The same as separate dots that come up one after the other from the entry outwards. */
-const TREK = /* glsl */ `
-  attribute vec3 mid, far, dye, dyed, own; uniform float uPx, uThick, uOn, uFlow, uCalm; varying vec3 vC; varying float vA, vPx;
-  void main() {
-    float s = own.x, u = 1. - s, n = own.y;
-    vec3 p = u * u * position + 2. * u * s * mid + s * s * far;
-    vec3 side = fract(sin(n * vec3(917.3, 431.7, 283.1)) * 43758.5453) - .5;
-    p += side * .16 * distance(position, far) * sin(s * 3.14159) * .35;
-    vec4 view = modelViewMatrix * vec4(p, 1.);
-    float wave = .5 + .5 * sin(6.28318 * (uFlow * floor(60. + 90. * side.x) + n)), seen = mix(mix(.35, 1., smoothstep(.1, .7, wave)), .9, uCalm);
-    vA = smoothstep(0., .06, s) * smoothstep(1., .94, s) * smoothstep(0., .04, uOn - s) * seen;
-    vC = mix(dye, dyed, s); float px = uThick / .6;
-    gl_PointSize = (.85 + .5 * abs(side.y) * 2.) * clamp(.0085 * uPx / max(.02, -view.z), 2. * px, 4.2 * px) + 1.; vPx = gl_PointSize;
-    gl_Position = projectionMatrix * view;
-    if (vA < .01 || view.z > -.03) gl_Position = vec4(2., 2., 2., 1.);
   }`;
 /** A box from one end of a short piece to the other, as wide as its shader says. */
 const boxes = () => { const g = new THREE.InstancedBufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute([0, -1, 0, 1, -1, 0, 1, 1, 0, 0, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]); g.instanceCount = 0; return g; };
@@ -349,6 +346,7 @@ const STROKE = /* glsl */ `
 
 /** A connection that is struck: bright and thicker for a moment, running from one end to the other. */
 const STRIKE = /* glsl */ `
+  ${TURN}
   attribute vec3 a, b; attribute vec4 hit; attribute vec2 force; attribute vec3 hue;
   uniform float uPx, uThick, uFly, uSoft; varying vec3 vC; varying float vA;
   void main() {
@@ -356,7 +354,7 @@ const STRIKE = /* glsl */ `
     float s = mix(hit.x, hit.y, position.x), f = mix(force.x, force.y, position.x), age = hit.z;
     // It leaps across, flashes twice more on the same way, and is gone.
     float head = age / .16, lead = 1. - smoothstep(head - .02, head + .02, s), flash = age < .16 ? .85 : max(exp(-(age - .16) * 5.) * step(age, .8), max(.9 * exp(-abs(age - .32) * 24.), .7 * exp(-abs(age - .47) * 24.)));
-    vA = lead * flash * f * hit.w; vC = hue;
+    vA = lead * flash * f * hit.w; vC = turned(hue);
     // On a smooth strand it is a light that glides from one end to the other.
     if (uSoft > .5) { float at = age / .85 * 1.5 - .1, back = at - s; vA = smoothstep(-.03, .02, back) * exp(-max(back, 0.) * 5.) * hit.w; }
     vec2 d = vb.xy / -vb.z - va.xy / -va.z; d = length(d) > 1e-7 ? normalize(d) : vec2(1., 0.);
@@ -432,7 +430,7 @@ export class BrainScene {
   private rig = new THREE.Group();
   private geo = new THREE.BufferGeometry();
   private uni = {
-    uTime: { value: 0 }, uThin: { value: 0 }, uMixed: { value: 0 }, uCss: { value: 1 }, uGrow: { value: 0 }, uMove: { value: 1 }, uMix: { value: 0 }, uSwap: { value: 1 }, uSplit: { value: 0 }, uBreathe: { value: 1 }, uPx: { value: 1 }, uDist: { value: 5 }, uDepth: { value: 1 },
+    uTurn: { value: 0 }, uTurned: { value: 0 }, uFold: { value: 0 }, uTime: { value: 0 }, uThin: { value: 0 }, uMixed: { value: 0 }, uCss: { value: 1 }, uGrow: { value: 0 }, uMove: { value: 1 }, uMix: { value: 0 }, uSwap: { value: 1 }, uSplit: { value: 0 }, uBreathe: { value: 1 }, uPx: { value: 1 }, uDist: { value: 5 }, uDepth: { value: 1 },
     uFront: { value: 0 }, uGap: { value: 3 }, uBeat: { value: 0 }, uPage: { value: new THREE.Vector3() }, uInk: { value: new THREE.Vector3(1, 1, 1) }, uPulse: { value: new THREE.Vector3(1, 1, 1) },
     uNear: { value: 1 }, uClose: { value: 1 }, uFly: { value: 0 }, uReach: { value: 0.3 }, uFlow: { value: 0 }, uCalm: { value: 0 }, uWays: { value: null as THREE.DataTexture | null }, uSoft: { value: 0 }, uDot: { value: 0.03 }, uAlt: { value: 0.01 }, uAltWas: { value: 0.01 }, uBare: { value: 0 }, uSpare: { value: 1 }, uForm: { value: 0 }, uGlow: { value: 0.3 }, uLight: { value: 0 },
     uAway: { value: 0 }, uAlone: { value: 0 }, uWide: { value: 1 }, uThick: { value: 1 }, uDeep: { value: 0 }, uStir: { value: 0 }, uOwn: { value: 1 }, uGrain: { value: 0.0026 }, uHush: { value: 1 }, uState: { value: null as THREE.DataTexture | null }, uTint: { value: null as THREE.DataTexture | null }, uFaint: { value: 0.24 }, uShow: { value: 0 }, uSpeck: { value: 1 }, uBeatOn: { value: 1 }, uNerve: { value: new THREE.Vector3(1, 1, 1) },
@@ -541,8 +539,7 @@ export class BrainScene {
     this.flow.renderOrder = 1; this.flow.visible = false;
     const tie = () => {
       const own = { ...uniforms, uOn: { value: 0 } }, line = new THREE.Mesh(boxes(), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, depthTest: false, side: THREE.DoubleSide, uniforms: own, vertexShader: TIE, fragmentShader: TIE_FILL }));
-      const trek = new THREE.Points(new THREE.BufferGeometry(), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, depthTest: false, uniforms: own, vertexShader: TREK, fragmentShader: STREAM_FILL }));
-      trek.frustumCulled = false; trek.renderOrder = 5; line.add(trek); return line;
+      return line;
     };
     this.links = tie(); this.links.renderOrder = 5;
     this.ties = tie(); this.ties.renderOrder = 5; this.ties.visible = false;
@@ -585,6 +582,7 @@ export class BrainScene {
   private idle = 0;
 
   dispose() {
+    delete document.documentElement.dataset.turned;
     cancelIdleCallback(this.idle);
     cancelAnimationFrame(this.raf);
     clearTimeout(this.late); clearTimeout(this.wider); clearTimeout(this.spinTimer);
@@ -600,7 +598,7 @@ export class BrainScene {
       names.removeEventListener("mousedown", this.onMiddle);
     }
     this.labels.replaceChildren(); this.called.replaceChildren();
-    for (const g of [this.geo, this.strings.geometry, this.fibres.geometry, this.flow.geometry, this.struck.geometry, this.charged.geometry, this.drawn.geometry, this.links.geometry, this.ties.geometry, (this.links.children[0] as THREE.Points).geometry, (this.ties.children[0] as THREE.Points).geometry, this.dust.geometry, this.stars?.geometry, this.nerves?.geometry, this.sand?.points.geometry, ...this.gone.map((x) => x.points.geometry)]) g?.dispose();
+    for (const g of [this.geo, this.strings.geometry, this.fibres.geometry, this.flow.geometry, this.struck.geometry, this.charged.geometry, this.drawn.geometry, this.links.geometry, this.ties.geometry, this.dust.geometry, this.stars?.geometry, this.nerves?.geometry, this.sand?.points.geometry, ...this.gone.map((x) => x.points.geometry)]) g?.dispose();
     this.uni.uState.value?.dispose(); this.uni.uTint.value?.dispose(); this.uni.uWays.value?.dispose();
     this.gl.dispose();
     this.gl.forceContextLoss();
@@ -617,7 +615,9 @@ export class BrainScene {
     const l = worn(raw);
     const u = this.uni, ink = l.text || inkOn(l.page), pulse = l.pulseColor || ink;
     const redraw = l.page !== this.look.page || l.text !== this.look.text || l.lines !== this.look.lines || l.palette !== this.look.palette || l.one !== this.look.one || l.rest !== this.look.rest || l.vivid !== this.look.vivid, restyled = l.linkStyle !== this.look.linkStyle;
-    this.look = l; if (restyled && this.selected >= 0) this.refocus();
+    const other = l.body !== this.look.body; this.look = l; if (restyled && this.selected >= 0) this.refocus();
+    // Another shape starts from its own best side, however far the last one had turned.
+    if (other && this.mixGoal <= 0.5) this.stand();
     this.gl.setClearColor(new THREE.Color().setRGB(...rgb(l.page)), 1);
     u.uPage.value.set(...rgb(l.page)); u.uInk.value.set(...rgb(ink)); u.uPulse.value.set(...rgb(pulse)); this.tone();
     u.uLight.value = luminance(l.page) > 0.3 ? 1 : 0;
@@ -791,7 +791,7 @@ export class BrainScene {
 
     const ghosts = only ? [] : [...free], total = count + ghosts.length;
     const F = (k: number) => new Float32Array(total * k);
-    const from = F(3), to = F(3), alt = F(3), was2 = F(3), apart = F(3), tint = F(3), kind = F(4), part = F(3), state = F(3);
+    const from = F(3), to = F(3), alt = F(3), was2 = F(3), apart = F(3), tint = F(3), fold = F(1), kind = F(4), part = F(3), state = F(3);
     const colors = t.keys.map((g) => rgb(colorOf(g.color))), grey = rgb(colorOf(-1));
     const moved = this.home.size > 0;
     const home = new Map<number, RGB>();
@@ -803,7 +803,7 @@ export class BrainScene {
       const side = body.mirror >= 0 && p[body.mirror] < 0 ? -1 : 1, q: RGB = [...pull[g]];
       if (body.mirror >= 0) q[body.mirror] = Math.abs(q[body.mirror]) * side;
       to.set(p, i * 3); from.set(old ?? p, i * 3); alt.set(this.placed.get(id) ?? p, i * 3); was2.set(this.placed.get(id) ?? p, i * 3); apart.set(q, i * 3);
-      tint.set(colors[g] ?? grey, i * 3);
+      tint.set(colors[g] ?? grey, i * 3); fold[i] = body.shade[w];
       const scale = !real || size === "even" ? 1 : size === "length" ? Math.min(1.9, 0.5 + 0.19 * Math.log2(1 + d.size[e] / 12)) : 0.55 + 1.1 * ((d.ts[e] - wide) / Math.max(1, now - wide)) ** 2;
       kind.set([real ? 1 : 0, !moved || old ? 1 : 0, Math.min(1, Math.max(0, body.along[w] / body.reach)), body.along[w]], i * 4);
       part.set([scale, real && this.placed.has(id) ? 1 : 0, 0], i * 3);
@@ -816,7 +816,7 @@ export class BrainScene {
 
     this.geo.dispose();
     const set = (name: string, a: Float32Array, k: number) => { const b = new THREE.BufferAttribute(a, k); this.geo.setAttribute(name, b); return b; };
-    set("position", to, 3); set("from", from, 3); set("to", to, 3); set("alt", alt, 3); set("was2", was2, 3); set("apart", apart, 3); set("tint", tint, 3); set("kind", kind, 4); set("part", part, 3);
+    set("position", to, 3); set("from", from, 3); set("to", to, 3); set("alt", alt, 3); set("was2", was2, 3); set("apart", apart, 3); set("tint", tint, 3); set("fold", fold, 1); set("kind", kind, 4); set("part", part, 3);
     set("state", state, 3).setUsage(THREE.DynamicDrawUsage);
 
     if (this.body !== body) { this.faced = null; this.wire(body); }
@@ -923,7 +923,7 @@ export class BrainScene {
     this.faced = null; this.spin = this.tilt = this.swing = this.rest = 0;
     this.goal = this.mixGoal > 0.5 ? (this.layout?.face ?? null) : [this.front0(), 0.1];
   }
-  private front0() { const b = this.look.body; return b === "nerves" || b === "spine" ? 0 : b === "grown" ? 2.55 : b === "lungs" ? 0.04 : b === "eye" ? 0.2 : 0.42; }
+  private front0() { const b = this.look.body; return b === "nerves" || b === "spine" ? Math.PI : b === "grown" ? 2.55 : b === "lungs" ? 0.04 : b === "eye" ? 0.2 : 0.42; }
   setEdges(e: Edges) {
     if (this.reel) { this.set!.edges = e; return; }
     if (JSON.stringify(e) === JSON.stringify(this.edges)) return;
@@ -1251,13 +1251,24 @@ export class BrainScene {
     };
     go();
   }
-  private spinTimer = 0;
+  private spinTimer = 0; private turnedAt = 0;
+  /** Takes the colours a little further round. Arrangements keep them still, since there they are read. */
+  private travel(dt: number, now: number) {
+    const u = this.uni, l = this.look, on = drifting(l) && !this.calm;
+    if (on) u.uTurn.value = (u.uTurn.value + (dt * 2 * Math.PI) / 75) % (2 * Math.PI);
+    u.uTurned.value = Math.max(0, Math.min(1, u.uTurned.value + (on ? dt : -dt) / 1.5, 1 - u.uMix.value * 1.6));
+    u.uFold.value += ((l.body === "brain" || l.body === "grown" ? 1 : 0) - u.uFold.value) * (1 - Math.exp(-dt * 5));
+    // The key beside it goes along.
+    if (now - this.turnedAt < 200) return;
+    this.turnedAt = now; const root = document.documentElement;
+    if (u.uTurned.value > 0.5) { root.style.setProperty("--turn", ((u.uTurn.value * 180) / Math.PI).toFixed(1)); root.dataset.turned = ""; } else delete root.dataset.turned;
+  }
   private span = { of: "", tall: 1, wide: 1, deep: 1 };
   private reach() { return Math.min(1.12, ((this.uni.uSoft.value ? 900 : 1500) / Math.max(1, this.crowd)) * Math.max(1, this.zoom) ** (this.uni.uSoft.value ? 0.9 : 1.5) + 0.03); }
   private flow: THREE.Points; private ran = 0;
   /** Sets the travelling dots on their ways. */
   private send(made: Bolts, pairs: number[], at: Float32Array, flat: boolean) {
-    const s = streams(at, pairs, made, ranks(pairs, made.long, this.data!.folder), flat ? undefined : this.body?.trunk, this.ids.length, PHONE ? 16000 : 40000, !flat && this.look.body === "grown"), g = new THREE.BufferGeometry();
+    const s = streams(at, pairs, made, ranks(pairs, made.long, this.data!.folder), flat ? undefined : this.body?.trunk, this.ids.length, PHONE ? 22000 : 64000, !flat && this.look.body === "grown"), g = new THREE.BufferGeometry();
     this.storm = null; this.flow.geometry.dispose(); this.flow.geometry = g;
     (this.flow.material as THREE.ShaderMaterial).uniforms.uOn.value = 0;
     g.setAttribute("position", new THREE.BufferAttribute(s.dots, 3)); g.setAttribute("seed", new THREE.BufferAttribute(s.seed, 1)); g.setAttribute("ends", new THREE.BufferAttribute(s.ends, 2)); g.setAttribute("tone", new THREE.BufferAttribute(s.tone, 1)); g.setAttribute("pass", new THREE.BufferAttribute(s.pass, 2));
@@ -1345,7 +1356,7 @@ export class BrainScene {
     this.tieFade = 0; this.onWay = performance.now();
   }
   private string(on: THREE.Mesh, from: number, others: number[]) {
-    const dots = this.look?.linkStyle === "dots", trek: number[][] = [[], [], [], [], [], []], ends: number[] = [], run: number[] = [], dye: number[] = [], ways: { id: number; at: THREE.Vector3[] }[] = [], tint = this.geo.getAttribute("tint")?.array;
+    const ends: number[] = [], run: number[] = [], dye: number[] = [], ways: { id: number; at: THREE.Vector3[] }[] = [], tint = this.geo.getAttribute("tint")?.array;
     if (from >= 0) {
       const a = this.where(from);
       for (const o of others) {
@@ -1355,10 +1366,6 @@ export class BrainScene {
         mid.multiplyScalar(1 + 0.35 * a.distanceTo(b) * (1 - this.uni.uMix.value));
         const curve = new THREE.QuadraticBezierCurve3(a, mid, b).getPoints(26);
         ways.push({ id: o, at: curve });
-        if (dots) {
-          for (let k = 0; k < 34; k++) { const v = [a.toArray(), mid.toArray(), b.toArray(), [0, 1, 2].map((c) => tint[from * 3 + c]), [0, 1, 2].map((c) => tint[j * 3 + c]), [(k + Math.random()) / 34, Math.random(), 0]]; v.forEach((x, i) => trek[i].push(...x)); }
-          continue;
-        }
         for (let k = 0; k < 26; k++) { ends.push(...curve[k].toArray(), ...curve[k + 1].toArray()); run.push(k / 26, (k + 1) / 26); for (const q of [k / 26, (k + 1) / 26]) for (let c = 0; c < 3; c++) dye.push(tint[from * 3 + c] * (1 - q) + tint[j * 3 + c] * q); }
       }
     }
@@ -1366,9 +1373,6 @@ export class BrainScene {
     const g = boxes(), two = (all: number[], a: string, b: string) => { const d = new THREE.InstancedInterleavedBuffer(new Float32Array(all), 6); g.setAttribute(a, new THREE.InterleavedBufferAttribute(d, 3, 0)); g.setAttribute(b, new THREE.InterleavedBufferAttribute(d, 3, 3)); };
     if (run.length) { two(ends, "a", "b"); two(dye, "dye", "dyed"); g.setAttribute("run", new THREE.InstancedBufferAttribute(new Float32Array(run), 2)); g.instanceCount = run.length / 2; }
     on.geometry = g;
-    const points = on.children[0] as THREE.Points, h = new THREE.BufferGeometry(); points.geometry.dispose();
-    ["position", "mid", "far", "dye", "dyed", "own"].forEach((name, i) => h.setAttribute(name, new THREE.Float32BufferAttribute(trek[i], 3)));
-    points.geometry = h; points.visible = trek[0].length > 0;
     return ways;
   }
 
@@ -1741,6 +1745,7 @@ export class BrainScene {
     // The strings of an open entry are drawn again once its dots have arrived.
     if (this.selected >= 0 && this.mixed !== u.uMix.value) { this.links.visible = u.uMix.value === this.mixGoal; if (this.links.visible) { this.refocus(); this.linkFade = 0; } }
     this.mixed = u.uMix.value;
+    this.travel(dt, now);
     u.uSplit.value += (this.splitGoal - u.uSplit.value) * near(5);
     if (!this.calm) this.front += dt * 0.9 * l.pulseSpeed;
     u.uFront.value = this.front;
@@ -1810,7 +1815,7 @@ export class BrainScene {
       if (this.goal) {
         this.rest = 0;
         face(this.goal[0], 3); this.pitch += (this.goal[1] - this.pitch) * near(3);
-        if (Math.abs(Math.sin((this.yaw - this.goal[0]) / 2)) + Math.abs(this.pitch - this.goal[1]) < 0.01) this.goal = null;
+        if (Math.abs(Math.sin((this.yaw - this.goal[0]) / 2)) + Math.abs(this.pitch - this.goal[1]) < (laid && !this.solid() ? 0.0004 : 0.01)) this.goal = null;
       } else if (l.limit) {
         this.swing += pace * 1.6;
         const wide = laid ? 0.45 : l.body === "nerves" || l.body === "spine" ? 0.42 : l.body === "lungs" ? 0.36 : 0.55;

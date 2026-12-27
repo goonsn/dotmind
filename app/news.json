@@ -1,4 +1,11 @@
 {
+  "0.8.1": [
+    "Project colours slowly travel through the rainbow, with less blue and purple. Colours slowly shift, in the View menu, turns it off",
+    "Fuller connections in the brain, and near dots stand out from far ones",
+    "The nervous system has a slimmer body and a bigger brain, and opens from the back",
+    "Connections you hover over or click are thin lines again",
+    "Flat charts stay lined up after you switch back from 3D"
+  ],
   "0.8.0": [
     "Growing body: a new shape that builds itself as you add entries, from a brain to a whole skeleton",
     "Every form and answer can be flat or solid. Switch between 2D and 3D in dotsight",

@@ -88,7 +88,7 @@ export function streams(at: ArrayLike<number>, pairs: ArrayLike<number>, made: B
   turn.sort((a, b) => (long[a] < 0.3 ? 1 : 0) - (long[b] < 0.3 ? 1 : 0));
   for (const w of turn) {
     if (seed.length >= one) break;
-    const n = Math.max(4, Math.round(long[w] / 0.0125)), sends = rnd() < 0.45, beats = sends ? Math.round(ROUND / (7 + 13 * rnd())) : 0, from = rnd(), share = sends ? Math.min(0.8, (long[w] / (0.23 + 0.32 * rnd())) * (beats / ROUND)) : 0;
+    const n = Math.max(4, Math.round(long[w] / 0.0105)), sends = rnd() < 0.45, beats = sends ? Math.round(ROUND / (7 + 13 * rnd())) : 0, from = rnd(), share = sends ? Math.min(0.8, (long[w] / (0.23 + 0.32 * rnd())) * (beats / ROUND)) : 0;
     for (let k = 0; k < n; k++) { const s = (k + 0.35 + 0.3 * rnd()) / n; if (home(w, s)) put(w, s, beats, 0, from, share); }
     if (sends) put(w, 0, beats, 3, from, share);
   }

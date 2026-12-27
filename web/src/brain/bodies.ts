@@ -217,7 +217,7 @@ function stemmed(n: number): Body {
 // ---- the trunk of the body, round on all sides ----
 
 const EDGE = [[0.84, 0.135], [0.6, 0.15], [0.45, 0.2], [0.34, 0.34], [0.24, 0.58], [0.14, 0.82], [0.02, 0.98], [-0.12, 1.04], [-0.26, 1.0], [-0.42, 0.88], [-0.6, 0.79], [-0.8, 0.72], [-1.0, 0.66], [-1.2, 0.64], [-1.42, 0.67], [-1.62, 0.7], [-1.8, 0.66], [-1.95, 0.5]];
-const half = (y: number) => { const i = Math.max(1, EDGE.findIndex((e) => e[0] <= y)), [a, b] = [EDGE[i - 1], EDGE[i]], t = Math.max(0, (a[0] - y) / (a[0] - b[0])); return lerp(a[1], b[1], t * t * (3 - 2 * t)); };
+const half = (y: number, edge = EDGE) => { const i = Math.max(1, edge.findIndex((e) => e[0] <= y)), [a, b] = [edge[i - 1], edge[i]], t = Math.max(0, (a[0] - y) / (a[0] - b[0])); return lerp(a[1], b[1], t * t * (3 - 2 * t)); };
 const soft = (x: number) => { const t = Math.max(0, Math.min(1, x)); return t * t * (3 - 2 * t); };
 /** A place on the trunk's skin, or further in with a smaller `k`. `a` goes round it: 0 is the middle of the back, a quarter turn the side, half a turn the front. */
 function torso(y: number, a: number, k = 1): V {
@@ -231,10 +231,16 @@ function torso(y: number, a: number, k = 1): V {
   const reach = c > 0 ? lerp(0.13, 0.28, low) : lerp(0.12, 0.27, low) - 0.03 * soft((-0.5 - y) / 0.4);
   return [x * k, y, lerp(0.02, 0.08, low) - (deep * reach - relief * Math.min(1, Math.abs(c) * 2) + 0.01 * noise(x * 3, y * 3, c * 2)) * k];
 }
-/** Which way the skin faces there. */
+/** The nervous system's own build: sloping shoulders much narrower than the skeleton's, sides that run in gently, and a shorter neck. So the brain is what you see first. */
+const SLIM = [[0.84, 0.15], [0.62, 0.158], [0.5, 0.19], [0.42, 0.265], [0.34, 0.385], [0.26, 0.49], [0.16, 0.575], [0.04, 0.625], [-0.1, 0.64], [-0.28, 0.62], [-0.5, 0.575], [-0.72, 0.53], [-0.95, 0.495], [-1.2, 0.48], [-1.5, 0.49], [-1.95, 0.5]];
+const trim = ([x, y, z]: V): V => {
+  const low = soft((0.62 - y) / 0.5), up = y > 0.3 ? soft((0.84 - y) / 0.54) : soft((y + 1.3) / 1.6);
+  return [(x * half(y, SLIM)) / half(y), y + 0.13 * up, z * lerp(1, 0.8, low)];
+};
+/** Which way the skin of that build faces there. */
 function outward(y: number, a: number): V {
-  const e = 0.012, u = sub(torso(y + e, a), torso(y - e, a)), v = sub(torso(y, a + e), torso(y, a - e));
-  const f = unit([u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]), p = torso(y, a);
+  const at = (y: number, a: number) => trim(torso(y, a)), e = 0.012, u = sub(at(y + e, a), at(y - e, a)), v = sub(at(y, a + e), at(y, a - e));
+  const f = unit([u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]), p = at(y, a);
   return f[0] * p[0] + f[2] * (p[2] - 0.07) < 0 ? [-f[0], -f[1], -f[2]] : f;
 }
 /** It thins out at the waist, so nothing looks cut off. */
@@ -455,7 +461,7 @@ export function grownBody(chats: number, notes: number): Body {
 /** The brain from behind, a loose column of dots with small wings at every joint, and faint strings to the shoulders and round the ribs. */
 function column(n: number, wires: boolean, skinned = false): Body {
   const rnd = random(9), w = new Wires();
-  const K = wires ? 0.37 : 0.52, FOOT = wires ? -1.34 : -0.98, HEAD: V = [0, 0.77 + K * 0.62, 0.03];
+  const K = wires ? 0.5 : 0.52, FOOT = wires ? -1.34 : -0.98, HEAD: V = [0, (wires ? 0.74 : 0.77) + K * 0.62, 0.03];
   const START = 0.5;
   const mid = new Line(bent([[0, 0.92, -0.02], [0, 0.6, -0.05], [0, 0.3, -0.07], [0, -0.1, -0.12], [0, -0.5, -0.12], [0, -0.9, -0.07], [0, FOOT, -0.09]], 120), 0, 0, START);
   const wide = (t: number) => (wires ? 0.056 : 0.05) * (1 - 0.35 * t) * (t > 0.7 ? 1 - 0.62 * Math.min(1, (t - 0.7) / 0.12) : 1) + 0.03 * Math.exp(-t * 26);
@@ -495,7 +501,7 @@ function column(n: number, wires: boolean, skinned = false): Body {
       const j = (k: number) => (rnd() - 0.5) * k;
       // Broad across the shoulders and the ribs, a little fuller at the neck.
       const broad = (y: number) => 1.28 + 0.5 * Math.max(0, Math.min(1, (0.5 - y) / 0.3));
-      const side = (pts: number[][]) => pts.map((p, i): V => [(p[0] * broad(p[1]) + (i ? j(0.014) : 0)) * s, p[1] + (i ? j(0.012) : 0), p[2] * 1.35]);
+      const side = (pts: number[][]) => pts.map((p, i): V => [(p[0] * broad(p[1]) + (i ? j(0.014) : 0)) * s, p[1] + (i ? j(0.012) : 0), p[2] * 1.35]).map((p) => trim(p as V));
       // Down both sides of the neck and out over the shoulder, where they fade.
       string(side([[0.13, 0.8, 0.02], [0.115, 0.62, 0], [0.12, 0.44, -0.02], [0.22, 0.29, -0.05], [0.4, 0.16, -0.05], [0.55, 0.06, -0.01], [0.6, -0.06, 0.02]]), 0.42, 0.95);
       string(side([[0.085, 0.79, 0.04], [0.08, 0.6, 0.02], [0.1, 0.42, 0], [0.19, 0.26, -0.04], [0.33, 0.13, -0.07], [0.45, 0, -0.06], [0.5, -0.16, -0.03]]), 0.44, 0.9);
@@ -552,7 +558,7 @@ function column(n: number, wires: boolean, skinned = false): Body {
   }
   if (skinned) {
     // Notes over the whole trunk, from the neck to the waist: most on its skin, the rest further in, so it has depth from every side.
-    const offer = (r: Rnd): V | null => { const a = (r() * 2 - 1) * Math.PI, y = lerp(-1.4, 0.82, r()); return kept(y, a, r) ? torso(y, a, r() < 0.76 ? 1 : lerp(0.45, 0.95, Math.sqrt(r()))) : null; };
+    const offer = (r: Rnd): V | null => { const a = (r() * 2 - 1) * Math.PI, y = lerp(-1.4, 0.82, r()); return kept(y, a, r) ? trim(torso(y, a, r() < 0.76 ? 1 : lerp(0.45, 0.95, Math.sqrt(r())))) : null; };
     const from: V = [0, 0.6, -0.1], far = (p: V) => START + len(sub(p, from)) * 0.8;
     const c = scatter(over, 71, (r) => { const p = offer(r); return p && { p, s: 1 }; }, 2);
     for (let i = 0; i < over; i++) {
@@ -563,8 +569,8 @@ function column(n: number, wires: boolean, skinned = false): Body {
     }
     // Fine specks in the colour of the notes beside them. Those that face away stay hidden, and the light brings out the shape.
     const ways: [number, number][] = [];
-    scatter(16000, 72, (r) => { const a = (r() * 2 - 1) * Math.PI, y = lerp(-1.4, 0.82, r()); if (!kept(y, a, r)) return null; const p = torso(y, a); return { p, s: ways.push([y, a]) - 1 }; }, 0.9).shade.forEach((k) => {
-      const [y, a] = ways[k], p = torso(y, a), f = outward(y, a), lit = Math.max(0, f[0] * -0.22 + f[1] * 0.42 + Math.abs(f[2]) * 0.86), low = Math.max(0, Math.min(1, (y + 1.3) / 0.5));
+    scatter(16000, 72, (r) => { const a = (r() * 2 - 1) * Math.PI, y = lerp(-1.4, 0.82, r()); if (!kept(y, a, r)) return null; const p = trim(torso(y, a)); return { p, s: ways.push([y, a]) - 1 }; }, 0.9).shade.forEach((k) => {
+      const [y, a] = ways[k], p = trim(torso(y, a)), f = outward(y, a), lit = Math.max(0, f[0] * -0.22 + f[1] * 0.42 + Math.abs(f[2]) * 0.86), low = Math.max(0, Math.min(1, (y + 1.3) / 0.5));
       dust.push([...p, far(p), 0.55 + 0.35 * rnd(), (0.22 + 0.9 * lit ** 3 * (0.7 + 0.6 * rnd())) * (0.3 + 0.7 * low), ...f, 1]);
     });
   }
