@@ -69,6 +69,8 @@
 .phone input[type="range"] { min-height: 40px; }
 .phone input[type="range"]::-webkit-slider-thumb { width: 12px; height: 24px; margin-top: -12px; }
 .phone .choices button { min-height: 44px; font-size: 15px; padding: 4px 12px; }
+.phone .choices.kinds button { padding: 0; }
+.phone .choices.kinds svg { width: 20px; height: 20px; }
 .phone .palettes button { min-height: 42px; font-size: 15px; }
 .phone .ones button { min-height: 32px; }
 .phone .sight .fold { width: 100%; }

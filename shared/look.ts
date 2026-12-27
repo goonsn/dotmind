@@ -2,12 +2,12 @@ import { PALETTES, type PaletteName, blend, luminance } from "./palette.ts";
 
 /** What the dots are arranged into. */
 export const BODIES = {
-  brain: "Brain", spine: "Brain and spine", nerves: "Nervous system", heart: "Heart", lungs: "Lungs", eye: "Eye",
+  brain: "Brain", spine: "Brain and spine", nerves: "Nervous system", grown: "Growing body", heart: "Heart", lungs: "Lungs", eye: "Eye",
   neuron: "Nerve cell", net: "Nerve network", cell: "Cell", dna: "DNA", blood: "Blood cells", virus: "Virus",
 } as const;
 export type BodyName = keyof typeof BODIES;
 /** Only shapes that really carry a beat or a signal have a pulse. */
-export const PULSING: BodyName[] = ["spine", "nerves", "heart", "neuron", "net"];
+export const PULSING: BodyName[] = ["spine", "nerves", "grown", "heart", "neuron", "net"];
 export const FORMS = { round: "Round", square: "Square", diamond: "Diamond", ring: "Ring" } as const;
 export type DotForm = keyof typeof FORMS;
 export const LINKS = { strands: "Strands", dots: "Dots", lightning: "Lightning" } as const;

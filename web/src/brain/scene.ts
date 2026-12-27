@@ -3,9 +3,10 @@ import type { Look } from "../../../shared/look.ts";
 import { PULSING, inkOn, worn } from "../../../shared/look.ts";
 import { blend, colorOf, luminance, soften } from "../../../shared/palette.ts";
 import type { Sight } from "../../../shared/sight.ts";
-import type { BrainData, Folder } from "../../../shared/types.ts";
+import { type BrainData, CHATS, type Folder } from "../../../shared/types.ts";
 import { type Arrangement, type Ink, type Tinting, type Way, warm, arrange, strings } from "./arrange.ts";
-import { type Body, bodyOf, nearest } from "./bodies.ts";
+import { charge } from "./charge.ts";
+import { type Body, bodyOf, grownBody, nearest } from "./bodies.ts";
 import { random, regions } from "./shape.ts";
 import { tracts } from "./tracts.ts";
 import { type Bolts, bolts, strands } from "./bolts.ts";
@@ -194,10 +195,13 @@ const FIBRE_FILL = /* glsl */ `
     gl_FragColor = vec4(vC, a);
   }`;
 /** Lets most spots trade places, so the projects run into each other and only lean towards a part of their own. */
-function mingled(own: Int16Array) {
-  const out = own.slice(), rnd = random(77), go: number[] = [];
-  for (let i = 0; i < out.length; i++) if (rnd() < 0.72) go.push(i);
-  for (let k = go.length - 1; k > 0; k--) { const j = Math.floor(rnd() * (k + 1)), a = go[k], b = go[j], v = out[a]; out[a] = out[b]; out[b] = v; }
+function mingled(own: Int16Array, zone?: Uint8Array) {
+  const out = own.slice(), rnd = random(77);
+  for (const z of zone ? [0, 1, 2] : [0]) {
+    const go: number[] = [];
+    for (let i = 0; i < out.length; i++) if ((!zone || zone[i] === z) && rnd() < (z ? 0.88 : 0.72)) go.push(i);
+    for (let k = go.length - 1; k > 0; k--) { const j = Math.floor(rnd() * (k + 1)), a = go[k], b = go[j], v = out[a]; out[a] = out[b]; out[b] = v; }
+  }
   return out;
 }
 /** Rows of fine dots from entry to entry with now and then one on its way, and the signals in the stem. */
@@ -361,6 +365,30 @@ const STRIKE = /* glsl */ `
     gl_Position = vA < .01 || va.z > -.05 || vb.z > -.05 ? vec4(2., 2., 2., 1.) : projectionMatrix * p;
   }`;
 
+// The lightning that leaves a name while it is held. It grows out once, then stands still while light runs along it.
+const CHARGE = /* glsl */ `
+  attribute vec3 a, b; attribute vec4 run; uniform float uPx, uThick, uLead; varying vec3 vRun; varying float vOff;
+  void main() {
+    vec4 va = modelViewMatrix * vec4(a, 1.), vb = modelViewMatrix * vec4(b, 1.), p = mix(va, vb, position.x);
+    vRun = vec3(mix(run.x, run.y, position.x), run.zw); vOff = position.y;
+    vec2 d = vb.xy / -vb.z - va.xy / -va.z; d = length(d) > 1e-7 ? normalize(d) : vec2(1., 0.);
+    float half_ = mix(.55, 1.7, smoothstep(.45, 1., run.z)) * uThick * -p.z / uPx;
+    p.xy += vec2(-d.y, d.x) * position.y * half_ + d * (position.x - .5) * half_;
+    gl_Position = run.x > uLead || va.z > -.05 || vb.z > -.05 ? vec4(2., 2., 2., 1.) : projectionMatrix * p;
+  }`;
+const CHARGE_FILL = /* glsl */ `
+  uniform float uLead, uOn, uRan, uCalm; uniform vec3 uInk; varying vec3 vRun; varying float vOff;
+  void main() {
+    if (vRun.x > uLead) discard;
+    vec3 hue = clamp(abs(fract(vRun.z + vRun.x * .55 - uRan * .07 + vec3(0., 2., 1.) / 3.) * 6. - 3.) - 1., 0., 1.); hue = hue * hue * (3. - 2. * hue);
+    float dark = step(.5, uInk.x), wave = fract(uRan / 1.6) * 1.5 - .1 - vRun.x, tip = exp(-max(uLead - vRun.x, 0.) * 9.) * step(uLead, 1.05), light = max(tip, smoothstep(-.02, 0., wave) * exp(-max(wave, 0.) * 6.)) * (1. - uCalm);
+    vec3 c = mix(hue * .78, mix(vec3(.3), vec3(1.), hue), dark);
+    // The strong arms are white hot along their middle.
+    c = mix(c, uInk, (1. - smoothstep(.1, .55, abs(vOff))) * smoothstep(.7, 1., vRun.y) * .75 * dark + light * .3 * dark);
+    float a = (mix(.42, .95, smoothstep(.4, .9, vRun.y)) + light * .6) * uOn;
+    gl_FragColor = vec4(c, min(1., a));
+  }`;
+
 type RGB = [number, number, number];
 const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as RGB;
 const ease = (t: number) => 1 - (1 - t) ** 3;
@@ -385,7 +413,7 @@ interface Part { el: HTMLElement; mid: THREE.Vector3; at: THREE.Vector3; pull: T
 interface Reel { w: number; h: number; dpr: number; draw: (picture: HTMLCanvasElement, words: Word[]) => void }
 interface Flight { p: THREE.Vector3; v: THREE.Vector3; yaw: number; pitch: number; toYaw: number; toPitch: number; roll: number; pace: number; keys: Set<string>; leaving: boolean; near: number[]; aim: number; at: number; inside: number; mid: { id: number; p: THREE.Vector3 }[]; press: number[] | null; size: THREE.Vector3; /** Through an arrangement instead of the body. */ laid: boolean }
 export interface Edges { l: number; r: number; t: number; b: number }
-interface Tag { out: number; at?: number; el: HTMLElement; x: number; y: number; z: number; w: number; h: number; ax: number; ay: number; turn: number; seen: number; color?: string }
+interface Tag { ids?: number[]; out: number; at?: number; el: HTMLElement; x: number; y: number; z: number; w: number; h: number; ax: number; ay: number; turn: number; seen: number; color?: string }
 interface Sand { soft: boolean; points: THREE.Points; on: { value: number }; out: { value: number }; deep: { value: number } }
 
 /** From afar only the connections that rank low are drawn, spread evenly over all of them. */
@@ -500,6 +528,8 @@ export class BrainScene {
       fragmentShader: "varying vec3 vC; varying float vA; void main(){ gl_FragColor = vec4(vC, min(1., vA)); }",
     }));
     this.struck.renderOrder = 3; this.struck.visible = false;
+    this.charged = new THREE.Mesh(boxes(), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, depthTest: false, side: THREE.DoubleSide, uniforms: { ...uniforms, uOn: { value: 0 }, uLead: { value: 0 }, uRan: { value: 0 } }, vertexShader: CHARGE, fragmentShader: CHARGE_FILL }));
+    this.charged.renderOrder = 6; this.charged.visible = false;
     this.drawn = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { ...uniforms, uOn: { value: 0 } }, vertexShader: STROKE,
       fragmentShader: "varying vec4 vInk; uniform float uOn; void main(){ gl_FragColor = vec4(vInk.rgb, vInk.a * uOn); }",
@@ -516,7 +546,7 @@ export class BrainScene {
     };
     this.links = tie(); this.links.renderOrder = 5;
     this.ties = tie(); this.ties.renderOrder = 5; this.ties.visible = false;
-    for (const o of [core, halo, this.strings, this.fibres, this.flow, this.struck, this.drawn, this.links, this.ties]) { o.frustumCulled = false; this.rig.add(o); }
+    for (const o of [core, halo, this.strings, this.fibres, this.flow, this.struck, this.charged, this.drawn, this.links, this.ties]) { o.frustumCulled = false; this.rig.add(o); }
     this.dust = new THREE.Points(new THREE.BufferGeometry(), new THREE.ShaderMaterial({ uniforms, vertexShader: DUST, fragmentShader: DUST_FILL, transparent: true, depthWrite: false }));
     this.dust.frustumCulled = false;
     this.dust.renderOrder = 1;
@@ -536,6 +566,14 @@ export class BrainScene {
     canvas.addEventListener("wheel", this.onWheel, { passive: false });
     canvas.addEventListener("contextmenu", this.onMenu);
     canvas.addEventListener("mousedown", this.onMiddle);
+    for (const names of [this.labels, this.called]) {
+      names.addEventListener("pointerdown", this.onName);
+      names.addEventListener("pointermove", this.onNameMove);
+      for (const n of ["pointerup", "pointercancel", "lostpointercapture"] as const) names.addEventListener(n, this.onNameUp);
+      names.addEventListener("wheel", this.onWheel, { passive: false });
+      names.addEventListener("contextmenu", this.onMenu);
+      names.addEventListener("mousedown", this.onMiddle);
+    }
     this.watch = new ResizeObserver(() => this.resize());
     this.watch.observe(canvas.parentElement!);
     this.resize();
@@ -552,8 +590,17 @@ export class BrainScene {
     clearTimeout(this.late); clearTimeout(this.wider); clearTimeout(this.spinTimer);
     this.watch.disconnect();
     for (const [n, f] of [["pointerdown", this.onDown], ["pointermove", this.onMove], ["pointerup", this.onUp], ["pointercancel", this.onDrop], ["pointerleave", this.onLeave], ["wheel", this.onWheel], ["contextmenu", this.onMenu], ["mousedown", this.onMiddle]] as const) this.canvas.removeEventListener(n, f as EventListener);
+    this.unhand();
+    for (const names of [this.labels, this.called]) {
+      names.removeEventListener("pointerdown", this.onName);
+      names.removeEventListener("pointermove", this.onNameMove);
+      for (const n of ["pointerup", "pointercancel", "lostpointercapture"] as const) names.removeEventListener(n, this.onNameUp);
+      names.removeEventListener("wheel", this.onWheel);
+      names.removeEventListener("contextmenu", this.onMenu);
+      names.removeEventListener("mousedown", this.onMiddle);
+    }
     this.labels.replaceChildren(); this.called.replaceChildren();
-    for (const g of [this.geo, this.strings.geometry, this.fibres.geometry, this.flow.geometry, this.struck.geometry, this.drawn.geometry, this.links.geometry, this.ties.geometry, (this.links.children[0] as THREE.Points).geometry, (this.ties.children[0] as THREE.Points).geometry, this.dust.geometry, this.stars?.geometry, this.nerves?.geometry, this.sand?.points.geometry, ...this.gone.map((x) => x.points.geometry)]) g?.dispose();
+    for (const g of [this.geo, this.strings.geometry, this.fibres.geometry, this.flow.geometry, this.struck.geometry, this.charged.geometry, this.drawn.geometry, this.links.geometry, this.ties.geometry, (this.links.children[0] as THREE.Points).geometry, (this.ties.children[0] as THREE.Points).geometry, this.dust.geometry, this.stars?.geometry, this.nerves?.geometry, this.sand?.points.geometry, ...this.gone.map((x) => x.points.geometry)]) g?.dispose();
     this.uni.uState.value?.dispose(); this.uni.uTint.value?.dispose(); this.uni.uWays.value?.dispose();
     this.gl.dispose();
     this.gl.forceContextLoss();
@@ -607,7 +654,7 @@ export class BrainScene {
     const mids = t.keys.map(() => new THREE.Vector3()), all = new THREE.Vector3(), own: number[][] = t.keys.map(() => []);
     for (let i = 0; i < n; i++) { const v = new THREE.Vector3(to[i * 3], to[i * 3 + 1], to[i * 3 + 2]); mids[t.of[i]]?.add(v); all.add(v); own[t.of[i]]?.push(i); }
     all.divideScalar(Math.max(1, n));
-    this.called.replaceChildren(); this.parts = [];
+    this.unhand(); this.called.replaceChildren(); this.parts = [];
     this.called.classList.toggle("many", t.keys.length > 12);
     t.keys.map((k, g) => ({ k, g })).filter(({ g }) => own[g].length).sort((a, b) => own[b.g].length - own[a.g].length).forEach(({ k, g }) => {
       const mid = mids[g].divideScalar(own[g].length), out = mid.clone().sub(all);
@@ -647,7 +694,7 @@ export class BrainScene {
       if (to !== null && p.on) taken.push([x0, y0 + to, x0 + p.w, y0 + to + p.h]);
       p.to = to ?? p.to; p.off += (p.to - p.off) * near(7);
       const off = x < -40 || x > w + 40 || y < 20 || y > h - 60, seen = to === null || off || this.focus ? 0 : p.on * (this.hot ? 0.3 : 1);
-      if (seen !== p.seen) { p.seen = seen; p.el.style.opacity = String(seen); }
+      if (seen !== p.seen) { p.seen = seen; p.el.style.opacity = String(seen); p.el.style.pointerEvents = seen ? "" : "none"; }
       p.x = x0; p.y = y0 + p.off;
       p.el.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px)`;
     }
@@ -660,13 +707,15 @@ export class BrainScene {
     let n = Math.ceil((count * 1.12 + Math.max(count * 0.1, 2800 - count * 2)) / 400) * 400;
     const shaped = (many: number) => bodyOf(this.look.body, many, this.look.body === "nerves" ? this.look.back : this.look.stem);
     // In the brain every dot is an entry, so there it has about as many places as there are entries. Only an empty record shows the bare shape.
-    const only = count > 0 && ["brain", "spine", "nerves"].includes(this.look.body);
+    const only = count > 0 && ["brain", "spine", "nerves", "grown"].includes(this.look.body), grown = count > 0 && this.look.body === "grown";
+    const said = d.sources.map((s) => CHATS.includes(s)), chats = grown ? d.source.reduce((x, s) => x + (said[s] ? 1 : 0), 0) : 0;
     // The stem is for what has no project yet, with something else in between now and then.
     const loose = d.ids.map((_, i) => i).filter((i) => !d.folder[i]), deal = random(5);
     let body: Body, stem: number[] = [], room = 0;
     if (only) n = Math.ceil((count * 1.05) / 200) * 200;
     for (;;) {
-      body = shaped(n); if (!only) break;
+      if (grown) { body = grownBody(chats, count - chats); n = body.n; break; }
+      body = shaped(n); if (!only) { n = body.n; break; }
       stem = body.trunk ? within(body.pos, n, body.trunk).map((q) => q.e) : [];
       room = Math.min(stem.length, loose.length + Math.ceil(stem.length / 8));
       if (n - stem.length + room >= count) break;
@@ -681,37 +730,55 @@ export class BrainScene {
     }
     const G = Math.max(1, t.keys.length);
     const sizes = Array.from({ length: G }, (_, k) => (t.keys[k]?.n ?? 0) + Math.max(12, count * 0.012));
-    const own = this.look.mixed && !this.look.names ? mingled(this.patch(body, n, sizes)) : this.patch(body, n, sizes);
+    const melt = this.look.mixed && !this.look.names;
 
     // Each patch fills from the base outwards, oldest first unless asked the other way round.
-    const spots: number[][] = Array.from({ length: G }, () => []);
-    for (let i = 0; i < n; i++) if (!held.has(i)) spots[own[i]].push(i);
     const order = d.ids.map((_, i) => i).sort((a, b) => (newest ? d.ts[b] - d.ts[a] : d.ts[a] - d.ts[b]));
-    const members: number[][] = Array.from({ length: G }, () => []);
-    for (const e of order) if (!early.has(e)) members[t.of[e]].push(e);
-    const place = new Int32Array(count).fill(-1); for (const [e, w] of early) place[e] = w;
+    const place = new Int32Array(count).fill(-1);
+    /** Entries, and the places they may have. */
+    const parts: { who: number[]; where: number[] }[] = [];
+    let own: Int16Array;
+    if (grown) {
+      const at: number[][] = [[], [], []]; body.zone!.forEach((z, i) => at[z].push(i));
+      const talks = order.filter((e) => said[d.source[e]]), notes = order.filter((e) => !said[d.source[e]]).sort((a, b) => (d.folder[a] ? 1 : 0) - (d.folder[b] ? 1 : 0));
+      const inCord = notes.slice(0, at[1].length), top = at[1].sort((a, b) => body.along[a] - body.along[b]);
+      // Notes without a project stay highest, in the stem.
+      const bare = inCord.filter((e) => !d.folder[e]), high = mix(top.slice(0, Math.min(top.length, Math.ceil(bare.length * 1.3))));
+      for (const e of bare) early.set(e, high.pop()!);
+      for (const w of early.values()) held.add(w);
+      parts.push({ who: talks.slice(0, at[0].length), where: at[0] }, { who: inCord, where: at[1] }, { who: [...talks.slice(at[0].length), ...notes.slice(at[1].length)], where: at[2] });
+      own = this.patchParts(body, parts, t.of, G);
+    } else { own = this.patch(body, n, sizes); parts.push({ who: order, where: Array.from({ length: n }, (_, i) => i) }); }
+    if (melt) own = mingled(own, body.zone);
+    for (const [e, w] of early) place[e] = w;
     const free = new Set<number>();
-    const spill: [number, number][] = [];
-    members.forEach((list, g) => {
-      // With room to spare, entries spread through the patch so its colour fills it.
-      const where = spots[g].sort((a, b) => body.along[a] - body.along[b]);
-      const step = Math.max(1, where.length / Math.max(1, list.length));
-      const used = new Set<number>();
-      list.forEach((e, j) => {
-        const w = where[Math.floor(j * step)];
-        if (w === undefined || used.has(w)) spill.push([e, where[0] ?? 0]); else { place[e] = w; used.add(w); }
+    for (const { who, where: open } of parts) {
+      const spots: number[][] = Array.from({ length: G }, () => []), members: number[][] = Array.from({ length: G }, () => []), left = new Set<number>();
+      for (const w of open) if (!held.has(w)) spots[own[w]].push(w);
+      for (const e of who) if (!early.has(e)) members[t.of[e]].push(e);
+      const spill: [number, number][] = [];
+      members.forEach((list, g) => {
+        // With room to spare, entries spread through the patch so its colour fills it.
+        const where = spots[g].sort((a, b) => body.along[a] - body.along[b]);
+        const step = Math.max(1, where.length / Math.max(1, list.length));
+        const used = new Set<number>();
+        list.forEach((e, j) => {
+          const w = where[Math.floor(j * step)];
+          if (w === undefined || used.has(w)) spill.push([e, where[0] ?? 0]); else { place[e] = w; used.add(w); }
+        });
+        for (const w of where) if (!used.has(w)) left.add(w);
       });
-      for (const w of where) if (!used.has(w)) free.add(w);
-    });
-    for (const [e, near] of spill) {
-      let best = -1, low = Infinity;
-      for (const w of free) {
-        const dd = (body.pos[w * 3] - body.pos[near * 3]) ** 2 + (body.pos[w * 3 + 1] - body.pos[near * 3 + 1]) ** 2;
-        if (dd < low) { low = dd; best = w; }
+      for (const [e, near] of spill) {
+        let best = -1, low = Infinity;
+        for (const w of left) {
+          const dd = (body.pos[w * 3] - body.pos[near * 3]) ** 2 + (body.pos[w * 3 + 1] - body.pos[near * 3 + 1]) ** 2;
+          if (dd < low) { low = dd; best = w; }
+        }
+        if (best < 0) break;
+        left.delete(best);
+        place[e] = best;
       }
-      if (best < 0) break;
-      free.delete(best);
-      place[e] = best;
+      for (const w of left) free.add(w);
     }
 
     // Split pulls the patches away from the middle.
@@ -801,6 +868,20 @@ export class BrainScene {
     return own;
   }
 
+  /** The same for the body that grows, where the brain, the cord and the bones each have entries of their own. */
+  private patchParts(body: Body, parts: { who: number[]; where: number[] }[], of: ArrayLike<number>, G: number) {
+    const sizes = parts.map(({ who }) => { const s = new Array<number>(G).fill(who.length * 0.004 + 1); for (const e of who) s[of[e]]++; return s; }), key = sizes.map((s) => s.join()).join("|"), known = this.patches.find((p) => p.body === body && p.key === key);
+    if (known) return known.own;
+    const own = new Int16Array(body.n);
+    parts.forEach(({ where }, z) => {
+      if (!where.length) return;
+      const at = new Float32Array(where.length * 3); where.forEach((w, i) => { for (let k = 0; k < 3; k++) at[i * 3 + k] = body.lay![w * 3 + k]; });
+      regions({ n: where.length, pos: at, mirror: z ? 0 : 2, whole: z > 0 }, sizes[z]).forEach((g, i) => { own[where[i]] = g; });
+    });
+    this.patches = [{ body, key, own }, ...this.patches].slice(0, 6);
+    return own;
+  }
+
   /** The nerves that belong to this body. */
   private wire(body: Body) {
     if (this.nerves) { this.rig.remove(this.nerves); this.nerves.geometry.dispose(); (this.nerves.material as THREE.Material).dispose(); this.nerves = null; }
@@ -828,7 +909,7 @@ export class BrainScene {
   }
 
   setSight(s: Sight, pass: ((i: number) => boolean) | null) {
-    const fresh = !this.sight || this.sight.s.kind !== s.kind || this.sight.s.mode !== s.mode;
+    const fresh = !this.sight || this.sight.s.kind !== s.kind || this.sight.s.mode !== s.mode || this.sight.s.flat !== s.flat;
     this.sight = { s, pass };
     this.splitGoal = s.split && !(this.flight && !this.flight.leaving) ? 1 : 0;
     this.setMix(s.mix);
@@ -840,9 +921,9 @@ export class BrainScene {
   /** Turns to the side a drawing or a body is best seen from. */
   private stand() {
     this.faced = null; this.spin = this.tilt = this.swing = this.rest = 0;
-    this.goal = this.mixGoal > 0.5 ? (this.solid() ? this.layout!.face : null) : [this.front0(), 0.1];
+    this.goal = this.mixGoal > 0.5 ? (this.layout?.face ?? null) : [this.front0(), 0.1];
   }
-  private front0() { const b = this.look.body; return b === "nerves" || b === "spine" ? 0 : b === "lungs" ? 0.04 : b === "eye" ? 0.2 : 0.42; }
+  private front0() { const b = this.look.body; return b === "nerves" || b === "spine" ? 0 : b === "grown" ? 2.55 : b === "lungs" ? 0.04 : b === "eye" ? 0.2 : 0.42; }
   setEdges(e: Edges) {
     if (this.reel) { this.set!.edges = e; return; }
     if (JSON.stringify(e) === JSON.stringify(this.edges)) return;
@@ -889,7 +970,7 @@ export class BrainScene {
     this.uni.uAltWas.value = old ? this.uni.uAltWas.value + (this.uni.uAlt.value - this.uni.uAltWas.value) * sw : this.speck(a.dot);
     this.uni.uAlt.value = this.speck(a.dot);
     // The same graph with newer entries or in a new space: the old specks melt into the new ones, and nothing goes dark.
-    const key = JSON.stringify([s.kind, s.mode, s.first, s.firstOrder, s.then, s.thenOrder, s.counts, s.scatter, s.unsorted, s.keep, s.merge]);
+    const key = JSON.stringify([s.kind, s.mode, s.first, s.firstOrder, s.then, s.thenOrder, s.counts, s.scatter, s.flat, s.unsorted, s.keep, s.merge]);
     this.quiet = !!old && !this.calm && key === this.drew && this.mixGoal > 0.5 && (this.quiet || this.uni.uSwap.value >= 1);
     this.drew = key;
     const move = glide && !!old && !this.calm;
@@ -920,6 +1001,7 @@ export class BrainScene {
     this.drawn.geometry.dispose();
     this.drawn.geometry = g;
 
+    this.unhand();
     this.tags = [];
     this.labels.replaceChildren();
     // In order of weight: where two labels would overlap, the one for more entries stays.
@@ -927,14 +1009,15 @@ export class BrainScene {
       const el = document.createElement("span");
       el.className = t.kind;
       el.textContent = t.text;
+      if (t.ink !== undefined && t.ink !== "ink") { const [r, g, b] = of(t.ink).map((v) => Math.round((v + (ink[0] - v) * 0.25) * 255)); el.style.color = `rgb(${r}, ${g}, ${b})`; }
       if (t.ids) { const own = new Set(t.ids); 
         // Only a hand that points at a name counts, not a name that drifts under a resting one.
         let on = false;
         el.onmousemove = (e) => { if (!on && !e.buttons && (e.movementX || e.movementY)) { on = true; this.hint(own); } };
-        el.onmouseleave = () => { if (on) { on = false; this.hint(null); } };
+        el.onmouseleave = () => { if (on) { on = false; if (!this.grip?.on) this.hint(null); } };
       }
       this.labels.append(el);
-      this.tags.push({ el, x: t.x, y: t.y, z: t.z, out: t.out, w: 0, h: 0, ax: t.a === 0 ? 0.5 : t.a < 0 ? 1 : 0, ay: t.up === 1 ? 1 : t.up === -1 ? 0 : 0.5, turn: t.turn, seen: -1 });
+      this.tags.push({ el, ids: t.ids, x: t.x, y: t.y, z: t.z, out: t.out, w: 0, h: 0, ax: t.a === 0 ? 0.5 : t.a < 0 ? 1 : 0, ay: t.up === 1 ? 1 : t.up === -1 ? 0 : 0.5, turn: t.turn, seen: -1 });
     }
     for (const t of this.tags) { t.w = t.el.offsetWidth; t.h = t.el.offsetHeight; }
   }
@@ -1169,11 +1252,12 @@ export class BrainScene {
     go();
   }
   private spinTimer = 0;
+  private span = { of: "", tall: 1, wide: 1, deep: 1 };
   private reach() { return Math.min(1.12, ((this.uni.uSoft.value ? 900 : 1500) / Math.max(1, this.crowd)) * Math.max(1, this.zoom) ** (this.uni.uSoft.value ? 0.9 : 1.5) + 0.03); }
   private flow: THREE.Points; private ran = 0;
   /** Sets the travelling dots on their ways. */
   private send(made: Bolts, pairs: number[], at: Float32Array, flat: boolean) {
-    const s = streams(at, pairs, made, ranks(pairs, made.long, this.data!.folder), flat ? undefined : this.body?.trunk, this.ids.length, PHONE ? 16000 : 40000), g = new THREE.BufferGeometry();
+    const s = streams(at, pairs, made, ranks(pairs, made.long, this.data!.folder), flat ? undefined : this.body?.trunk, this.ids.length, PHONE ? 16000 : 40000, !flat && this.look.body === "grown"), g = new THREE.BufferGeometry();
     this.storm = null; this.flow.geometry.dispose(); this.flow.geometry = g;
     (this.flow.material as THREE.ShaderMaterial).uniforms.uOn.value = 0;
     g.setAttribute("position", new THREE.BufferAttribute(s.dots, 3)); g.setAttribute("seed", new THREE.BufferAttribute(s.seed, 1)); g.setAttribute("ends", new THREE.BufferAttribute(s.ends, 2)); g.setAttribute("tone", new THREE.BufferAttribute(s.tone, 1)); g.setAttribute("pass", new THREE.BufferAttribute(s.pass, 2));
@@ -1547,6 +1631,60 @@ export class BrainScene {
     for (let i = 0; i < a.strength.length; i++) { const v = Math.min(1, a.strength[i]); ink.array[i * 4 + 3] = v + ((i >= w.from && i < w.to ? 1 : v * 0.18) - v) * this.lineOn; }
     ink.needsUpdate = true;
   }
+  // ---- a name that is held ----
+  private charged!: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>;
+  private grip: { el: HTMLElement; e: PointerEvent; own: number[]; at: () => THREE.Vector3; timer: number; on: boolean } | null = null;
+  private spark: { met: Map<number, number>; t: number; wave: number } | null = null;
+  private onName = (e: PointerEvent) => {
+    if (this.reel || this.flight || !e.isPrimary) return;
+    if (e.button) { this.onDown(e); return; }
+    const el = (e.target as HTMLElement).closest("span"), tag = this.tags.find((t) => t.el === el), part = this.parts.find((p) => p.el === el), own = tag?.ids ?? part?.own;
+    if (!el || !own?.length) { this.onDown(e); return; }
+    this.unhand();
+    el.setPointerCapture(e.pointerId);
+    const at = () => (tag ? new THREE.Vector3(tag.x, tag.y, tag.z + tag.out) : part!.at.clone().addScaledVector(part!.pull, this.uni.uSplit.value));
+    this.grip = { el, e, own, at, on: false, timer: window.setTimeout(() => this.zap(), 220) };
+  };
+  private onNameMove = (e: PointerEvent) => {
+    const g = this.grip; if (!g || g.on || e.pointerId !== g.e.pointerId || Math.hypot(e.clientX - g.e.clientX, e.clientY - g.e.clientY) < 7) return;
+    // It was a drag that happened to begin on a name.
+    this.unhand(); this.onDown(g.e);
+  };
+  private onNameUp = (e: PointerEvent) => { if (this.grip?.e.pointerId === e.pointerId) this.unhand(); };
+  private unhand() {
+    const g = this.grip; if (!g) return;
+    clearTimeout(g.timer); this.grip = null; g.el.classList.remove("live"); this.labels.classList.remove("charged"); this.called.classList.remove("charged");
+    if (g.on && !(g.el.parentElement === this.labels && g.el.matches(":hover") && !this.touch)) this.hint(null);
+  }
+  /** Lightning from the name to every one of its dots. */
+  private zap() {
+    const g = this.grip; if (!g || !this.data) return;
+    const laid = this.mixGoal > 0.5, part = this.geo.getAttribute("part").array;
+    this.hot = null; this.over = null; this.mark(null); this.hint(new Set(g.own));
+    const ids = g.own.filter((i) => this.there(i) && (!laid || part[i * 3 + 1])); if (!ids.length) { this.hint(null); return; }
+    g.on = true; g.el.classList.add("live"); this.labels.classList.add("charged"); this.called.classList.add("charged");
+    const pos = new Float32Array(this.data.ids.length * 3), mid = new THREE.Vector3(); for (const i of ids) { const p = this.where(i); p.toArray(pos, i * 3); mid.add(p); }
+    // It leaves the edge of the name that faces the dots.
+    const { w, h } = this.size, box = this.canvas.getBoundingClientRect(), r = g.el.getBoundingClientRect(), cx = r.left + r.width / 2 - box.left, cy = r.top + r.height / 2 - box.top;
+    const to = mid.divideScalar(ids.length).applyMatrix4(this.rig.matrixWorld).project(this.cam), dx = (to.x * 0.5 + 0.5) * w - cx, dy = (0.5 - to.y * 0.5) * h - cy, k = Math.min(1, 1 / Math.max(Math.abs(dx) / (r.width / 2 + 3), Math.abs(dy) / (r.height / 2 + 1), 1e-6));
+    const deep = g.at().applyMatrix4(this.rig.matrixWorld).project(this.cam).z, from = new THREE.Vector3(((cx + dx * k) / w) * 2 - 1, 1 - ((cy + dy * k) / h) * 2, deep).unproject(this.cam).applyMatrix4(this.rig.matrixWorld.clone().invert());
+    const { line, run, met } = charge(from.toArray(), ids, pos, laid && !!this.sight?.s.flat), n = run.length / 4, geo = boxes(), a = new Float32Array(n * 3), b = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) for (let c = 0; c < 3; c++) { a[i * 3 + c] = line[i * 6 + c]; b[i * 3 + c] = line[i * 6 + 3 + c]; }
+    geo.setAttribute("a", new THREE.InstancedBufferAttribute(a, 3)); geo.setAttribute("b", new THREE.InstancedBufferAttribute(b, 3)); geo.setAttribute("run", new THREE.InstancedBufferAttribute(run, 4)); geo.instanceCount = n;
+    this.charged.geometry.dispose(); this.charged.geometry = geo;
+    this.spark = { met, t: 0, wave: -1 }; this.charged.material.uniforms.uOn.value = 1;
+  }
+  private crackle(dt: number, now: number) {
+    const s = this.spark, u = this.charged.material.uniforms; if (!s) return;
+    if (this.flight) this.unhand();
+    const live = !!this.grip?.on; s.t += dt;
+    u.uLead.value = this.calm ? 2 : s.t / 0.42; u.uRan.value = this.calm ? 0 : Math.max(0, s.t - 0.42);
+    u.uOn.value = live ? 1 : Math.max(0, u.uOn.value - dt * 3.6);
+    this.charged.visible = u.uOn.value > 0;
+    if (!this.charged.visible) { this.spark = null; return; }
+    // Every dot flashes as the lightning gets to it.
+    if (live && !this.calm && s.wave < 0) { s.wave = 0; for (const [i, v] of s.met) this.queue.push({ i, t: now + v * 420 }); }
+  }
   /** Where a line was just clicked. The next one waits until the hand has moved on. */
   private used: { x: number; y: number } | null = null;
   private maybe: Way | null = null; private maybeAt = [0, 0]; private maybeFor = 0;
@@ -1619,7 +1757,8 @@ export class BrainScene {
     on.value += (glow - on.value) * near(this.focus ? 8 : tied ? 3 : 14);
     this.ran = (this.ran + (this.calm ? 0 : dt)) % ROUND; u.uFlow.value = this.ran / ROUND; u.uThin.value += ((dots && tied && this.spun && !flat ? 1 : 0) - u.uThin.value) * near(4); u.uCalm.value = this.calm ? 1 : 0;
     this.strings.visible = this.fibres.visible = this.flow.visible = false; web.visible = on.value > 0.004 && !!this.spun;
-    this.strike(dt, !!tied && !!this.spun && on.value > 0.02 && !this.focus && !this.hot);
+    this.crackle(dt, now);
+    this.strike(dt, !!tied && !!this.spun && on.value > 0.02 && !this.focus && !this.hot && !this.spark);
     // Grain swells out of its entries once they arrive, and the last arrangement's grain is gone before that.
     this.core.visible = !this.flight && u.uAlone.value < 0.5 && !!this.body?.core && u.uMix.value < 0.03 && u.uMove.value >= 1;
     if (this.sand) {
@@ -1660,7 +1799,7 @@ export class BrainScene {
     const laid = this.mixGoal > 0.5;
     if (!this.down && !this.flight) {
       // It turns until it is held or a dot is pointed at, then starts again gently from where it was left.
-      const held = this.hot || this.focus || (l.ties && this.over !== null);
+      const held = this.hot || this.focus || this.grip?.on || (l.ties && this.over !== null);
       this.free += ((held ? 0 : 1) - this.free) * near(held ? 14 : 2.5);
       this.spin *= 1 - near(4.3); this.tilt *= 1 - near(6);
       this.yaw += this.spin * this.free * dt;
@@ -1696,7 +1835,11 @@ export class BrainScene {
     this.cam.setViewOffset(w, h, (right - left) / 2, (e.b - e.t) / 2, w, h);
     const grow = 1 + u.uSplit.value * 0.42;
     const free = (h - e.t - e.b) / h, across = (w - left - right) / h;
-    const fitBody = b ? Math.max(((b.tall * 1.03 + 0.05) * grow) / (TALL * free), (b.wide * 1.02 * grow) / (TALL * across)) + (Math.min(1.2, b.deep) * 0.42) / VIEW : 1;
+    // A body that grew takes its new size along with its dots. Another shape has its own from the start.
+    const sz = this.span;
+    if (b && (sz.of !== "grown" || this.look.body !== "grown" || this.calm)) { sz.tall = b.tall; sz.wide = b.wide; sz.deep = b.deep; } else if (b) for (const s of ["tall", "wide", "deep"] as const) sz[s] += (b[s] - sz[s]) * near(3.2);
+    sz.of = b ? this.look.body : "";
+    const fitBody = b ? Math.max(((sz.tall * 1.03 + 0.05) * grow) / (TALL * free), (sz.wide * 1.02 * grow) / (TALL * across)) + (Math.min(1.2, sz.deep) * 0.42) / VIEW : 1;
     this.far += ((this.layout?.deep ? 1.1 : 1) - this.far) * near(4);
     this.cam.position.set(-this.panX * flat, -this.panY * flat, (VIEW * (fitBody * (1 - flat) + this.far * this.fit * flat)) / this.zoom);
     u.uDist.value = this.cam.position.z;

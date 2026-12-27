@@ -98,6 +98,8 @@ export interface BrainData {
 
 export const SPEAKERS: Speaker[] = ["me", "ai", "other"];
 
+/** Sources that are talks with an assistant. Everything else is the person's own: notes, documents and files. */
+export const CHATS = ["claude-code", "codex", "chatgpt", "claude", "assistant"];
 export const SOURCE_NAMES: Record<string, string> = {
   "claude-code": "Claude Code",
   codex: "Codex",

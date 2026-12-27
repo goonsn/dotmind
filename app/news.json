@@ -1,4 +1,10 @@
 {
+  "0.8.0": [
+    "Growing body: a new shape that builds itself as you add entries, from a brain to a whole skeleton",
+    "Every form and answer can be flat or solid. Switch between 2D and 3D in dotsight",
+    "Hold a name, and rainbow lightning runs to every dot that belongs to it",
+    "Forms and answers are picked with small icons, and Returns shows how long until you come back to a topic"
+  ],
   "0.7.0": [
     "Every dot in the brain is a real entry, with your projects mixed through each other",
     "Connections are made of dots, and now and then one travels along them",

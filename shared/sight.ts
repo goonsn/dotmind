@@ -51,7 +51,7 @@ export interface Sight {
   mix: number;
   mode: "groups" | "table"; by: Dim;
   newest: boolean; split: boolean; notes: boolean; record: boolean; only: "" | "me" | "ai" | "other";
-  kind: KindName; counts: boolean; scatter: boolean;
+  kind: KindName; counts: boolean; scatter: boolean; /** Drawn flat, as on paper, instead of solid. */ flat: boolean;
   first: Dim | ""; firstOrder: Order | ""; then: Dim | ""; thenOrder: Order | "";
   tint: Tint; size: "even" | "length" | "recent"; unsorted: boolean;
   /** Keep this many of the largest and fold the rest together. 0 keeps all. */
@@ -59,7 +59,7 @@ export interface Sight {
   /** Values folded into one, written as "folder:3". */
   merge: string[];
 }
-export const SIGHT: Sight = { on: false, mix: 0, mode: "table", by: "folder", newest: false, split: false, notes: true, record: true, only: "", merge: [], kind: "clusters", counts: false, scatter: true, first: "", firstOrder: "", then: "", thenOrder: "", tint: "folder", size: "even", unsorted: true, keep: 12 };
+export const SIGHT: Sight = { on: false, mix: 0, mode: "table", by: "folder", newest: false, split: false, notes: true, record: true, only: "", merge: [], kind: "clusters", counts: false, scatter: true, flat: false, first: "", firstOrder: "", then: "", thenOrder: "", tint: "folder", size: "even", unsorted: true, keep: 12 };
 
 export const DIMS: Dim[] = ["folder", "year", "month", "week", "day", "weekday", "hour", "source", "speaker", "tag"];
 export function cleanSight(raw: any, base: Sight = SIGHT): Sight {
@@ -67,7 +67,7 @@ export function cleanSight(raw: any, base: Sight = SIGHT): Sight {
   if (!raw || typeof raw !== "object") return out;
   if (Object.hasOwn(KINDS, raw.kind)) out.kind = raw.kind;
   if (Number.isFinite(raw.mix)) out.mix = Math.max(0, Math.min(1, raw.mix));
-  for (const k of ["on", "counts", "scatter", "unsorted", "newest", "split", "notes", "record"]) if (typeof raw[k] === "boolean") out[k] = raw[k];
+  for (const k of ["on", "counts", "scatter", "flat", "unsorted", "newest", "split", "notes", "record"]) if (typeof raw[k] === "boolean") out[k] = raw[k];
   for (const k of ["first", "then"]) if (raw[k] === "" || DIMS.includes(raw[k])) out[k] = raw[k];
   for (const k of ["firstOrder", "thenOrder"]) if (["", "date", "count", "name"].includes(raw[k])) out[k] = raw[k];
   if (raw.mode === "groups" || raw.mode === "table") out.mode = raw.mode;

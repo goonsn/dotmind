@@ -4,9 +4,10 @@ import { type KindName, type Order, type Sight, kindOf } from "../../../shared/s
 import type { BrainData, Dim, Folder } from "../../../shared/types.ts";
 import { random } from "./shape.ts";
 import { grow } from "./tree.ts";
+import { flat } from "./flat.ts";
 
 /** Which way the text runs from its point: -1 leftwards, 0 centred, 1 rightwards. `up` moves it above (1) or below (-1). */
-export interface Label { text: string; x: number; y: number; z: number; /** How far it stands out from the middle of a slab, on whichever side is looked at. */ out: number; /** Turned, in degrees. */ turn: number; a: -1 | 0 | 1; up: -1 | 0 | 1; kind: "" | "box" | "soft" | "big"; rank: number; ids?: number[] }
+export interface Label { text: string; x: number; y: number; z: number; /** How far it stands out from the middle of a slab, on whichever side is looked at. */ out: number; /** Turned, in degrees. */ turn: number; a: -1 | 0 | 1; up: -1 | 0 | 1; kind: "" | "box" | "soft" | "big"; rank: number; ids?: number[]; /** Its colour, when that is not the one of all text. */ ink?: Ink }
 export type Ink = "ink" | "up" | "down" | number;
 /** Lines that belong together, by where they stand among the thin lines, and the entries they join. */
 export interface Way { from: number; to: number; label: string; ink: Ink; ends: { label: string; ids: number[] }[] }
@@ -49,10 +50,10 @@ const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
 
 type At = [number, number, number];
 interface Skin { face?: (u: number, v: number) => At; fine?: number; only?: number; /** Half of how thick it is. */ thick?: number; /** Its outline, when that is not simply `at`, and into how many steps it is cut both ways. */ mesh?: (u: number, v: number) => At; cells?: [number, number] }
-interface Group { key: string; label: string; ids: number[]; color?: number }
+export interface Group { key: string; label: string; ids: number[]; color?: number }
 
 /** Where dots, thin lines and labels are put down. */
-class Board {
+export class Board {
   pos: Float32Array; on: Uint8Array;
   labels: Label[] = []; lines: number[] = []; strength: number[] = []; inks: Ink[] = []; balls: number[] = []; solid: number[] = []; ways: Way[] = [];
   private gaps: [number, number][] = [];
@@ -64,6 +65,8 @@ class Board {
   }
   /** Half of how thick flat shapes are, and how far forward they stand. Forms that are solid by themselves have 0. */
   thick = 0; mid = 0; twin = true;
+  /** Drawn as on paper: no thickness, thin lines, and no dot that isn't an entry. */
+  flat = false;
   put(i: number, x: number, y: number, z = 0) { this.pos[i * 3] = x; this.pos[i * 3 + 1] = y; this.pos[i * 3 + 2] = z; this.on[i] = 1; }
   grain: number[] = []; grainFace: number[] = []; grainOf: number[] = [];
   /** Fills any surface with its entries and with fine grain. `at` turns two numbers from 0 to 1 into a place, evenly by area; entries run along the first. */
@@ -74,7 +77,7 @@ class Board {
       const s = this.rnd();
       ids.forEach((i, k) => { const j = this.scatter ? (this.rnd() - 0.5) * 0.9 : 0; const p = at((k + 0.5 + j) / n, (k * 0.6180339887 + s + (this.scatter ? this.rnd() * 0.12 : 0)) % 1); this.put(i, p[0], p[1], p[2] + lift); });
     }
-    this.wash(ids, area, at, o);
+    if (!this.flat) this.wash(ids, area, at, o);
   }
   wash(ids: number[], area: number, at: (u: number, v: number) => At, o: Skin = {}) {
     if (this.thick && !o.face) {
@@ -92,6 +95,7 @@ class Board {
   }
   /** The body of a slab and the grain on its walls. `mesh` is its outline, cut into `nu` by `nv`. */
   hull(mesh: (u: number, v: number) => At, nu: number, nv: number, t: number, own: (u: number) => number, fine: number) {
+    if (this.flat) return;
     const z = this.mid, P = Array.from({ length: nu + 1 }, (_, i) => Array.from({ length: nv + 1 }, (_, j) => mesh(i / nu, j / nv))), thin = 0.35 * this.px, off = (a: At, e: At) => Math.hypot(a[0] - e[0], a[1] - e[1]);
     const quad = (a: At, e: At, za: number, ze: number) => this.solid.push(a[0], a[1], za, e[0], e[1], za, e[0], e[1], ze, a[0], a[1], za, e[0], e[1], ze, a[0], a[1], ze);
     for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) {
@@ -136,10 +140,12 @@ class Board {
       for (const a of [this.lines, this.solid]) for (let i = 0; i < a.length; i += 3) see(a[i], a[i + 1], a[i + 2]);
       for (const l of this.labels) if (l.kind === "box" || l.a) see(l.x, l.y, l.z + l.out);
       for (const l of this.labels) if (l.turn) { const q = (l.turn * Math.PI) / 180, long = (l.text.length * 6.6 + 6) * this.px; see(l.x + (Math.cos(q) * long) / k, l.y - (Math.sin(q) * long) / k, l.z + l.out); } else if (l.a) { const u = (l.x * cy + (l.z + l.out) * sy) * k + l.a * (l.text.length * 6.9 + 12) * this.px * 1.09; x0 = Math.min(x0, u); x1 = Math.max(x1, u); }
-      return { w: 2 * Math.max(-x0, x1), h: y1 - y0, mid: (y0 + y1) / 2 };
+      return { w: this.flat ? x1 - x0 : 2 * Math.max(-x0, x1), h: y1 - y0, mid: (y0 + y1) / 2, side: (x0 + x1) / 2 };
     };
     let k = 1, dy = 0;
-    for (let pass = 0; pass < 3; pass++) { const q = reach(k, dy); dy += q.mid / cp / k; k *= Math.min((this.w * 0.97) / q.w, (this.h * 0.94 - 30 * this.px) / q.h) * 1.09; }
+    for (let pass = 0; pass < 3; pass++) { const q = reach(k, dy); dy += q.mid / cp / k; k *= Math.min((this.w * 0.97) / q.w, (this.h * 0.94 - 30 * this.px) / q.h) * (this.flat ? 1.03 : 1.09); }
+    // On paper the middle is the middle of all there is, names and all.
+    if (this.flat) { const { side } = reach(k, dy); for (const a of [this.pos, this.lines]) for (let i = 0; i < a.length; i += 3) a[i] -= side / k; for (const l of this.labels) l.x -= side / k; }
     for (const a of [this.pos, this.lines, this.grain, this.solid]) for (let i = 0; i < a.length; i += 3) { a[i] *= k; a[i + 1] = (a[i + 1] - dy) * k; a[i + 2] *= k; }
     for (const l of this.labels) { l.x *= k; l.y = (l.y - dy) * k; l.z *= k; l.out *= k; }
     for (let i = 0; i < this.balls.length; i += 4) { this.balls[i] *= k; this.balls[i + 1] = (this.balls[i + 1] - dy) * k; this.balls[i + 2] *= k; this.balls[i + 3] *= k; }
@@ -160,6 +166,7 @@ class Board {
   }
   /** A stroke made of dots: thickest along its middle, thinning out to both sides. A weaker stroke has fewer dots. */
   pen(a: At, e: At, s = 0.8, ink: Ink = "ink", thick = this.thick) {
+    if (this.flat) { this.seg(a, e, Math.min(1, s * 0.6), ink); return; }
     if (thick) { for (const m of [1, -1]) this.pen([a[0], a[1], a[2] + this.mid + m * (thick + 0.001)], [e[0], e[1], e[2] + this.mid + m * (thick + 0.001)], m > 0 ? s : s * 0.7, ink, 0); return; }
     const d = [e[0] - a[0], e[1] - a[1], e[2] - a[2]], l = Math.hypot(...d), many = Math.floor((l / this.grit) * 1.15 * s + this.rnd()), of = ink === "up" ? -1 : ink === "down" ? -2 : -3;
     for (let j = 0; j < many; j++) {
@@ -169,7 +176,9 @@ class Board {
   }
   strand(f: (t: number) => At, steps: number, s = 0.8, ink: Ink = "ink", thick = this.thick) { let p = f(0); for (let i = 1; i <= steps; i++) { const q = f(i / steps); this.pen(p, q, s, ink, thick); p = q; } }
   edge(x0: number, x1: number, f: (t: number) => number, s = 0.8, ink: Ink = "ink", steps = 220, thick = this.thick) { this.strand((t) => [lerp(x0, x1, t), f(t), 0], steps, s, ink, thick); }
-  block(ids: number[], x: number, y: number, w: number, h: number, o: Skin & { tall?: boolean } = {}) { this.fill(ids, w * h, (u, v) => (o.tall ? [x + v * w, y + u * h, 0] : [x + u * w, y + v * h, 0]), o); }
+  block(ids: number[], x: number, y: number, w: number, h: number, o: Skin & { tall?: boolean; /** Without its outline on paper. */ bare?: true } = {}) {
+    if (this.flat && !o.bare && Math.min(w, h) > 5 * this.px) { this.frame(x, y, w, h, 0.32); const m = 2.5 * this.px; x += m; y += m; w -= 2 * m; h -= 2 * m; }
+    this.fill(ids, w * h, (u, v) => (o.tall ? [x + v * w, y + u * h, 0] : [x + u * w, y + v * h, 0]), o); }
   /** The outside of a box: entries and grain on its faces, thin lines on its edges. */
   crate(ids: number[], c: At, d: At, s = 0.6, floor = false) {
     const [x, y, z] = c, [w, h, e] = d;
@@ -194,6 +203,7 @@ class Board {
   /** A planet with a surface of its own. The specks lie on its skin, and its far side stays hidden. */
   world(ids: number[], c: At, r: number, look: number, o: { fine?: number } = {}) {
     const n = ids.length; if (!n) return;
+    if (this.flat) return this.disc(ids, c, r);
     const rnd = this.rnd, dir = (): At => { const y = 1 - 2 * rnd(), q = Math.sqrt(1 - y * y), a = rnd() * TAU; return [q * Math.cos(a), y, q * Math.sin(a)]; };
     const turn = rnd() * TAU, ct = Math.cos(turn), st = Math.sin(turn), lean = (rnd() - 0.5) * 0.9, roll = (rnd() - 0.5) * 0.5, cl = Math.cos(lean), sl = Math.sin(lean), cr = Math.cos(roll), sr = Math.sin(roll);
     const tip = ([x, y, z]: At): At => { const a = x * cl - y * sl, e = x * sl + y * cl; return [a, e * cr - z * sr, e * sr + z * cr]; };
@@ -217,6 +227,7 @@ class Board {
   }
   /** A planet: sand all through it, thickest at the skin, with a pale core. */
   planet(ids: number[], c: At, r: number, o: { fine?: number; core?: number; halo?: number } = {}) {
+    if (this.flat) return this.disc(ids, c, r);
     const dir = (): At => { const y = 1 - 2 * this.rnd(), q = Math.sqrt(1 - y * y), a = this.rnd() * TAU; return [q * Math.cos(a), y, q * Math.sin(a)]; };
     const spot = (l: number): At => { const p = dir(); return [c[0] + p[0] * l, c[1] + p[1] * l, c[2] + p[2] * l]; };
     const n = ids.length; if (!n) return;
@@ -226,6 +237,21 @@ class Board {
     for (let j = 0; j < m; j++) add(spot(r * Math.cbrt(this.rnd()) * (this.rnd() < 0.05 ? 1.06 : 1)), ids[j % n]);
     for (let j = 0; j < m * 0.5 * (o.core ?? 0); j++) add(spot(r * 0.62 * Math.sqrt(this.rnd())), -3);
     for (let j = 0; j < m * (o.halo ?? 0); j++) add(spot(r * (1 + 0.55 * this.rnd() ** 2.2)), ids[j % n]);
+  }
+  /** A circle of entries, the oldest in the middle, wound outwards like the seeds of a sunflower. */
+  disc(ids: number[], [x, y]: At, r: number) {
+    const n = ids.length, in0 = Math.max(0.5 * r, r - 4 * this.px); if (!n) return;
+    this.room(Math.PI * r * r, n);
+    ids.forEach((i, k) => { const q = in0 * Math.sqrt((k + 0.5) / n), a = k * 2.39996323 + x * 9; this.put(i, x + q * Math.cos(a), y + q * Math.sin(a)); });
+    this.trail((t) => [x + r * Math.sin(t * TAU), y + r * Math.cos(t * TAU), 0], Math.max(24, Math.min(96, Math.round((r / this.px) * 0.8))), 0.6, this.wear(ids));
+  }
+  /** The colour of a group, by its entries. */
+  wear: (ids: number[]) => Ink = () => "ink";
+  /** Presses everything onto the page. Seen from above, what lay at the back is at the top. */
+  press(above: boolean) {
+    for (const a of [this.pos, this.lines, this.grain]) for (let i = 0; i < a.length; i += 3) { if (above) a[i + 1] = -a[i + 2]; a[i + 2] = 0; }
+    for (const l of this.labels) { if (above) l.y = -l.z; l.z = l.out = 0; }
+    this.grainFace.fill(0); this.balls = []; this.solid = []; this.walls = [];
   }
   room(area: number, n: number) { if (n) this.gaps.push([Math.sqrt(Math.max(1e-9, area) / n), n]); }
   line(x0: number, y0: number, x1: number, y1: number, s = 0.3, ink: Ink = "ink", z = 0) { this.seg([x0, y0, z], [x1, y1, z], s, ink); }
@@ -240,6 +266,7 @@ class Board {
     const half = sum(g.map((x) => x[1])) * 0.35;
     let seen = 0, gap = 0.02;
     for (const [s, n] of g) { gap = s; if ((seen += n) >= half) break; }
+    if (this.flat) return Math.max(this.px * 3.3, Math.min(this.px * 5.6, gap * 0.6));
     return Math.max(this.px * 2, Math.min(this.px * 6.5, gap * 0.5));
   }
 }
@@ -453,10 +480,10 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
   const all: number[] = [];
   for (let i = 0; i < d.ids.length; i++) if ((!pass || pass(i)) && (s.unsorted || d.folder[i])) all.push(i);
   all.sort((a, b) => d.ts[a] - d.ts[b]);
-  const b = new Board(d.ids.length, room, s.scatter, true, !!kindOf(s.kind).form);
+  const b = new Board(d.ids.length, room, s.scatter, !s.flat, !!kindOf(s.kind).form); b.flat = s.flat;
   const kind = kindOf(s.kind);
-  if (!kind.form) b.thick = 0.075;
-  const done = (answer: string, face: [number, number] = [-0.34, 0.2], about = false): Arrangement => { b.plaster(); b.fit(face, about); return ({ ways: b.ways, balls: b.balls, solid: b.solid, grain: b.grain, grainFace: b.grainFace, grainOf: b.grainOf, face, pos: b.pos, on: b.on, dot: b.dot(), labels: b.labels, lines: b.lines, strength: b.strength, inks: b.inks, round: !!kind.form, deep: b.deep, w: room.w, h: room.h, ask: kind.ask, answer }); };
+  if (!kind.form && !s.flat) b.thick = 0.075;
+  const done = (answer: string, face: [number, number] = [-0.34, 0.2], about = false): Arrangement => { if (s.flat) { b.press(s.kind === "galaxy"); face = [0, 0]; about = false; const own = new Map((all.length ? [...A, ...B] : []).map((g) => [g.ids, g.color] as const)); for (const l of b.labels) if (l.ids && l.kind !== "soft") l.ink ??= own.get(l.ids); } b.plaster(); b.fit(face, about); return ({ ways: b.ways, balls: b.balls, solid: b.solid, grain: b.grain, grainFace: b.grainFace, grainOf: b.grainOf, face, pos: b.pos, on: b.on, dot: b.dot(), labels: b.labels, lines: b.lines, strength: b.strength, inks: b.inks, round: !!kind.form && !s.flat, deep: b.deep, w: room.w, h: room.h, ask: kind.ask, answer }); };
   if (!all.length) return done("Nothing matches what you have picked.");
 
   const ax = axesOf(d, all, s);
@@ -473,7 +500,7 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
   const name = (g: Group) => (s.counts ? `${g.label}, ${num(g.ids.length)}` : g.label);
   /** A phone: the names have to leave room for the picture. */
   const tight = W < 480 * px;
-  const longest = (list: Group[], more = 0) => Math.min(W * 0.32, (Math.max(...list.map((g) => name(g).length + more), 4) * 6.9 + 14) * px);
+  const longest = (list: Group[], more = 0) => Math.min(W * (s.flat ? 0.5 : 0.32), (Math.max(...list.map((g) => name(g).length + more), 4) * 6.9 + 14) * px);
   const topOf = (list: Group[]) => list.reduce((m, g) => (g.ids.length > m.ids.length ? g : m), list[0]);
   /** cells[a][b] */
   const cross = () => { const c = A.map(() => B.map(() => [] as number[])); for (const i of all) if (inA[i] >= 0 && inB[i] >= 0) c[inA[i]][inB[i]].push(i); return c; };
@@ -503,6 +530,11 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
     return X;
   };
 
+  if (s.flat) {
+    b.wear = (ids) => { const c = d.folder[ids[0]]; return s.tint === "folder" && ids.every((i) => d.folder[i] === c) ? (B.find((g) => g.ids.includes(ids[0]))?.color ?? A.find((g) => g.ids.includes(ids[0]))?.color ?? "ink") : "ink"; };
+    const said = flat({ b, d, s, all, A, B, inB, W, H, px, L, T, tight, cross, name, longest, byB, feet, flowing, clock: clockAxis, speakers: () => split(d, folders, all, "speaker", "count", 0, false, []) });
+    if (said) return done(said);
+  }
   switch (s.kind) {
     case "grid": {
       // Short stretches are put together, so the towers stay stout.
@@ -600,7 +632,7 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
       });
       for (const [i, { g, r, p }] of put.entries()) { b.world(g.ids, p, r, [3, 1, 2, 0, 4, 5, 7, 6][i % 8]); b.label(name(g), p[0], p[1] - r - 7 * px, 0, { z: p[2], up: -1, rank: g.ids.length, ids: g.ids }); }
       const g3 = () => (rnd() + rnd() + rnd() + rnd() - 2) * 0.75, cloud = (): At => { if (rnd() < 0.5) return [-0.04 + g3() * 0.36, 0.16 + g3() * 0.34, g3() * 0.36]; const t = rnd(); return [lerp(-0.04, 0.24, t * t) + g3() * lerp(0.36, 0.2, t), lerp(0.1, -0.95, t) + g3() * 0.1, g3() * lerp(0.36, 0.2, t)]; };
-      loose.forEach((i) => b.put(i, ...cloud())); for (let j = 0; j < 9000; j++) { b.grain.push(...cloud()); b.grainFace.push(0, 0, 0); b.grainOf.push(-3); }
+      loose.forEach((i) => b.put(i, ...cloud())); if (!s.flat) for (let j = 0; j < 9000; j++) { b.grain.push(...cloud()); b.grainFace.push(0, 0, 0); b.grainOf.push(-3); }
       if (loose.length) b.label("Unsorted", -0.04, 0.16, 0, { kind: "soft", rank: 1e6, ids: loose });
       return done(`${list[0]?.label ?? "Nothing"} is the biggest planet, with ${entries(max)}, ${share(max, total)} of what is shown.${loose.length ? ` ${entries(loose.length)} drift between them.` : ""}`, [-0.12, 0.14]);
     }
@@ -650,7 +682,7 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
         const q = r + (u + 0.5 * noise(r * 5.2, arm * 7.3, 2)) * wide(r), a = (arm / arms) * TAU + 0.16 * noise(arm * 5.1, 1, 8) + WIND * Math.log(Math.max(0.1, r) / 0.2) + 0.07 * noise(r * 8, u * 1.3, arm * 3 + 5);
         return [q * Math.cos(a), y, q * Math.sin(a)];
       };
-      const speck = (p: At, of: number) => { b.grain.push(...p); b.grainFace.push(0, 0, 0); b.grainOf.push(of); };
+      const speck = (p: At, of: number) => { if (s.flat) return; b.grain.push(...p); b.grainFace.push(0, 0, 0); b.grainOf.push(of); };
       const flat = (r: number) => bell() * 0.03 * (1.25 - 0.8 * Math.min(1, r)), many = Math.min(62000, Math.round(0.9 / (px * 1.6) ** 2)), sw = sum(lanes.map((l) => l.w));
       for (const l of lanes) {
         const n = l.g.ids.length, arm = (k: number) => (list.length < 2 ? k % arms : l.arm), across = (k = 1) => lerp(l.lo, l.hi, 0.5 + bell() * 0.42 * k) + bell() * 0.16;
@@ -735,7 +767,7 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
         const q = big[i], z = 0.5 * ((d.ts[g.ids[g.ids.length - 1]] - t0) / (t1 - t0 || 1)) ** 2 - 0.25, x = q.x + g0, y = q.y + g0, w = q.w - 2 * g0, h = q.h - 2 * g0 - head;
         b.label(name(g), x, y + h + head / 2 + 1 * px, 1, { z: z + 0.05, rank: 1000 + g.ids.length, ids: g.ids });
         const inner = boxes(c[i].map((l) => (l.length ? Math.pow(l.length, 0.8) + 0.4 : 0)), x, y, w, h);
-        c[i].forEach((ids, k) => { if (!ids.length) return; const o = inner[k], m = 2.5 * px, room = o.w > 70 * px && o.h > 42 * px, t = room ? 13 * px : 0, area = (o.w - 2 * m) * (o.h - 2 * m - t); if (room) b.label(B[k].label.replace("Week of ", "").replace(/ \d{4}$/, ""), o.x + m, o.y + o.h - 6 * px, 1, { z: z + 0.05, kind: "soft", rank: ids.length, ids }); b.fill(ids, area, (u, v) => [o.x + m + v * (o.w - 2 * m), o.y + m + u * (o.h - 2 * m - t), z + 0.05], { fine: Math.max(2.8, Math.min(5.4, Math.sqrt(area / (px * px * ids.length)) * 0.32)) }); });
+        c[i].forEach((ids, k) => { if (!ids.length) return; const o = inner[k], m = 2.5 * px, room = o.w > 70 * px && o.h > 42 * px, t = room ? 13 * px : 0, area = (o.w - 2 * m) * (o.h - 2 * m - t); if (room) b.label(B[k].label.replace("Week of ", "").replace(/ \d{4}$/, ""), o.x + m, o.y + o.h - 6 * px, 1, { z: z + 0.05, kind: "soft", rank: ids.length, ids }); if (s.flat) b.frame(o.x, o.y, o.w, o.h, 0.4); b.fill(ids, area, (u, v) => [o.x + m + v * (o.w - 2 * m), o.y + m + u * (o.h - 2 * m - t), z + 0.05], { fine: Math.max(2.8, Math.min(5.4, Math.sqrt(area / (px * px * ids.length)) * 0.32)) }); });
       });
       return done(`${some(A.length, "folder")}, each with its own stretches of time inside. ${topOf(A).label} is the biggest, with ${share(topOf(A).ids.length, total)} of everything. The ones you touched last float closest.`, [-0.3, 0.16]);
     }
@@ -843,7 +875,7 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
           for (const i of g.ids) bin[Math.min(n - 1, Math.floor(((X(d.ts[i]) - x0) / w) * n))].push(i);
           const end = Math.max(e, a + bw), h = pitch * 0.74;
           b.line(a, y, end, y, 0.42); b.line(a, y - 4 * px, a, y + 4 * px, 0.6);
-          bin.forEach((l, j) => { if (!l.length) return; const q = Math.sqrt(l.length) / max, t = h * Math.min(1, 0.42 + q * 1.1); b.block(l, x0 + (j - 0.12) * bw, y - t / 2, bw * 1.24, t, { fine: lerp(4, 2.7, Math.min(1, q * 1.8)) }); });
+          bin.forEach((l, j) => { if (!l.length) return; const q = Math.sqrt(l.length) / max, t = h * Math.min(1, 0.42 + q * 1.1); b.block(l, x0 + (j - 0.12) * bw, y - t / 2, bw * 1.24, t, { bare: true, fine: lerp(4, 2.7, Math.min(1, q * 1.8)) }); });
           const life = span / DAY; b.label(tight ? name(g) : `${name(g)}, ${live ? "still going, " : ""}${life < 1 ? "1 day" : life < 14 ? some(Math.round(life), "day") : life < 60 ? some(Math.round(life / 7), "week") : some(Math.round(life / 30.4), "month")}`, x0 - 12 * px, y, -1, { rank: 100 + g.ids.length, ids: g.ids });
         });
         return done(`${long.label} has lived the longest, for ${some(Math.round(far / DAY), "day")}. ${going} of these ${B.length} are still going.`);
@@ -1038,7 +1070,7 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
           const key = dayOf(new Date(m.getFullYear(), m.getMonth(), i + 1).getTime()), l = by.get(key), x = x0 + ((lead + i) % 7) * side, y = y0 - side * (2.2 + Math.floor((lead + i) / 7)), g = side * 0.05;
           if (!l) { b.frame(x + g, y + g, side - 2 * g, side - 2 * g, 0.12); continue; }
           const z = (side - 2 * g) * Math.max(0.55, Math.sqrt(l.length) / max), o = (side - z) / 2;
-          b.frame(x + g, y + g, side - 2 * g, side - 2 * g, key === top[0] ? 1 : 0.14); b.block(byB(l), x + o, y + o, z, z, { fine: 2.7 });
+          b.frame(x + g, y + g, side - 2 * g, side - 2 * g, key === top[0] ? 1 : 0.14); b.block(byB(l), x + o, y + o, z, z, { fine: 2.7, bare: true });
         }
       });
       const days = [...by.keys()].sort((x, y) => x - y);
@@ -1124,7 +1156,7 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
       const run = [0]; for (let k = 0; k < M; k++) run.push(run[k] + (Y(pace[k]) + Y(pace[k + 1])) / 2 - low);
       const rises = (k: number) => (pace[k + 1] >= pace[k] ? -1 : -2), dot = (x: number, y: number, of: number, m: number) => { b.grain.push(x, y, m * b.thick); b.grainFace.push(0, 0, m); b.grainOf.push(of); };
       // Filled with dots, thicker towards the top, and closed by a dense row of them.
-      for (const side of [1, -1]) for (let j = 0, m = Math.min(46000, Math.round(((run[M] / M) * w) / (1.9 * px) ** 2)), k = 0; j < m; j++) { const at = ((j + b.rnd()) / m) * run[M]; while (k < M - 1 && run[k + 1] < at) k++; const f = b.rnd(); dot(X0(k + f), lerp(low, Y(lerp(pace[k], pace[k + 1], f)), 1 - b.rnd() ** 1.45), rises(k), side); }
+      for (const side of s.flat ? [1] : [1, -1]) for (let j = 0, m = Math.min(46000, Math.round(((run[M] / M) * w) / (1.9 * px) ** 2)), k = 0; j < m; j++) { const at = ((j + b.rnd()) / m) * run[M]; while (k < M - 1 && run[k + 1] < at) k++; const f = b.rnd(); dot(X0(k + f), lerp(low, Y(lerp(pace[k], pace[k + 1], f)), 1 - b.rnd() ** 1.45), rises(k), side); }
       b.hull((t, v) => [lerp(x0, x0 + w, t), lerp(low, Y(pace[Math.round(t * M)]), v), 0], M / 2, 1, b.thick, (u) => rises(Math.min(M - 1, Math.floor(u * M))), 2.4);
       for (let k = 0; k < M; k++) b.pen([X0(k), Y(pace[k]), 0], [X0(k + 1), Y(pace[k + 1]), 0], 1.4, pace[k + 1] >= pace[k] ? "up" : "down");
       const size = Math.max(1, Math.ceil((n * 6 * px) / w)), days = Array.from({ length: Math.ceil(n / size) }, (_, k) => per.slice(k * size, (k + 1) * size).flat()), most = Math.max(...days.map((q) => q.length)), bw = w / days.length;
@@ -1163,18 +1195,18 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
       b.twin = false;
       // Today is the middle. The longer a topic has waited, the further out it has drifted.
       const now = Math.max(t1, Math.min(Date.now(), t1 + 3650 * DAY)), list = B.map((g) => ({ g, ago: Math.max(0, (now - d.ts[g.ids[g.ids.length - 1]]) / DAY) })).sort((p, q) => p.ago - q.ago);
-      const far = Math.max(list[list.length - 1].ago, 7), RY = H / 2 - 40 * px, RX = Math.min(W / 2 - 60 * px, RY * 1.36), rad = (a: number) => 0.13 + 0.87 * Math.sqrt(a / far), P = (r: number, q: number): At => [RX * r * Math.sin(q), RY * r * Math.cos(q), 0], max = Math.sqrt(Math.max(...list.map((x) => x.g.ids.length)));
+      const far = Math.max(list[list.length - 1].ago, 7), RY = H / 2 - 40 * px, RX = s.flat ? RY : Math.min(W / 2 - 60 * px, RY * 1.36), rad = (a: number) => 0.13 + 0.87 * Math.sqrt(a / far), P = (r: number, q: number): At => [RX * r * Math.sin(q), RY * r * Math.cos(q), 0], max = Math.sqrt(Math.max(...list.map((x) => x.g.ids.length)));
       for (const a of [0, 7, 30, 90, 180, 365, 730, 1460]) if (a <= far * 1.02) { const r = rad(a); b.trail((t) => P(r, t * TAU), 160, a ? 0.36 : 1); b.label(a ? (a < 365 ? `${a} days` : `${a / 365} year${a > 365 ? "s" : ""}`) : "today", 0, a ? RY * r + 3 * px : 0, 0, { up: a ? 1 : 0, kind: a ? "soft" : "", rank: 2000 - a }); }
       const put: { c: At; z: number }[] = [];
       list.forEach(({ g, ago }, k) => {
         const z = Math.max(9 * px, (0.15 * Math.sqrt(g.ids.length)) / max), old = k === list.length - 1, r = Math.max(rad(ago), 0.13 + (z + 8 * px) / RY); let q = 0.75, far = -Infinity;
         for (let t = 0; t < 120; t++) { const a = 0.4 + (t / 120) * TAU, p = P(r, a), v = Math.min(...put.map((o) => Math.hypot((o.c[0] - p[0]) * 0.75, o.c[1] - p[1]) - o.z - z), 0.55) - 0.12 * Math.max(0, Math.cos(a)) ** 8; if (v > far) { far = v; q = a; } }
         const c = P(r, q); put.push({ c, z });
-        const from = P(0.13, q), l = Math.hypot(c[0] - from[0], c[1] - from[1]) || 1, e = Math.max(0, (l - z) / l);
+        const from = P(0.13, q), l = Math.hypot(c[0] - from[0], c[1] - from[1]) || 1, e = Math.max(0, (l - z * (old && s.flat ? 1.12 : 1)) / l);
         if (l > z) b.strand((t) => [lerp(from[0], c[0], t * e), lerp(from[1], c[1], t * e), 0], 1, old ? 1 : 0.45);
         // Its trail, fading behind it.
-        for (const [j, w] of [0.75, 0.5].entries()) if (l > z * 3) { const m: At = [lerp(from[0], c[0], 1 - (1 - w) * 0.55 * (j + 1) * 0.7), lerp(from[1], c[1], 1 - (1 - w) * 0.55 * (j + 1) * 0.7), 0]; b.trail((t) => [m[0] + z * w * Math.sin(t * TAU), m[1] + z * w * Math.cos(t * TAU), 0], 36, 0.22 - j * 0.07); }
-        b.fill(g.ids, Math.PI * z * z, (u, v) => [c[0] + z * Math.sqrt(u) * Math.sin(v * TAU), c[1] + z * Math.sqrt(u) * Math.cos(v * TAU), 0], { fine: 3.2, cells: [1, 40] }); if (old) b.strand((t) => [c[0] + z * 1.12 * Math.sin(t * TAU), c[1] + z * 1.12 * Math.cos(t * TAU), 0], 48, 1);
+        for (const [j, w] of [0.75, 0.5].entries()) if (l > z * 3 && !s.flat) { const m: At = [lerp(from[0], c[0], 1 - (1 - w) * 0.55 * (j + 1) * 0.7), lerp(from[1], c[1], 1 - (1 - w) * 0.55 * (j + 1) * 0.7), 0]; b.trail((t) => [m[0] + z * w * Math.sin(t * TAU), m[1] + z * w * Math.cos(t * TAU), 0], 36, 0.22 - j * 0.07); }
+        b.fill(g.ids, Math.PI * z * z, (u, v) => [c[0] + z * Math.sqrt(u) * Math.sin(v * TAU), c[1] + z * Math.sqrt(u) * Math.cos(v * TAU), 0], { fine: 3.2, cells: [1, 40] }); if (s.flat && !old) b.trail((t) => [c[0] + (z + 3 * px) * Math.sin(t * TAU), c[1] + (z + 3 * px) * Math.cos(t * TAU), 0], 60, 0.6, g.color ?? "ink"); if (old) b.strand((t) => [c[0] + z * 1.12 * Math.sin(t * TAU), c[1] + z * 1.12 * Math.cos(t * TAU), 0], 48, 1);
         b.label(old ? `${g.label}, ${some(Math.round(ago), "day")}` : name(g), c[0], c[1] - z - 4 * px, 0, { up: -1, kind: old ? "box" : "", rank: 3000 + g.ids.length + (old ? 1e6 : 0), ids: g.ids });
       });
       const old = list[list.length - 1];

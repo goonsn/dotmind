@@ -1,3 +1,4 @@
+import { KindIcon } from "./kind-icons.tsx";
 import { useMemo, useState } from "react";
 import { calledIn, groupNames, homeOf } from "../../shared/groups.ts";
 import { BODIES, PULSING, type BodyName, type DotForm, FORMS, type Look, ONES, RANGES, THEMES, inkOn, LINKS, type LinkStyle } from "../../shared/look.ts";
@@ -110,6 +111,7 @@ function Anatomy() {
       <Choices label="Forms" value={look.body} of={Object.entries(BODIES) as [BodyName, string][]} set={(body) => { setLook({ body, ...(["nerves", "spine", "eye", "lungs"].includes(body) && { limit: true }) }); setSight({ mix: 0 }); }} />
       {look.body === "brain" && <><div style={{ height: 6 }} /><Toggle label="Brain stem" on={look.stem} set={(stem) => setLook({ stem })} /></>}
       {look.body === "nerves" && <><div style={{ height: 6 }} /><Toggle label="Notes all over the back" on={look.back} set={(back) => setLook({ back })} /></>}
+      {look.body === "grown" && <p className="small">Chats fill the brain. Notes and files fill the stem and the spine. When one is full, a skeleton starts to grow around them.</p>}
       {look.body !== "brain" && (
         <>
           <h3>{pulses ? "Nerves" : "Detail"}</h3>
@@ -138,7 +140,7 @@ function Style() {
       <details>
         <summary>Dots</summary>
         <Choose label="Drawn as" value={look.dotForm} of={Object.entries(FORMS) as [DotForm, string][]} set={(dotForm) => setLook({ dotForm })} />
-        <Knob label="Glow" k="glow" /><Knob label="Depth" k="depth" />{!["brain", "spine", "nerves"].includes(look.body) && <Knob label="Empty dots" k="spare" />}<Knob label="Breathing" k="breathe" />
+        <Knob label="Glow" k="glow" /><Knob label="Depth" k="depth" />{!["brain", "spine", "nerves", "grown"].includes(look.body) && <Knob label="Empty dots" k="spare" />}<Knob label="Breathing" k="breathe" />
       </details>
       <details>
         <summary>Theme</summary>
@@ -170,6 +172,19 @@ const DIM_NAMES: Record<Dim, string> = { folder: "Project", year: "Year", month:
 const ORDERS: [Order, string][] = [["count", "Largest first"], ["date", "Date"], ["name", "Name"]];
 const picks = (form: boolean) => (Object.keys(KINDS) as KindName[]).filter((k) => !!kindOf(k).form === form).map((k) => [k, KINDS[k].name] as const);
 const FORM_KINDS = picks(true), ANSWERS = picks(false);
+
+/** A row of small drawings to pick from. The name of the chosen one, or of the one pointed at, stands beside the heading. */
+function Kinds({ label, of, value, set }: { label: string; of: typeof FORM_KINDS; value: KindName; set: (k: KindName) => void }) {
+  const [at, setAt] = useState<KindName | null>(null), shown = at ?? (of.some(([k]) => k === value) ? value : null);
+  return (
+    <>
+      <h3 className="named">{label}<span>{shown && KINDS[shown].name}</span></h3>
+      <div className={`choices kinds ${of.length === 9 ? "nine" : ""}`} role="group" aria-label={label} onMouseLeave={() => setAt(null)}>
+        {of.map(([k, name]) => <button key={k} title={`${name}: ${KINDS[k].ask}`} aria-label={name} aria-pressed={k === value} onMouseEnter={() => setAt(k)} onFocus={() => setAt(k)} onBlur={() => setAt(null)} onClick={() => set(k)}><KindIcon of={k} /></button>)}
+      </div>
+    </>
+  );
+}
 
 export function SightPanel({ told, onOver, shut, flip }: { told: { ask: string; answer: string }; onOver: (of: Set<number> | null) => void; shut: boolean; flip: () => void }) {
   const s = useApp((a) => a.sight), plain = useApp((a) => a.brain)!, all = useApp((a) => a.server!.folders), big = useGroups(), brain = big?.brain ?? plain, folders = big?.folders ?? all, filter = useApp((a) => a.view.filter), look = useApp((a) => a.look);
@@ -205,10 +220,9 @@ export function SightPanel({ told, onOver, shut, flip }: { told: { ask: string; 
           <label className="ends"><span>Anatomy</span><input type="range" min="0" max="1" step="0.01" value={s.mix} aria-label="From anatomy to dotsight" onChange={(e) => setSight({ mix: +e.target.value })} /><span>dotsight</span></label>
           {s.mix < 0.5 ? <Anatomy /> : (
             <>
-              <h3>Forms</h3>
-              <Choices three label="Forms" value={s.kind} of={FORM_KINDS} set={pick} />
-              <h3>Answers</h3>
-              <Choices three label="Answers" value={s.kind} of={ANSWERS} set={pick} />
+              <Choices label="2D or 3D" value={s.flat ? "2" : "3"} of={[["2", "2D"], ["3", "3D"]]} set={(v) => show({ flat: v === "2" })} />
+              <Kinds label="Forms" of={FORM_KINDS} value={s.kind} set={pick} />
+              <Kinds label="Answers" of={ANSWERS} value={s.kind} set={pick} />
               <Answer {...told} />
               <div style={{ height: 8 }} />
               {<Toggle label="Counts" on={s.counts} set={(counts) => show({ counts })} />}

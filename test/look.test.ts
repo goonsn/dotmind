@@ -14,9 +14,10 @@ import { act, understand } from "../server/intent.ts";
 import { fillSample } from "../server/sample.ts";
 import { Store } from "../server/store.ts";
 import { arrange, strings } from "../web/src/brain/arrange.ts";
-import { bodyOf } from "../web/src/brain/bodies.ts";
+import { FULL, bodyOf, grownBody } from "../web/src/brain/bodies.ts";
 import { bolts } from "../web/src/brain/bolts.ts";
 import { tracts } from "../web/src/brain/tracts.ts";
+import { charge } from "../web/src/brain/charge.ts";
 import { grow } from "../web/src/brain/tree.ts";
 
 const store = new Store(":memory:");
@@ -52,9 +53,35 @@ test("every graph places every entry inside the page", () => {
   }
 });
 
+test("every graph can also be drawn flat", () => {
+  for (const kind of Object.keys(KINDS) as (keyof typeof KINDS)[]) {
+    const a = arrange(data, folders, { ...SIGHT, on: true, kind, flat: true }, null, room), solid = arrange(data, folders, { ...SIGHT, on: true, kind }, null, room);
+    for (const l of [a.pos, a.lines]) assert.ok(l.every(Number.isFinite), `${kind} has a broken number`);
+    assert.ok(a.pos.every((v, i) => i % 3 !== 2 || Math.abs(v) < 0.01), `${kind} isn't flat`);
+    assert.equal(a.round, false, `${kind} would turn`);
+    assert.equal(a.on.reduce((n, v) => n + v, 0), solid.on.reduce((n, v) => n + v, 0), `${kind} shows other entries`);
+    for (let i = 0; i < a.on.length; i++) if (a.on[i]) assert.ok(Math.abs(a.pos[i * 3]) < 1.25 && Math.abs(a.pos[i * 3 + 1]) < 0.9, `${kind} runs off the page`);
+    assert.ok(a.labels.every((l) => Number.isFinite(l.x + l.y)) && a.answer.length > 5, `${kind} lost its words`);
+  }
+});
+
+test("lightning from a name gets to every one of its dots", () => {
+  const pos = Array.from({ length: 9000 }, (_, i) => Math.sin(i * 12.9898) * (i % 3 === 2 ? 0 : 1)), at = (n: number) => Array.from({ length: n }, (_, i) => i);
+  for (const n of [1, 2, 3, 50, 3000]) {
+    const c = charge([-1.2, 0, 0], at(n), pos, true), ends = new Set<string>();
+    assert.equal(c.met.size, n); assert.equal(c.line.length / 6, c.run.length / 4);
+    assert.ok(c.line.every(Number.isFinite) && c.run.every((v, k) => k % 4 > 1 || (v >= 0 && v <= 1)));
+    for (let k = 0; k < c.line.length; k += 6) ends.add([...c.line.slice(k + 3, k + 5)].map((v) => v.toFixed(4)).join());
+    if (n <= 1000) for (const i of at(n)) assert.ok(ends.has([pos[i * 3], pos[i * 3 + 1]].map((v) => Math.fround(v).toFixed(4)).join()), `${n}: dot ${i} was missed`);
+  }
+  // Dots that all lie on one spot can't be shared out, and must not go round forever.
+  assert.equal(charge([0, 0, 0], at(500), new Float32Array(1500).fill(0.4), false).met.size, 500);
+  assert.equal(charge([0, 0, 0], [], pos, true).met.size, 0);
+});
+
 test("graphs cope with nothing, and with a single entry", () => {
   const one = new Store(":memory:");
-  const run = () => { for (const kind of Object.keys(KINDS) as (keyof typeof KINDS)[]) { const a = arrange(one.brain(), one.folders(), { ...SIGHT, on: true, kind }, null, room); assert.ok(a.pos.every(Number.isFinite), kind); } };
+  const run = () => { for (const kind of Object.keys(KINDS) as (keyof typeof KINDS)[]) { const a = arrange(one.brain(), one.folders(), { ...SIGHT, on: true, kind }, null, room), b = arrange(one.brain(), one.folders(), { ...SIGHT, on: true, kind, flat: true }, null, room); assert.ok(a.pos.every(Number.isFinite) && b.pos.every(Number.isFinite) && b.lines.every(Number.isFinite), kind); } };
   run();
   one.add({ source: "written", sourceId: "1", speaker: "me", author: "You", ts: Date.now(), text: "Only this" } as any);
   assert.equal(one.brain().ids.length, 1);
@@ -97,7 +124,7 @@ test("folding two projects together leaves one group fewer", () => {
 test("every body has room for any number of entries", () => {
   for (const name of Object.keys(BODIES) as (keyof typeof BODIES)[]) for (const n of [900, 2800]) {
     const b = bodyOf(name, n);
-    assert.equal(b.pos.length, n * 3, name);
+    assert.ok(b.n >= n && b.pos.length === b.n * 3, name);
     for (const a of [b.pos, b.along, b.strands.a, b.strands.b, b.dust.pos, b.dust.speck]) assert.ok(a.every(Number.isFinite), name);
     assert.ok(b.reach > 0 && b.tall > 0 && b.wide > 0, name);
   }
@@ -115,6 +142,26 @@ test("the back holds notes only when it is switched on", () => {
   assert.equal(PLAIN.back, true);
   assert.ok(across(true) > 600);
   assert.equal(across(false), 0);
+});
+
+test("the growing body has a place for every entry, and gets bigger part by part", () => {
+  const count = (chats: number, notes: number) => { const b = grownBody(chats, notes), z = [0, 0, 0]; b.zone!.forEach((k) => z[k]++); assert.equal(b.pos.length, b.n * 3); assert.ok(b.pos.every(Number.isFinite) && b.along.every(Number.isFinite)); return { z, b }; };
+  for (const [chats, notes] of [[1, 0], [0, 1], [40, 7], [3000, 400], [12000, 90], [90, 12000], [30000, 26000]]) {
+    const { z } = count(chats, notes);
+    assert.ok(z[0] >= Math.min(chats, FULL.brain) && z[1] >= Math.min(notes, FULL.cord), "too little room");
+    assert.ok(z[0] + z[1] + z[2] >= chats + notes);
+    assert.equal(z[2] > 0, chats > FULL.brain || notes > FULL.cord, "the bones only start when something is full");
+  }
+  const tall = [[400, 40], [4000, 2000], [10000, 10000], [40000, 40000]].map(([c, m]) => count(c, m).b.tall);
+  for (let i = 1; i < tall.length; i++) assert.ok(tall[i] > tall[i - 1]);
+  const { b } = count(40000, 40000), lo = Math.min(...[0, 1].map((s) => b.pos.reduce((m, v, i) => (i % 3 === 1 && (b.pos[i - 1] < 0 ? 0 : 1) === s ? Math.min(m, v) : m), 9)));
+  assert.ok(lo < -b.tall * 0.45, "no feet");
+});
+
+test("the back is as round from the side as a body is", () => {
+  const b = bodyOf("nerves", 4000, true); let near = 9, far = -9;
+  for (let i = 0; i < b.n; i++) if (Math.abs(b.pos[i * 3]) < 0.3 && Math.abs(b.pos[i * 3 + 1] + 0.2) < 0.2) { near = Math.min(near, b.pos[i * 3 + 2]); far = Math.max(far, b.pos[i * 3 + 2]); }
+  assert.ok(far - near > 0.4, `only ${(far - near).toFixed(2)} deep`);
 });
 
 test("strings never point at a dot that isn't there", () => {

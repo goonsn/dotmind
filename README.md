@@ -25,6 +25,9 @@ There is an Android app with everything in it, and all your notes are on the pho
 The button with three sliders, top right on the Brain page, opens View: what shows, how it turns, and the switch for **dotsight**. Everything else is in dotsight, and changes while you watch.
 
 - **Form**: slide to Anatomy to pick a shape (brain, nervous system, heart, lungs, eye, cells, DNA and more), or to dotsight for the same dots as 30 graphs
+- **2D / 3D**: every graph can be drawn flat, with thin outlines, or as a solid thing to walk around
+- **Growing body**: a shape that starts as a few dots and builds itself as entries come in. AI chats fill the brain, notes and files the spinal cord and nerves, and after that a skeleton grows, bone by bone
+- **Hold a name** on the brain or a graph, and lightning runs from it to every entry it stands for
 - **Connections**: rows of dots between related entries, on from the start, or as strands or lightning
 - **Mix projects together**: every colour through the whole brain, or each project in its own part
 - **Colours**: how strong the project colours are, six themes, or your own colour for everything

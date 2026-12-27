@@ -115,7 +115,7 @@ export function Stage({ awake, trip, landed }: { awake: boolean; trip: Trip; lan
   // A flight goes through what is showing. Halfway between the two there is nothing to fly through.
   const goal = flying ? Math.round(sight.mix) : sight.mix;
   useEffect(() => { scene.current?.fly(flying); if (flying) { setHover(null); setWay(null); } }, [flying]);
-  const plan = JSON.stringify([sight.kind, sight.mode, sight.first, sight.firstOrder, sight.then, sight.thenOrder, sight.counts, sight.scatter, sight.unsorted, sight.keep, sight.merge, sight.split]);
+  const plan = JSON.stringify([sight.kind, sight.mode, sight.first, sight.firstOrder, sight.then, sight.thenOrder, sight.counts, sight.scatter, sight.flat, sight.unsorted, sight.keep, sight.merge, sight.split]);
   useEffect(() => { scene.current?.setSight({ ...sight, mix: goal }, matcher(brain, filter)); }, [plan, filter, data, shape]);
   useEffect(() => { scene.current?.setMix(goal); }, [goal]);
   useEffect(() => {
@@ -169,7 +169,7 @@ export function Stage({ awake, trip, landed }: { awake: boolean; trip: Trip; lan
       )}
       {!entry && !flying && !filming && <SlidersButton />}
       {PHONE && !entry && !filming && <SearchButton />}
-      {!entry && !flying && !filming && !empty && !broken && <FlyButton />}
+      {!entry && !flying && !filming && !empty && !broken && !(sight.flat && sight.mix >= 0.5) && <FlyButton />}
       {menu && !entry && !flying && !filming && <ViewMenu />}
       {!flying && !filming && !menu && !panel && !(PHONE && (entry || chat)) && <Tour />}
       {!flying && hover && hover.aim !== null && hover.aim !== entry && <PeekTip id={hover.aim} x={hover.x} y={hover.y} />}
