@@ -24,10 +24,12 @@ function Card({ id }: { id: number | null }) {
 export function Cockpit({ hear, scene }: { hear: React.RefObject<((a: Air) => void) | null>; scene: () => { steer(key: string, held: boolean): void; letGoKeys(): void } | null }) {
   const entry = useApp((a) => a.view.entry), title = useApp((a) => (a.sight.mix >= 0.5 ? kindOf(a.sight.kind).name : "Your brain")), big = useGroups(), folders = useApp((a) => a.server!.folders), sets = big?.folders ?? folders;
   const [cards, setCards] = useState<(number | null)[]>([null, null, null]), [inside, setInside] = useState<number | null>(null), [held, setHeld] = useState(false), [aim, setAim] = useState(false), [pace, setPace] = useState(1), [fresh, setFresh] = useState(true);
-  const boxes = useRef<(HTMLDivElement | null)[]>([]), names = useRef<HTMLDivElement>(null), slots = useRef<(number | null)[]>([null, null, null]), root = useRef<HTMLDivElement>(null);
+  const boxes = useRef<(HTMLDivElement | null)[]>([]), names = useRef<HTMLDivElement>(null), slots = useRef<(number | null)[]>([null, null, null]), root = useRef<HTMLDivElement>(null), fast = useRef(false);
+  fast.current = !fresh && held;
 
   useEffect(() => {
     hear.current = (a) => {
+      const { clientWidth: W, clientHeight: H } = root.current!, foot = H - (fast.current ? 16 : 132);
       // A card keeps its place in the list for as long as its dot is close.
       const s = slots.current, now = s.map((id) => (a.near.some((n) => n.id === id) ? id : null));
       for (const n of a.near) if (!now.includes(n.id)) { const i = now.indexOf(null); if (i >= 0) now[i] = n.id; }
@@ -35,11 +37,16 @@ export function Cockpit({ hear, scene }: { hear: React.RefObject<((a: Air) => vo
       now.forEach((id, i) => {
         const el = boxes.current[i], n = a.near.find((q) => q.id === id); if (!el) return;
         el.style.opacity = n ? String(Math.min(1, n.close * 1.6)) : "0";
-        if (n) el.style.transform = `translate(${(n.x + 16).toFixed(1)}px, ${(n.y - 12).toFixed(1)}px) scale(${(0.74 + n.close * 0.26).toFixed(3)})`;
+        if (!n) return;
+        // Cards stay in the window and clear of the keys. Near the right edge one stands on the other side of its dot.
+        const k = 0.74 + n.close * 0.26, w = 262 * k, x = n.x + 16 + w > W - 12 ? n.x - 16 - w : n.x + 16;
+        el.style.transform = `translate(${Math.max(12, x).toFixed(1)}px, ${Math.max(70, Math.min(foot - el.offsetHeight * k, n.y - 12)).toFixed(1)}px) scale(${k.toFixed(3)})`;
       });
       for (const n of a.names) {
         const el = names.current?.querySelector<HTMLElement>(`[data-id="${n.id}"]`); if (!el) continue;
-        el.style.opacity = n.seen.toFixed(2);
+        // A name that would be cut by the edge steps back.
+        const k = 0.7 + n.close * 0.9, half = (el.offsetWidth * k) / 2, out = Math.min(n.x - half - 10, W - 10 - n.x - half, n.y - 84, foot - 14 - n.y);
+        el.style.opacity = (n.seen * Math.max(0, Math.min(1, 1 + out / 30))).toFixed(2);
         if (n.seen > 0.01) el.style.transform = `translate(${n.x.toFixed(1)}px, ${n.y.toFixed(1)}px) translate(-50%, -50%) scale(${(0.7 + n.close * 0.9).toFixed(3)})`;
       }
       setInside(a.inside); setAim(a.aim !== null); setPace(a.pace);

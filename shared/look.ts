@@ -10,6 +10,8 @@ export type BodyName = keyof typeof BODIES;
 export const PULSING: BodyName[] = ["spine", "nerves", "heart", "neuron", "net"];
 export const FORMS = { round: "Round", square: "Square", diamond: "Diamond", ring: "Ring" } as const;
 export type DotForm = keyof typeof FORMS;
+export const LINKS = { strands: "Strands", dots: "Dots", lightning: "Lightning" } as const;
+export type LinkStyle = keyof typeof LINKS;
 
 /** Every setting in the look panel. An empty colour means "whatever reads best on its background". */
 export interface Look {
@@ -17,9 +19,11 @@ export interface Look {
   /** Notes all over the back of the nervous system, not only in the head and the spine. */
   back: boolean;
   /** Strings between related dots, without hovering. */
-  links: boolean; linkFaint: number; ties: boolean;
+  links: boolean; linkStyle: LinkStyle; linkFaint: number; ties: boolean;
   /** The name of every part, written beside it. */
   names: boolean;
+  /** Projects run into each other instead of each having its own part. With the names on, each still has its part. */
+  mixed: boolean;
   turning: boolean; limit: boolean; nerveStyle: "dots" | "lines";
   pulse: boolean; pulseSpeed: number; pulseEvery: number; nerveWidth: number; nerveFaint: number; nerveColor: string; pulseColor: string;
   dotSize: number; dotForm: DotForm; glow: number; depth: number; spare: number;
@@ -36,8 +40,8 @@ export interface Look {
   own: Record<string, string>;
 }
 export const PLAIN: Look = {
-  body: "brain", stem: false, back: true,
-  links: false, linkFaint: 0.3, ties: true, names: false,
+  body: "brain", stem: true, back: true,
+  links: true, linkStyle: "dots", linkFaint: 0.3, ties: true, names: false, mixed: true,
   turning: true, limit: false, nerveStyle: "dots",
   pulse: true, pulseSpeed: 1, pulseEvery: 3.4, nerveWidth: 1, nerveFaint: 0.3, nerveColor: "", pulseColor: "",
   dotSize: 1, dotForm: "round", glow: 1, depth: 1, spare: 1,
@@ -82,16 +86,19 @@ export function cleanLook(raw: any, base: Look = PLAIN): Look {
   if (!raw || typeof raw !== "object") return out;
   if (Object.hasOwn(BODIES, raw.body)) out.body = raw.body;
   if (Object.hasOwn(FORMS, raw.dotForm)) out.dotForm = raw.dotForm;
+  if (Object.hasOwn(LINKS, raw.linkStyle)) out.linkStyle = raw.linkStyle;
   if (Object.hasOwn(PALETTES, raw.palette)) out.palette = raw.palette;
   if (raw.nerveStyle === "dots" || raw.nerveStyle === "lines") out.nerveStyle = raw.nerveStyle;
-  for (const k of ["pulse", "stem", "back", "links", "turning", "limit", "ties", "names", "oneAll"]) if (typeof raw[k] === "boolean") out[k] = raw[k];
+  for (const k of ["pulse", "stem", "back", "links", "turning", "limit", "ties", "names", "mixed", "oneAll"]) if (typeof raw[k] === "boolean") out[k] = raw[k];
   for (const [k, [lo, hi]] of Object.entries(RANGES)) if (Number.isFinite(raw[k])) out[k] = Math.max(lo, Math.min(hi, raw[k]));
   for (const k of ["page", "menu", "chat", "mark"]) if (HEX.test(raw[k])) out[k] = raw[k].toLowerCase();
   for (const k of ["text", "lines", "nerveColor", "pulseColor", "one"]) if (raw[k] === "" || HEX.test(raw[k])) out[k] = raw[k].toLowerCase();
   if (raw.own && typeof raw.own === "object") out.own = Object.fromEntries(Object.entries(raw.own).filter(([k, v]) => /^-?\d{1,2}$/.test(k) && HEX.test(String(v))));
   return out;
 }
-export const parseLook = (text: string): Look => { try { return cleanLook(JSON.parse(text)); } catch { return cleanLook(null); } };
+/** A look saved before 0.7 knows nothing of mixed projects. It takes on the new connections once and keeps everything else. */
+const renew = (raw: any) => (raw && typeof raw === "object" && !("mixed" in raw) ? { ...raw, stem: true, links: true, linkStyle: "dots", mixed: true } : raw);
+export const parseLook = (text: string): Look => { try { return cleanLook(renew(JSON.parse(text))); } catch { return cleanLook(null); } };
 /** The look as it is drawn. While one colour is on, it takes the place of the others, which come back when it goes off. */
 export function worn(l: Look): Look & { rest: string } {
   if (!l.one) return { ...l, rest: "" };

@@ -147,7 +147,7 @@ function Nav() {
         )}
         <div className={`status ${w || imp || sorting || ready ? "busy" : ""}`} aria-live="polite">
           <i />
-          <span>{imp ? `Bringing in ${num(imp.done)} of ${num(imp.total)}` : sorting ? <><b>Claude Opus</b> {sorting.stage === "folders" ? "is choosing folders" : `${sorting.stage === "chats" ? "sorting" : "writing notes"}, ${num(sorting.done)} of ${num(sorting.total)}`}</> : w ? <><b>{w.agent}</b> {w.doing}</> : idle}</span>
+          <span>{imp ? `Bringing in ${num(imp.done)} of ${num(imp.total)}` : sorting ? <><b>Claude Opus</b> {sorting.stage === "folders" ? "is choosing folders" : `${sorting.stage === "chats" ? "sorting" : "writing notes"}, ${num(sorting.done)} of ${num(sorting.total)}`}</> : w ? <><b>{w.agent}</b> {w.doing}</> : ready ? idle : <button className="link" onClick={() => go({ screen: "connections" })}>{ai === "none" ? "Connect an AI" : idle}</button>}</span>
         </div>
       </div>
     </nav>

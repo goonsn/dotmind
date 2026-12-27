@@ -103,15 +103,15 @@ export function Stage({ awake, trip, landed }: { awake: boolean; trip: Trip; lan
   // An open note needs the room the menu takes in a small window. The menu folds away for it and comes back after.
   const crowded = !!entry && size.w < 1080, [asked, setAsked] = useState(false), closed = shut || (crowded && !asked);
   useEffect(() => { if (!crowded) setAsked(false); }, [crowded]);
-  const panel = sight.on && !closed, wide = size.w > 560;
-  useEffect(() => { scene.current?.setEdges(PHONE ? { l: 14, r: 14, t: 78, b: entry ? size.h * 0.6 + 8 : menu || panel ? size.h * 0.56 + 8 : chat ? size.h * 0.67 : 136 } : flying ? { l: 0, r: entry && size.w > 760 ? 400 : 0, t: 0, b: 0 } : { l: !wide ? 24 : panel ? 304 : crowded ? 24 : 240, r: entry && size.w > 760 ? 412 : menu && wide ? 306 : 42, t: 62, b: 96 }); }, [flying, panel, wide, menu, crowded, !entry, size.w > 760, chat, size.h]);
+  const panel = sight.on && !closed, wide = size.w > 560, fold = !PHONE && size.w < (menu ? 1000 : 700);
+  useEffect(() => { scene.current?.setEdges(PHONE ? { l: 14, r: 14, t: 78, b: entry ? size.h * 0.6 + 8 : menu || panel ? size.h * 0.56 + 8 : chat ? size.h * 0.67 : 136 } : flying ? { l: 0, r: entry && size.w > 760 ? 400 : 0, t: 0, b: 0 } : { l: !wide ? 24 : panel ? 304 : crowded || fold ? 24 : 258, r: entry && size.w > 760 ? 412 : menu && wide ? 306 : 42, t: 62, b: 96 }); }, [flying, panel, wide, fold, menu, crowded, !entry, size.w > 760, chat, size.h]);
 
   // Colours and counts matter to the layout, names only to labels.
   const big = useHeld(useGroups(), flying), data = big?.brain ?? brain, sets = big?.folders ?? folders;
   const shape = sets.map((f) => `${f.id}:${f.color}:${f.count}:${f.name}`).join();
   const paint = `${look.palette}${look.one}${look.oneAll}${JSON.stringify(look.own)}${look.page}${look.vivid}`;
   const tint = sight.tint, even = sight.size, newest = sight.newest;
-  useEffect(() => { scene.current?.setData(data, sets, tinting(data, sets, tint), newest, even); }, [data, shape, paint, look.body, look.stem, look.back, tint, newest, even]);
+  useEffect(() => { scene.current?.setData(data, sets, tinting(data, sets, tint), newest, even); }, [data, shape, paint, look.body, look.stem, look.back, look.mixed && !look.names, tint, newest, even]);
   // A flight goes through what is showing. Halfway between the two there is nothing to fly through.
   const goal = flying ? Math.round(sight.mix) : sight.mix;
   useEffect(() => { scene.current?.fly(flying); if (flying) { setHover(null); setWay(null); } }, [flying]);
@@ -121,7 +121,7 @@ export function Stage({ awake, trip, landed }: { awake: boolean; trip: Trip; lan
   useEffect(() => {
     const m = over !== null ? (i: number) => data.folder[i] === over : some ? (i: number) => some.has(i) : matcher(brain, filter);
     scene.current?.setLit(m && ((i) => (m(i) ? 1 : 0)));
-  }, [data, shape, paint, look.body, look.stem, look.back, tint, newest, even, filter, over, some]);
+  }, [data, shape, paint, look.body, look.stem, look.back, look.mixed && !look.names, tint, newest, even, filter, over, some]);
   const known = useMemo(() => new Map<number, number[]>(), [brain]);
   useEffect(() => {
     if (!entry) { scene.current?.select(null); return; }
@@ -162,7 +162,7 @@ export function Stage({ awake, trip, landed }: { awake: boolean; trip: Trip; lan
         <>
           {past ? <PastHeading /> : <Heading>{sight.on && closed && !crowded && goal > 0.5 && <Answer {...told} />}</Heading>}
           {!brain.ids.length && <p className="center soft boxed"><span>No projects in this space yet. Choose them at the bottom of the menu.</span></p>}
-          <div className="under" inert={panel || crowded}><FolderKey onOver={onOver} /></div>
+          <div className="under" inert={panel || crowded}><FolderKey onOver={onOver} fold={fold} /></div>
           {sight.on && <SightPanel told={told} onOver={setSome} shut={closed} flip={() => (crowded && !shut ? setAsked(!asked) : set({ shut: !shut }))} />}
           <TimeMachine />
         </>

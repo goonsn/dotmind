@@ -6,9 +6,10 @@ import type { Sight } from "../../../shared/sight.ts";
 import type { BrainData, Folder } from "../../../shared/types.ts";
 import { type Arrangement, type Ink, type Tinting, type Way, warm, arrange, strings } from "./arrange.ts";
 import { type Body, bodyOf, nearest } from "./bodies.ts";
-import { regions } from "./shape.ts";
+import { random, regions } from "./shape.ts";
 import { tracts } from "./tracts.ts";
-import { type Bolts, bolts } from "./bolts.ts";
+import { type Bolts, bolts, strands } from "./bolts.ts";
+import { KNOTS, ROUND, streams, within } from "./streams.ts";
 import { PHONE } from "../device.ts";
 
 // Where a dot is: on its way between two bodies, between two arrangements, or between the body and the arrangement.
@@ -30,7 +31,7 @@ const PLACE = /* glsl */ `
   }`;
 const VERT = /* glsl */ `
   ${PLACE}
-  uniform float uNear, uClose, uDot, uAlt, uAltWas, uBare, uSpare, uDeep, uAway, uFly, uAlone; uniform bool uHalo;
+  uniform float uNear, uClose, uDot, uAlt, uAltWas, uBare, uSpare, uDeep, uAway, uFly, uAlone, uThin, uMixed, uCss; uniform bool uHalo; attribute float inner;
   varying vec3 vCol; varying float vA, vPx;
   void main() {
     float k, mv, sw;
@@ -41,7 +42,7 @@ const VERT = /* glsl */ `
     vec4 view = modelViewMatrix * vec4(p, 1.);
     float depth = smoothstep(-uDist - .62, -uDist + .5, view.z);
     float beat = beatAt(kind.w) * uBeat * (1. - k);
-    float body = uDot * mix(mix(.15, .25, uBare) * uSpare, mix(.2, .35, lit) * part.x, real) * mix(was, 1., mv) * here;
+    float body = uDot * mix(mix(.15, .25, uBare) * uSpare, mix(.2, .35, lit) * part.x, real) * mix(was, 1., mv) * here * mix(1., .46, inner * uThin * (1. - state.z)) * mix(1., .72, uMixed * real);
     float laid = real * part.x * mix(uAltWas * part.z, uAlt * part.y, sw);
     float size = mix(body * 1.25 * uNear, laid * min(uClose, .85), k) * (1. + pulse * .9 + sel * 1.4 + beat * .5) * (1. + .8 * uAlone * lit * real * (1. - sel));
     // With a note open, what has nothing to do with it goes into the page.
@@ -62,6 +63,8 @@ const VERT = /* glsl */ `
     if (!uHalo) gl_PointSize = max(gl_PointSize, mix(mix(1.9, 4.2 * step(.0001, body), here), 2.2 * step(.0001, laid), k) * real * born);
     // The nearest ones never cover what is behind them.
     if (!uHalo) gl_PointSize = min(gl_PointSize, mix(uPx * uDot * mix(1.15, 9., uFly), mix(9999., uPx * uAlt * 5., uFly), k));
+    // Mixed ones stay fine when you come close, so the connections between them can be seen.
+    if (!uHalo) { float most = 4.6 * uCss; gl_PointSize = mix(gl_PointSize, min(gl_PointSize, most) + max(0., gl_PointSize - most) * .2, uMixed * real * (1. - k) * (1. - uFly) * (1. - sel)); }
     vPx = gl_PointSize;
     if (born <= 0. || gone > .97 || (size <= 0. && (real < .5 || k > .02)) || uAway * real * state.x > .5 || (uHalo && vA < .02)) gl_Position = vec4(2., 2., 2., 1.);
   }`;
@@ -160,6 +163,142 @@ const STRING = /* glsl */ `
     if (view.z < -.04) gl_Position.z = back.z / back.w * gl_Position.w;
   }`;
 
+/** Every connection as a fine strand. Thicker close by and at its ends, thinner far off and in the middle. */
+const FIBRE = /* glsl */ `
+  attribute vec3 a, b; attribute vec4 fibre; attribute vec2 run;
+  uniform sampler2D uState, uTint; uniform float uDist, uDepth, uFly, uReach, uPx, uThick;
+  varying float vA, vV, vHalf; varying vec3 vC;
+  vec3 hue(float i) { int o = int(i + .5); return texelFetch(uTint, ivec2(o & 1023, o >> 10), 0).rgb; }
+  float lit(float i) { int o = int(i + .5); return texelFetch(uState, ivec2(o & 1023, o >> 10), 0).r; }
+  void main() {
+    float here = smoothstep(fibre.z - .05, fibre.z, uReach), on = min(lit(fibre.x), lit(fibre.y)), s = mix(run.x, run.y, position.x);
+    vec4 va = modelViewMatrix * vec4(a, 1.), vb = modelViewMatrix * vec4(b, 1.);
+    if (here < .01 || on < .21 || max(va.z, vb.z) > -.02) { gl_Position = vec4(2., 2., 2., 1.); return; }
+    vec2 d = vb.xy / -vb.z - va.xy / -va.z; d = length(d) > 1e-7 ? normalize(d) : vec2(1., 0.);
+    vec4 p = mix(va, vb, position.x);
+    float depth = smoothstep(-uDist - .62, -uDist + .5, mix(p.z, -length(p.xyz), uFly)), end = pow(abs(s * 2. - 1.), 4.);
+    float wide = mix(.34, .62, depth) * (1. + .55 * end) * uThick;
+    // Thinner than a pixel is drawn as a fainter pixel, so a fine strand never breaks up into steps.
+    vA = smoothstep(.2, 1., on) * here * min(1., wide * 2.) * mix(mix(1., .2 + .8 * depth, min(1., uDepth)) * mix(.62, 1., end), depth * depth, uFly);
+    vHalf = max(.5, wide); vV = position.y * (vHalf + 1.); vC = mix(hue(fibre.x), hue(fibre.y), smoothstep(.15, .85, s));
+    p.xy += vec2(-d.y, d.x) * vV * -p.z / uPx;
+    gl_Position = projectionMatrix * p;
+    vec4 back = projectionMatrix * (p - vec4(0., 0., .035 * smoothstep(.04, .3, -p.z), 0.));
+    gl_Position.z = back.z / back.w * gl_Position.w;
+  }`;
+const FIBRE_FILL = /* glsl */ `
+  varying float vA, vV, vHalf; varying vec3 vC; uniform float uOn;
+  void main() {
+    float a = clamp(vHalf - abs(vV) + .5, 0., 1.) * min(1., vA * uOn);
+    if (a < .003) discard;
+    gl_FragColor = vec4(vC, a);
+  }`;
+/** Lets most spots trade places, so the projects run into each other and only lean towards a part of their own. */
+function mingled(own: Int16Array) {
+  const out = own.slice(), rnd = random(77), go: number[] = [];
+  for (let i = 0; i < out.length; i++) if (rnd() < 0.72) go.push(i);
+  for (let k = go.length - 1; k > 0; k--) { const j = Math.floor(rnd() * (k + 1)), a = go[k], b = go[j], v = out[a]; out[a] = out[b]; out[b] = v; }
+  return out;
+}
+/** Rows of fine dots from entry to entry with now and then one on its way, and the signals in the stem. */
+const STREAM = /* glsl */ `
+  attribute float seed; attribute float tone; attribute vec2 ends, pass;
+  uniform sampler2D uState, uTint; uniform highp sampler2D uWays; uniform float uFlow, uDist, uDepth, uFly, uPx, uThick, uOn, uCalm; uniform vec3 uInk, uPage;
+  varying vec3 vC; varying float vA, vPx, vCore, vGlow;
+  vec3 hue(float i) { int o = int(i + .5); return texelFetch(uTint, ivec2(o & 1023, o >> 10), 0).rgb; }
+  float lit(float i) { int o = int(i + .5); return texelFetch(uState, ivec2(o & 1023, o >> 10), 0).r; }
+  vec4 knot(int k) { int o = int(position.x + .5) * ${KNOTS} + clamp(k, 0, ${KNOTS - 1}); return texelFetch(uWays, ivec2(o & 1023, o >> 10), 0); }
+  float odd(float n) { return fract(sin(seed * 917.3 + n * 78.233) * 43758.5453); }
+  void main() {
+    // How far the signal's own time has run: it is on its way up to pass.y, and then the tunnel rests.
+    float turn = fract(pass.x + uFlow * position.z), every = ${ROUND.toFixed(1)} / max(1., position.z), stem = step(.5, tone) * step(tone, 2.7), head = step(1.5, tone);
+    float s = mix(position.y, min(1., turn / max(.0001, pass.y)), head), on = min(lit(ends.x), lit(ends.y));
+    float x = s * ${(KNOTS - 1).toFixed(1)}, f = fract(x); int k = int(x);
+    vec4 a = knot(k - 1), b = knot(k), c = knot(k + 1), d = knot(k + 2);
+    vec3 p = .5 * (2. * b.xyz + (c.xyz - a.xyz) * f + (2. * a.xyz - 5. * b.xyz + 4. * c.xyz - d.xyz) * f * f + (3. * b.xyz - a.xyz - 3. * c.xyz + d.xyz) * f * f * f);
+    // Everyone keeps a little to one side, so dots with the same way never line up.
+    p += (vec3(odd(1.), odd(2.), odd(3.)) - .5) * mix(.006, 0., stem) * sin(s * 3.14159);
+    vec4 view = modelViewMatrix * vec4(p, 1.);
+    float depth = smoothstep(-uDist - .62, -uDist + .5, mix(view.z, -length(view.xyz), uFly));
+    // It comes up slowly, goes again and comes back, each in its own time.
+    float wave = .5 + .5 * sin(6.28318 * (uFlow * floor(mix(.13, .42, odd(4.)) * ${ROUND.toFixed(1)}) + odd(5.))), seen = mix(smoothstep(.12, .8, wave), .75, uCalm);
+    vA = smoothstep(.2, 1., on) * smoothstep(0., .1, s) * smoothstep(1., mix(.88, .95, stem), s) * mix(mix(1., .3 + .7 * depth, min(1., uDepth)), depth, uFly) * uOn;
+    // What a signal leaves behind stays where it was, bright at first and then slowly going out.
+    float ago = fract(turn - position.y * pass.y) * every, after = step(.5, position.z) * (1. - head) * mix(exp(-ago * .8), .62 * exp(-ago * 5.) + .38 * exp(-ago * 1.15), stem) * smoothstep(1., .8, ago / every);
+    // Mixed colours keep their strength instead of going grey halfway.
+    vec3 u = hue(ends.x), v = hue(ends.y), m = mix(u, v, smoothstep(.3, .7, s));
+    vec3 G = vec3(.3, .59, .11); float g = dot(m, G), have = length(m - g), want = mix(length(u - dot(u, G)), length(v - dot(v, G)), smoothstep(.3, .7, s));
+    m = clamp(g + (m - g) * min(2., want / max(have, .001)), 0., 1.);
+    vC = mix(mix(m, uInk, .35 * head), mix(uPage, uInk, max(.62, max(head, exp(-ago * 7.)) * .92)), stem * step(fract(tone), .1));
+    float px = uThick / .6, big = mix(.8, 1.35, odd(6.) * odd(6.)) * (.75 + .25 * seen), near = uPx / max(.02, -view.z);
+    vCore = big * clamp(.0044 * near, 1.35 * px * mix(.8, 1.12, depth), 2.7 * px);
+    // The tunnel itself is thinner than anything in it and hardly there.
+    vCore *= mix(.85, 1.45, max(after * .5, head));
+    vCore = mix(vCore, clamp(.0026 * near, .8 * px, 1.7 * px) * (1. + .5 * after), stem);
+    vCore = mix(vCore, clamp(.0072 * near, 2. * px, 4.6 * px), head * stem);
+    vGlow = vA * stem * max(.06 * after, .14 * head * step(turn, pass.y));
+    vA *= mix(mix(.3 + .55 * seen + .7 * after, step(turn, pass.y) * 1.5, head), mix(.1 + .4 * after, step(turn, pass.y) * .95, head), stem);
+    vPx = (vCore + 1.) * mix(1., mix(1. + 2.6 * smoothstep(.02, .2, after), 3.4, head), stem);
+    gl_PointSize = vPx;
+    gl_Position = projectionMatrix * view;
+    if (vA < .01 || view.z > -.03) gl_Position = vec4(2., 2., 2., 1.);
+  }`;
+/** Dots, and round a signal and what it leaves behind a soft shine. */
+const SIGNAL_FILL = /* glsl */ `
+  varying vec3 vC; varying float vA, vPx, vCore, vGlow;
+  void main() {
+    float r = length(gl_PointCoord - .5) * vPx, q = r / vPx;
+    float a = max(clamp(vCore * .5 + .5 - r, 0., 1.) * min(1., vA), vGlow * max(0., exp(-q * q * 18.) - .011));
+    if (a < .004) discard;
+    gl_FragColor = vec4(vC, a);
+  }`;
+const STREAM_FILL = /* glsl */ `
+  varying vec3 vC; varying float vA, vPx;
+  void main() {
+    float a = clamp(vPx * .5 - length(gl_PointCoord - .5) * vPx, 0., 1.) * min(1., vA);
+    if (a < .004) discard;
+    gl_FragColor = vec4(vC, a);
+  }`;
+/** What one entry is connected to: strong where it leaves the entry, finer towards the other end. */
+const TIE = /* glsl */ `
+  attribute vec3 a, b, dye, dyed; attribute vec2 run; uniform float uPx, uThick; varying float vV, vHalf, vS; varying vec3 vC;
+  void main() {
+    vec4 va = modelViewMatrix * vec4(a, 1.), vb = modelViewMatrix * vec4(b, 1.);
+    if (max(va.z, vb.z) > -.02) { gl_Position = vec4(2., 2., 2., 1.); return; }
+    vec2 d = vb.xy / -vb.z - va.xy / -va.z; d = length(d) > 1e-7 ? normalize(d) : vec2(1., 0.);
+    vec4 p = mix(va, vb, position.x);
+    vS = mix(run.x, run.y, position.x); vC = mix(dye, dyed, position.x);
+    vHalf = max(.5, mix(1.05, .55, smoothstep(0., .9, vS)) * uThick); vV = position.y * (vHalf + 1.);
+    p.xy += vec2(-d.y, d.x) * vV * -p.z / uPx;
+    gl_Position = projectionMatrix * p;
+  }`;
+const TIE_FILL = /* glsl */ `
+  varying float vV, vHalf, vS; varying vec3 vC; uniform float uOn; uniform vec3 uInk;
+  void main() {
+    float a = clamp(vHalf - abs(vV) + .5, 0., 1.) * smoothstep(0., .04, uOn - vS);
+    if (a < .004) discard;
+    // The end still on its way is bright, so you see where it is going.
+    gl_FragColor = vec4(mix(vC, uInk, .75 * smoothstep(.22, 0., uOn - vS) * step(uOn, 1.)), a * .92);
+  }`;
+/** The same as separate dots that come up one after the other from the entry outwards. */
+const TREK = /* glsl */ `
+  attribute vec3 mid, far, dye, dyed, own; uniform float uPx, uThick, uOn, uFlow, uCalm; varying vec3 vC; varying float vA, vPx;
+  void main() {
+    float s = own.x, u = 1. - s, n = own.y;
+    vec3 p = u * u * position + 2. * u * s * mid + s * s * far;
+    vec3 side = fract(sin(n * vec3(917.3, 431.7, 283.1)) * 43758.5453) - .5;
+    p += side * .16 * distance(position, far) * sin(s * 3.14159) * .35;
+    vec4 view = modelViewMatrix * vec4(p, 1.);
+    float wave = .5 + .5 * sin(6.28318 * (uFlow * floor(60. + 90. * side.x) + n)), seen = mix(mix(.35, 1., smoothstep(.1, .7, wave)), .9, uCalm);
+    vA = smoothstep(0., .06, s) * smoothstep(1., .94, s) * smoothstep(0., .04, uOn - s) * seen;
+    vC = mix(dye, dyed, s); float px = uThick / .6;
+    gl_PointSize = (.85 + .5 * abs(side.y) * 2.) * clamp(.0085 * uPx / max(.02, -view.z), 2. * px, 4.2 * px) + 1.; vPx = gl_PointSize;
+    gl_Position = projectionMatrix * view;
+    if (vA < .01 || view.z > -.03) gl_Position = vec4(2., 2., 2., 1.);
+  }`;
+/** A box from one end of a short piece to the other, as wide as its shader says. */
+const boxes = () => { const g = new THREE.InstancedBufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute([0, -1, 0, 1, -1, 0, 1, 1, 0, 0, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]); g.instanceCount = 0; return g; };
+
 // The fine grain that fills an arrangement. Every speck belongs to an entry: it swells out of it, and dims with it.
 const SAND = /* glsl */ `
   attribute vec3 seat, face, hue; attribute vec2 seed; attribute float owner;
@@ -207,13 +346,15 @@ const STROKE = /* glsl */ `
 /** A connection that is struck: bright and thicker for a moment, running from one end to the other. */
 const STRIKE = /* glsl */ `
   attribute vec3 a, b; attribute vec4 hit; attribute vec2 force; attribute vec3 hue;
-  uniform float uPx, uThick, uFly; varying vec3 vC; varying float vA;
+  uniform float uPx, uThick, uFly, uSoft; varying vec3 vC; varying float vA;
   void main() {
     vec4 va = modelViewMatrix * vec4(a, 1.), vb = modelViewMatrix * vec4(b, 1.), p = mix(va, vb, position.x);
     float s = mix(hit.x, hit.y, position.x), f = mix(force.x, force.y, position.x), age = hit.z;
     // It leaps across, flashes twice more on the same way, and is gone.
     float head = age / .16, lead = 1. - smoothstep(head - .02, head + .02, s), flash = age < .16 ? .85 : max(exp(-(age - .16) * 5.) * step(age, .8), max(.9 * exp(-abs(age - .32) * 24.), .7 * exp(-abs(age - .47) * 24.)));
     vA = lead * flash * f * hit.w; vC = hue;
+    // On a smooth strand it is a light that glides from one end to the other.
+    if (uSoft > .5) { float at = age / .85 * 1.5 - .1, back = at - s; vA = smoothstep(-.03, .02, back) * exp(-max(back, 0.) * 5.) * hit.w; }
     vec2 d = vb.xy / -vb.z - va.xy / -va.z; d = length(d) > 1e-7 ? normalize(d) : vec2(1., 0.);
     float half_ = (f > .8 ? 1.05 : .7) * uThick * -p.z / uPx;
     p.xy += vec2(-d.y, d.x) * position.y * half_ + d * (position.x - .5) * half_;
@@ -249,6 +390,12 @@ interface Sand { soft: boolean; points: THREE.Points; on: { value: number }; out
 
 /** From afar only the connections that rank low are drawn, spread evenly over all of them. */
 const rankOf = (i: number) => ((i * 0.61803399) % 1) * 0.94 + 0.03;
+/** For smooth lines the ones that lead somewhere come first: those between two projects, then the longer ones. */
+function ranks(pairs: number[], long: Float32Array, folder: ArrayLike<number>) {
+  const n = long.length, most = long.reduce((a, b) => Math.max(a, b), 1e-6), score = Float32Array.from(long, (l, i) => rankOf(i) - 0.9 * (l / most) - (folder[pairs[i * 2]] !== folder[pairs[i * 2 + 1]] ? 0.35 : 0)), out = new Float32Array(n);
+  [...score.keys()].sort((a, b) => score[a] - score[b]).forEach((i, k) => { out[i] = (k / Math.max(1, n - 1)) * 0.94 + 0.03; });
+  return out;
+}
 
 export class BrainScene {
   private gl: THREE.WebGLRenderer;
@@ -257,12 +404,12 @@ export class BrainScene {
   private rig = new THREE.Group();
   private geo = new THREE.BufferGeometry();
   private uni = {
-    uTime: { value: 0 }, uGrow: { value: 0 }, uMove: { value: 1 }, uMix: { value: 0 }, uSwap: { value: 1 }, uSplit: { value: 0 }, uBreathe: { value: 1 }, uPx: { value: 1 }, uDist: { value: 5 }, uDepth: { value: 1 },
+    uTime: { value: 0 }, uThin: { value: 0 }, uMixed: { value: 0 }, uCss: { value: 1 }, uGrow: { value: 0 }, uMove: { value: 1 }, uMix: { value: 0 }, uSwap: { value: 1 }, uSplit: { value: 0 }, uBreathe: { value: 1 }, uPx: { value: 1 }, uDist: { value: 5 }, uDepth: { value: 1 },
     uFront: { value: 0 }, uGap: { value: 3 }, uBeat: { value: 0 }, uPage: { value: new THREE.Vector3() }, uInk: { value: new THREE.Vector3(1, 1, 1) }, uPulse: { value: new THREE.Vector3(1, 1, 1) },
-    uNear: { value: 1 }, uClose: { value: 1 }, uFly: { value: 0 }, uReach: { value: 0.3 }, uDot: { value: 0.03 }, uAlt: { value: 0.01 }, uAltWas: { value: 0.01 }, uBare: { value: 0 }, uSpare: { value: 1 }, uForm: { value: 0 }, uGlow: { value: 0.3 }, uLight: { value: 0 },
+    uNear: { value: 1 }, uClose: { value: 1 }, uFly: { value: 0 }, uReach: { value: 0.3 }, uFlow: { value: 0 }, uCalm: { value: 0 }, uWays: { value: null as THREE.DataTexture | null }, uSoft: { value: 0 }, uDot: { value: 0.03 }, uAlt: { value: 0.01 }, uAltWas: { value: 0.01 }, uBare: { value: 0 }, uSpare: { value: 1 }, uForm: { value: 0 }, uGlow: { value: 0.3 }, uLight: { value: 0 },
     uAway: { value: 0 }, uAlone: { value: 0 }, uWide: { value: 1 }, uThick: { value: 1 }, uDeep: { value: 0 }, uStir: { value: 0 }, uOwn: { value: 1 }, uGrain: { value: 0.0026 }, uHush: { value: 1 }, uState: { value: null as THREE.DataTexture | null }, uTint: { value: null as THREE.DataTexture | null }, uFaint: { value: 0.24 }, uShow: { value: 0 }, uSpeck: { value: 1 }, uBeatOn: { value: 1 }, uNerve: { value: new THREE.Vector3(1, 1, 1) },
   };
-  private links: THREE.LineSegments; private ties: THREE.LineSegments;
+  private links: THREE.Mesh; private ties: THREE.Mesh; private fibres: THREE.Mesh;
   private wider = 0; private strings: THREE.LineSegments; private pairs: number[] | null = null;
   private nerves: THREE.Mesh | null = null;
   private dust: THREE.Points;
@@ -358,15 +505,18 @@ export class BrainScene {
       fragmentShader: "varying vec4 vInk; uniform float uOn; void main(){ gl_FragColor = vec4(vInk.rgb, vInk.a * uOn); }",
     }));
     this.drawn.renderOrder = 2;
-    this.links = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, depthTest: false, uniforms: { uOn: { value: 0 }, uInk: uniforms.uInk },
-      vertexShader: "attribute float along; attribute vec3 dye; varying float v; varying vec3 vC; void main(){ v = along; vC = dye; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }",
-      fragmentShader: "varying float v; varying vec3 vC; uniform float uOn; void main(){ if (v > uOn) discard; gl_FragColor = vec4(vC, .85); }",
-    }));
-    this.links.renderOrder = 5;
-    this.ties = new THREE.LineSegments(new THREE.BufferGeometry(), (this.links.material as THREE.ShaderMaterial).clone());
-    (this.ties.material as THREE.ShaderMaterial).uniforms.uInk = uniforms.uInk; this.ties.renderOrder = 5; this.ties.visible = false;
-    for (const o of [core, halo, this.strings, this.struck, this.drawn, this.links, this.ties]) { o.frustumCulled = false; this.rig.add(o); }
+    this.fibres = new THREE.Mesh(boxes(), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { ...uniforms, uOn: { value: 0 } }, vertexShader: FIBRE, fragmentShader: FIBRE_FILL }));
+    this.fibres.renderOrder = 1; this.fibres.visible = false;
+    this.flow = new THREE.Points(new THREE.BufferGeometry(), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { ...uniforms, uOn: { value: 0 } }, vertexShader: STREAM, fragmentShader: SIGNAL_FILL }));
+    this.flow.renderOrder = 1; this.flow.visible = false;
+    const tie = () => {
+      const own = { ...uniforms, uOn: { value: 0 } }, line = new THREE.Mesh(boxes(), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, depthTest: false, side: THREE.DoubleSide, uniforms: own, vertexShader: TIE, fragmentShader: TIE_FILL }));
+      const trek = new THREE.Points(new THREE.BufferGeometry(), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, depthTest: false, uniforms: own, vertexShader: TREK, fragmentShader: STREAM_FILL }));
+      trek.frustumCulled = false; trek.renderOrder = 5; line.add(trek); return line;
+    };
+    this.links = tie(); this.links.renderOrder = 5;
+    this.ties = tie(); this.ties.renderOrder = 5; this.ties.visible = false;
+    for (const o of [core, halo, this.strings, this.fibres, this.flow, this.struck, this.drawn, this.links, this.ties]) { o.frustumCulled = false; this.rig.add(o); }
     this.dust = new THREE.Points(new THREE.BufferGeometry(), new THREE.ShaderMaterial({ uniforms, vertexShader: DUST, fragmentShader: DUST_FILL, transparent: true, depthWrite: false }));
     this.dust.frustumCulled = false;
     this.dust.renderOrder = 1;
@@ -403,8 +553,8 @@ export class BrainScene {
     this.watch.disconnect();
     for (const [n, f] of [["pointerdown", this.onDown], ["pointermove", this.onMove], ["pointerup", this.onUp], ["pointercancel", this.onDrop], ["pointerleave", this.onLeave], ["wheel", this.onWheel], ["contextmenu", this.onMenu], ["mousedown", this.onMiddle]] as const) this.canvas.removeEventListener(n, f as EventListener);
     this.labels.replaceChildren(); this.called.replaceChildren();
-    for (const g of [this.geo, this.strings.geometry, this.drawn.geometry, this.links.geometry, this.ties.geometry, this.dust.geometry, this.stars?.geometry, this.nerves?.geometry, this.sand?.points.geometry, ...this.gone.map((x) => x.points.geometry)]) g?.dispose();
-    this.uni.uState.value?.dispose(); this.uni.uTint.value?.dispose();
+    for (const g of [this.geo, this.strings.geometry, this.fibres.geometry, this.flow.geometry, this.struck.geometry, this.drawn.geometry, this.links.geometry, this.ties.geometry, (this.links.children[0] as THREE.Points).geometry, (this.ties.children[0] as THREE.Points).geometry, this.dust.geometry, this.stars?.geometry, this.nerves?.geometry, this.sand?.points.geometry, ...this.gone.map((x) => x.points.geometry)]) g?.dispose();
+    this.uni.uState.value?.dispose(); this.uni.uTint.value?.dispose(); this.uni.uWays.value?.dispose();
     this.gl.dispose();
     this.gl.forceContextLoss();
   }
@@ -419,8 +569,8 @@ export class BrainScene {
   setLook(raw: Look) {
     const l = worn(raw);
     const u = this.uni, ink = l.text || inkOn(l.page), pulse = l.pulseColor || ink;
-    const redraw = l.page !== this.look.page || l.text !== this.look.text || l.lines !== this.look.lines || l.palette !== this.look.palette || l.one !== this.look.one || l.rest !== this.look.rest || l.vivid !== this.look.vivid;
-    this.look = l;
+    const redraw = l.page !== this.look.page || l.text !== this.look.text || l.lines !== this.look.lines || l.palette !== this.look.palette || l.one !== this.look.one || l.rest !== this.look.rest || l.vivid !== this.look.vivid, restyled = l.linkStyle !== this.look.linkStyle;
+    this.look = l; if (restyled && this.selected >= 0) this.refocus();
     this.gl.setClearColor(new THREE.Color().setRGB(...rgb(l.page)), 1);
     u.uPage.value.set(...rgb(l.page)); u.uInk.value.set(...rgb(ink)); u.uPulse.value.set(...rgb(pulse)); this.tone();
     u.uLight.value = luminance(l.page) > 0.3 ? 1 : 0;
@@ -430,6 +580,8 @@ export class BrainScene {
     this.drawAs();
     u.uGap.value = l.pulseEvery * 0.9 * l.pulseSpeed;
     this.linksGoal = l.links ? l.linkFaint : 0;
+    u.uCss.value = this.gl.getPixelRatio(); u.uMixed.value = l.mixed && !l.names ? 1 : 0;
+    u.uSoft.value = l.linkStyle === "lightning" ? 0 : 1;
     this.sizes();
     this.settle();
     if (redraw && this.layout) this.draw();
@@ -505,19 +657,39 @@ export class BrainScene {
   setData(d: BrainData, folders: Folder[], t: Tinting, newest: boolean, size: Sight["size"]) {
     const count = d.ids.length;
     // Spare dots keep the outline whole while the record is small. Steps keep the cloud steady as it grows.
-    const n = Math.ceil((count * 1.12 + Math.max(count * 0.1, 2800 - count * 2)) / 400) * 400;
-    const body = bodyOf(this.look.body, n, this.look.body === "nerves" ? this.look.back : this.look.stem);
+    let n = Math.ceil((count * 1.12 + Math.max(count * 0.1, 2800 - count * 2)) / 400) * 400;
+    const shaped = (many: number) => bodyOf(this.look.body, many, this.look.body === "nerves" ? this.look.back : this.look.stem);
+    // In the brain every dot is an entry, so there it has about as many places as there are entries. Only an empty record shows the bare shape.
+    const only = count > 0 && ["brain", "spine", "nerves"].includes(this.look.body);
+    // The stem is for what has no project yet, with something else in between now and then.
+    const loose = d.ids.map((_, i) => i).filter((i) => !d.folder[i]), deal = random(5);
+    let body: Body, stem: number[] = [], room = 0;
+    if (only) n = Math.ceil((count * 1.05) / 200) * 200;
+    for (;;) {
+      body = shaped(n); if (!only) break;
+      stem = body.trunk ? within(body.pos, n, body.trunk).map((q) => q.e) : [];
+      room = Math.min(stem.length, loose.length + Math.ceil(stem.length / 8));
+      if (n - stem.length + room >= count) break;
+      n += Math.max(200, Math.ceil((count - n + stem.length - room) * 1.2 / 200) * 200);
+    }
+    const mix = <T,>(a: T[]) => { for (let k = a.length - 1; k > 0; k--) { const j = Math.floor(deal() * (k + 1)); [a[k], a[j]] = [a[j], a[k]]; } return a; };
+    const early = new Map<number, number>(), held = new Set(stem);
+    if (stem.length) {
+      const others = mix(d.ids.map((_, i) => i).filter((i) => d.folder[i])), spread = mix([...stem]);
+      const odd = Math.min(others.length, Math.ceil(stem.length / 8), Math.max(3, Math.ceil(loose.length / 5)));
+      for (const e of [...others.slice(0, odd), ...mix([...loose])]) { const w = spread.pop(); if (w === undefined) break; early.set(e, w); }
+    }
     const G = Math.max(1, t.keys.length);
     const sizes = Array.from({ length: G }, (_, k) => (t.keys[k]?.n ?? 0) + Math.max(12, count * 0.012));
-    const own = this.patch(body, n, sizes);
+    const own = this.look.mixed && !this.look.names ? mingled(this.patch(body, n, sizes)) : this.patch(body, n, sizes);
 
     // Each patch fills from the base outwards, oldest first unless asked the other way round.
     const spots: number[][] = Array.from({ length: G }, () => []);
-    for (let i = 0; i < n; i++) spots[own[i]].push(i);
+    for (let i = 0; i < n; i++) if (!held.has(i)) spots[own[i]].push(i);
     const order = d.ids.map((_, i) => i).sort((a, b) => (newest ? d.ts[b] - d.ts[a] : d.ts[a] - d.ts[b]));
     const members: number[][] = Array.from({ length: G }, () => []);
-    for (const e of order) members[t.of[e]].push(e);
-    const place = new Int32Array(count).fill(-1);
+    for (const e of order) if (!early.has(e)) members[t.of[e]].push(e);
+    const place = new Int32Array(count).fill(-1); for (const [e, w] of early) place[e] = w;
     const free = new Set<number>();
     const spill: [number, number][] = [];
     members.forEach((list, g) => {
@@ -550,7 +722,7 @@ export class BrainScene {
       return l > 0.06 ? [v[0] / l * 0.34, v[1] / l * 0.34, v[2] / l * 0.34] : [Math.cos(a) * 0.3, Math.sin(a) * 0.3, 0];
     });
 
-    const ghosts = [...free], total = count + ghosts.length;
+    const ghosts = only ? [] : [...free], total = count + ghosts.length;
     const F = (k: number) => new Float32Array(total * k);
     const from = F(3), to = F(3), alt = F(3), was2 = F(3), apart = F(3), tint = F(3), kind = F(4), part = F(3), state = F(3);
     const colors = t.keys.map((g) => rgb(colorOf(g.color))), grey = rgb(colorOf(-1));
@@ -978,7 +1150,7 @@ export class BrainScene {
   private tied() { return this.uni.uMix.value < 0.01 ? this.uni.uSplit.value < 0.01 && this.uni.uMove.value >= 1 : this.uni.uMix.value > 0.99 && !!this.layout?.round && this.sight?.s.kind !== "wheel" && this.uni.uSwap.value >= 1; }
   /** Gathers every connection there is into fibres, a little at a time: along each conversation, from one conversation of a project to the next, and all that was found besides. */
   private gather() {
-    const flat = this.uni.uMix.value > 0.5, key = `${flat ? this.drew + this.made.w.toFixed(2) + this.made.h.toFixed(2) : this.look.body + this.look.stem + this.look.back}`;
+    const flat = this.uni.uMix.value > 0.5, key = `${flat ? this.drew + this.made.w.toFixed(2) + this.made.h.toFixed(2) : this.look.body + this.look.stem + this.look.back}${this.look.linkStyle}`;
     const ties = this.pairs;
     if (!this.data || !ties || this.spun === key || this.spinning === key) return;
     this.spinning = key; this.spun = "";
@@ -986,46 +1158,70 @@ export class BrainScene {
     for (let k = 0; k + 1 < ties.length; k += 2) { const a = this.at.get(ties[k]), b = this.at.get(ties[k + 1]); if (a !== undefined && b !== undefined) all.push(a, b); }
     const pairs: number[] = [];
     for (let k = 0; k < all.length; k += 2) if (!flat || (part[all[k] * 3 + 1] && part[all[k + 1] * 3 + 1])) pairs.push(all[k], all[k + 1]);
-    const data = this.data, at = (this.geo.getAttribute(flat ? "alt" : "to").array as Float32Array).slice(), job = (function* () { return yield* bolts(yield* tracts(at, pairs)); })();
+    const data = this.data, at = (this.geo.getAttribute(flat ? "alt" : "to").array as Float32Array).slice(), sharp = this.look.linkStyle === "lightning", job = (function* () { const t = yield* tracts(at, pairs); return sharp ? yield* bolts(t) : strands(t); })();
     const go = () => {
       if (this.spinning !== key || this.data !== data || this.pairs !== ties) { if (this.spinning === key) this.spinning = ""; return; }
       const until = performance.now() + 7; let r = job.next();
       while (!r.done && performance.now() < until) r = job.next();
       if (!r.done) { this.spinTimer = window.setTimeout(go, 4); return; }
-      this.spinning = ""; this.spun = key; this.lay(r.value as Bolts, pairs);
+      this.spinning = ""; this.spun = key; if (this.look.linkStyle === "dots") this.send(r.value as Bolts, pairs, at, flat); else this.lay(r.value as Bolts, pairs, sharp);
     };
     go();
   }
   private spinTimer = 0;
-  private reach() { return Math.min(1.12, (1500 / Math.max(1, this.crowd)) * Math.max(1, this.zoom) ** 1.5 + 0.03); }
+  private reach() { return Math.min(1.12, ((this.uni.uSoft.value ? 900 : 1500) / Math.max(1, this.crowd)) * Math.max(1, this.zoom) ** (this.uni.uSoft.value ? 0.9 : 1.5) + 0.03); }
+  private flow: THREE.Points; private ran = 0;
+  /** Sets the travelling dots on their ways. */
+  private send(made: Bolts, pairs: number[], at: Float32Array, flat: boolean) {
+    const s = streams(at, pairs, made, ranks(pairs, made.long, this.data!.folder), flat ? undefined : this.body?.trunk, this.ids.length, PHONE ? 16000 : 40000), g = new THREE.BufferGeometry();
+    this.storm = null; this.flow.geometry.dispose(); this.flow.geometry = g;
+    (this.flow.material as THREE.ShaderMaterial).uniforms.uOn.value = 0;
+    g.setAttribute("position", new THREE.BufferAttribute(s.dots, 3)); g.setAttribute("seed", new THREE.BufferAttribute(s.seed, 1)); g.setAttribute("ends", new THREE.BufferAttribute(s.ends, 2)); g.setAttribute("tone", new THREE.BufferAttribute(s.tone, 1)); g.setAttribute("pass", new THREE.BufferAttribute(s.pass, 2));
+    const tall = Math.max(1, Math.ceil(s.ways.length / 4 / 1024)), all = new Float32Array(tall * 4096); all.set(s.ways);
+    // Notes in the stem make room for what runs past them.
+    const inner = new Float32Array(this.geo.getAttribute("to").count); for (const e of s.inside) inner[e] = 1;
+    this.geo.setAttribute("inner", new THREE.BufferAttribute(inner, 1));
+    this.uni.uWays.value?.dispose(); this.uni.uWays.value = new THREE.DataTexture(all, 1024, tall, THREE.RGBAFormat, THREE.FloatType); this.uni.uWays.value.needsUpdate = true;
+  }
   private struck: THREE.Mesh;
-  private storm: { bolts: Bolts; pairs: number[]; live: { i: number; t: number; force: number }[]; due: number } | null = null;
-  private lay(made: Bolts, pairs: number[]) {
-    const { line, along, force, of } = made, n = pairs.length / 2, fibre = new Float32Array(of.length * 8);
-    for (let k = 0; k < of.length * 2; k++) { const i = of[k >> 1]; fibre[k * 4] = pairs[i * 2]; fibre[k * 4 + 1] = pairs[i * 2 + 1]; fibre[k * 4 + 2] = along[k]; fibre[k * 4 + 3] = rankOf(i); }
-    this.storm = { bolts: made, pairs, live: [], due: 0.6 };
+  private storm: { bolts: Bolts; rank: ArrayLike<number>; pairs: number[]; live: { i: number; t: number; force: number }[]; due: number } | null = null;
+  private lay(made: Bolts, pairs: number[], sharp: boolean) {
+    const { line, along, force, of, long } = made, n = pairs.length / 2;
+    const rank = sharp ? long.map((_, i) => rankOf(i)) : ranks(pairs, long, this.data!.folder);
+    this.storm = { bolts: made, rank, pairs, live: [], due: 0.6 };
+    this.crowd = n; this.uni.uReach.value = this.reach();
     this.strings.geometry.dispose(); this.strings.geometry = new THREE.BufferGeometry();
+    this.fibres.geometry.dispose(); this.fibres.geometry = boxes();
+    for (const m of [this.strings, this.fibres]) (m.material as THREE.ShaderMaterial).uniforms.uOn.value = 0;
+    if (!sharp) {
+      const g = this.fibres.geometry as THREE.InstancedBufferGeometry, ends = new THREE.InstancedInterleavedBuffer(line, 6), own = new Float32Array(of.length * 4);
+      for (let k = 0; k < of.length; k++) { const i = of[k]; own[k * 4] = pairs[i * 2]; own[k * 4 + 1] = pairs[i * 2 + 1]; own[k * 4 + 2] = rank[i]; own[k * 4 + 3] = long[i]; }
+      g.setAttribute("a", new THREE.InterleavedBufferAttribute(ends, 3, 0)); g.setAttribute("b", new THREE.InterleavedBufferAttribute(ends, 3, 3));
+      g.setAttribute("fibre", new THREE.InstancedBufferAttribute(own, 4)); g.setAttribute("run", new THREE.InstancedBufferAttribute(along, 2));
+      g.instanceCount = of.length;
+      return;
+    }
+    const fibre = new Float32Array(of.length * 8);
+    for (let k = 0; k < of.length * 2; k++) { const i = of[k >> 1]; fibre[k * 4] = pairs[i * 2]; fibre[k * 4 + 1] = pairs[i * 2 + 1]; fibre[k * 4 + 2] = along[k]; fibre[k * 4 + 3] = rankOf(i); }
     this.strings.geometry.setAttribute("position", new THREE.BufferAttribute(line, 3));
     this.strings.geometry.setAttribute("fibre", new THREE.BufferAttribute(fibre, 4));
     this.strings.geometry.setAttribute("force", new THREE.BufferAttribute(force, 1));
-    this.crowd = n; this.uni.uReach.value = this.reach();
-    (this.strings.material as THREE.ShaderMaterial).uniforms.uOn.value = 0;
   }
 
   /** Lets connections be struck, a few at a time, wherever both of their dots are lit. */
   private strike(dt: number, shown: boolean) {
-    const s = this.storm, MOST = 54, PIECES = 48;
+    const s = this.storm, MOST = 54, PIECES = 48, soft = this.uni.uSoft.value > 0.5;
     if (!s || !shown || this.calm || this.flight) { this.struck.visible = false; if (s) s.live = []; return; }
-    s.live = s.live.filter((q) => (q.t += dt) < 0.85);
+    s.live = s.live.filter((q) => (q.t += dt * (soft ? 0.55 : 1)) < 0.85);
     s.due -= dt;
     const n = s.pairs.length / 2, lit = (i: number) => this.lit[i] >= 0.5 && this.data!.ts[i] <= this.until, { from, line, along, force, long } = s.bolts;
     while (s.due < 0 && n) {
-      s.due += 0.008 + Math.random() * 0.016;
+      s.due += soft ? 0.07 + Math.random() * 0.09 : 0.008 + Math.random() * 0.016;
       if (s.live.length >= MOST) continue;
       // Of a few at random the longest is struck, since a short one is hardly seen.
       let best = -1;
       for (let k = 0; k < 4; k++) {
-        const i = Math.floor(Math.random() * n), a = s.pairs[i * 2]; if (rankOf(i) > this.uni.uReach.value || !lit(a) || !lit(s.pairs[i * 2 + 1]) || s.live.some((q) => q.i === i)) continue;
+        const i = Math.floor(Math.random() * n), a = s.pairs[i * 2]; if (s.rank[i] > this.uni.uReach.value || !lit(a) || !lit(s.pairs[i * 2 + 1]) || s.live.some((q) => q.i === i)) continue;
         if (best < 0 || long[i] > long[best]) best = i;
       }
       if (best >= 0) s.live.push({ i: best, t: 0, force: 0.75 + 0.25 * Math.random() });
@@ -1064,8 +1260,8 @@ export class BrainScene {
     this.ways = this.string(this.ties, i, near);
     this.tieFade = 0; this.onWay = performance.now();
   }
-  private string(on: THREE.LineSegments, from: number, others: number[]) {
-    const pts: number[] = [], along: number[] = [], dye: number[] = [], ways: { id: number; at: THREE.Vector3[] }[] = [], tint = this.geo.getAttribute("tint")?.array;
+  private string(on: THREE.Mesh, from: number, others: number[]) {
+    const dots = this.look?.linkStyle === "dots", trek: number[][] = [[], [], [], [], [], []], ends: number[] = [], run: number[] = [], dye: number[] = [], ways: { id: number; at: THREE.Vector3[] }[] = [], tint = this.geo.getAttribute("tint")?.array;
     if (from >= 0) {
       const a = this.where(from);
       for (const o of others) {
@@ -1075,14 +1271,20 @@ export class BrainScene {
         mid.multiplyScalar(1 + 0.35 * a.distanceTo(b) * (1 - this.uni.uMix.value));
         const curve = new THREE.QuadraticBezierCurve3(a, mid, b).getPoints(26);
         ways.push({ id: o, at: curve });
-        for (let k = 0; k < 26; k++) { pts.push(...curve[k].toArray(), ...curve[k + 1].toArray()); along.push(k / 26, (k + 1) / 26); for (const q of [k / 26, (k + 1) / 26]) for (let c = 0; c < 3; c++) dye.push(tint[from * 3 + c] * (1 - q) + tint[j * 3 + c] * q); }
+        if (dots) {
+          for (let k = 0; k < 34; k++) { const v = [a.toArray(), mid.toArray(), b.toArray(), [0, 1, 2].map((c) => tint[from * 3 + c]), [0, 1, 2].map((c) => tint[j * 3 + c]), [(k + Math.random()) / 34, Math.random(), 0]]; v.forEach((x, i) => trek[i].push(...x)); }
+          continue;
+        }
+        for (let k = 0; k < 26; k++) { ends.push(...curve[k].toArray(), ...curve[k + 1].toArray()); run.push(k / 26, (k + 1) / 26); for (const q of [k / 26, (k + 1) / 26]) for (let c = 0; c < 3; c++) dye.push(tint[from * 3 + c] * (1 - q) + tint[j * 3 + c] * q); }
       }
     }
     on.geometry.dispose();
-    on.geometry = new THREE.BufferGeometry();
-    on.geometry.setAttribute("position", new THREE.Float32BufferAttribute(pts, 3));
-    on.geometry.setAttribute("along", new THREE.Float32BufferAttribute(along, 1));
-    on.geometry.setAttribute("dye", new THREE.Float32BufferAttribute(dye, 3));
+    const g = boxes(), two = (all: number[], a: string, b: string) => { const d = new THREE.InstancedInterleavedBuffer(new Float32Array(all), 6); g.setAttribute(a, new THREE.InterleavedBufferAttribute(d, 3, 0)); g.setAttribute(b, new THREE.InterleavedBufferAttribute(d, 3, 3)); };
+    if (run.length) { two(ends, "a", "b"); two(dye, "dye", "dyed"); g.setAttribute("run", new THREE.InstancedBufferAttribute(new Float32Array(run), 2)); g.instanceCount = run.length / 2; }
+    on.geometry = g;
+    const points = on.children[0] as THREE.Points, h = new THREE.BufferGeometry(); points.geometry.dispose();
+    ["position", "mid", "far", "dye", "dyed", "own"].forEach((name, i) => h.setAttribute(name, new THREE.Float32BufferAttribute(trek[i], 3)));
+    points.geometry = h; points.visible = trek[0].length > 0;
     return ways;
   }
 
@@ -1408,18 +1610,20 @@ export class BrainScene {
     this.nerveIn = Math.min(1, this.nerveIn + dt / 1.4);
     u.uShow.value = ease(this.nerveIn) * Math.max(0, 1 - flat * 2.4) * u.uGrow.value * (1 - u.uSplit.value * 0.6) * (1 - u.uAlone.value);
     u.uAlone.value += ((this.focus && u.uMix.value < 0.5 ? 1 : 0) - u.uAlone.value) * near(7);
-    const on = (this.strings.material as THREE.ShaderMaterial).uniforms.uOn, lines = this.flight && !this.flight.laid ? Math.max(0.5, this.linksGoal) : this.linksGoal, tied = lines > 0 && this.tied();
+    const sharp = l.linkStyle === "lightning", dots = l.linkStyle === "dots", web: THREE.Object3D & { material: THREE.Material | THREE.Material[] } = sharp ? this.strings : dots ? this.flow : this.fibres, on = (web.material as THREE.ShaderMaterial).uniforms.uOn, lines = this.flight && !this.flight.laid ? Math.max(0.5, this.linksGoal) : this.linksGoal, tied = lines > 0 && this.tied();
     if (tied) this.gather();
     // From afar a few thousand fine lines are enough to see every way. Coming closer brings in the rest.
     // A flight keeps the lines it began with.
     if (!this.flight && this.crowd) u.uReach.value += (this.reach() - u.uReach.value) * near(5);
-    on.value += ((tied && this.spun && !this.focus ? lines * (this.uni.uMix.value > 0.5 ? 0.36 : this.calm ? 1.15 : 0.46) / (this.flight ? 1.1 : Math.max(1, this.zoom) ** 0.5) : 0) - on.value) * near(this.focus ? 8 : tied ? 3 : 14);
-    this.strings.visible = on.value > 0.004;
+    const glow = !tied || !this.spun || this.focus ? 0 : dots ? Math.min(1, 0.55 + 1.4 * lines) * (this.uni.uMix.value > 0.5 ? 0.8 : 1) : lines * (this.uni.uMix.value > 0.5 ? 0.36 : this.calm ? 1.15 : 0.46) / (this.flight ? 1.1 : sharp ? Math.max(1, this.zoom) ** 0.5 : Math.max(1, this.zoom) ** -0.25);
+    on.value += (glow - on.value) * near(this.focus ? 8 : tied ? 3 : 14);
+    this.ran = (this.ran + (this.calm ? 0 : dt)) % ROUND; u.uFlow.value = this.ran / ROUND; u.uThin.value += ((dots && tied && this.spun && !flat ? 1 : 0) - u.uThin.value) * near(4); u.uCalm.value = this.calm ? 1 : 0;
+    this.strings.visible = this.fibres.visible = this.flow.visible = false; web.visible = on.value > 0.004 && !!this.spun;
     this.strike(dt, !!tied && !!this.spun && on.value > 0.02 && !this.focus && !this.hot);
     // Grain swells out of its entries once they arrive, and the last arrangement's grain is gone before that.
     this.core.visible = !this.flight && u.uAlone.value < 0.5 && !!this.body?.core && u.uMix.value < 0.03 && u.uMove.value >= 1;
     if (this.sand) {
-      const t = this.calm ? 1 : Math.max(0, Math.min(1, (u.uSwap.value - 0.5) * 2)) * Math.max(0, flat * 2 - 1);
+      const t = (this.calm ? 1 : Math.max(0, Math.min(1, (u.uSwap.value - 0.5) * 2))) * Math.max(0, flat * 2 - 1);
       if (this.sand.soft) { this.sand.out.value = 1; this.sand.on.value = Math.sqrt(Math.min(1, this.sand.on.value ** 2 + dt * 2.2)) * Math.max(0, flat * 2 - 1); this.sand.points.visible = true; }
       else { this.sand.out.value = ease(t); this.sand.on.value = Math.min(1, t * 1.6); this.sand.points.visible = t > 0.001; }
       for (const c of this.sand.points.children) c.visible = u.uSwap.value > 0.9 && u.uMix.value > 0.97;
@@ -1450,7 +1654,7 @@ export class BrainScene {
       }
       attr.needsUpdate = true;
       const own = u.uState.value;
-      if (own && (this.sand || this.strings.visible)) { const px = own.image.data as Float32Array; let moved = false; for (let i = 0; i < this.lit.length; i++) if (px[i] !== a[i * 3]) { px[i] = a[i * 3]; moved = true; } if (moved) own.needsUpdate = true; }
+      if (own && (this.sand || this.strings.visible || this.fibres.visible || this.flow.visible)) { const px = own.image.data as Float32Array; let moved = false; for (let i = 0; i < this.lit.length; i++) if (px[i] !== a[i * 3]) { px[i] = a[i * 3]; moved = true; } if (moved) own.needsUpdate = true; }
     }
 
     const laid = this.mixGoal > 0.5;
@@ -1497,15 +1701,15 @@ export class BrainScene {
     this.cam.position.set(-this.panX * flat, -this.panY * flat, (VIEW * (fitBody * (1 - flat) + this.far * this.fit * flat)) / this.zoom);
     u.uDist.value = this.cam.position.z;
     // Seen whole, the dots are fine. Coming closer they grow faster than the picture does.
-    u.uNear.value = Math.min(1.1, 0.55 * Math.max(0.8, this.zoom) ** 0.75) * Math.min(1, 3 / this.zoom) ** 0.7;
+    u.uNear.value = Math.min(1.1, 0.55 * Math.max(0.8, this.zoom) ** 0.75) * Math.min(1, 2.2 / this.zoom) ** 0.85;
     // On a phone an arrangement is a third as wide, and coming closer is how you read it. There the dots grow slower than the picture.
     u.uClose.value = PHONE ? 0.46 / Math.max(1, this.zoom) ** 0.3 : u.uNear.value;
     if (this.flight) this.soar(dt, near);
     this.linkFade = Math.min(1, this.linkFade + dt * 1.7);
     this.tieFade = this.hot ? Math.min(1, this.tieFade + dt * 4) : Math.max(0, this.tieFade - dt * 7);
     this.ties.visible = this.tieFade > 0;
-    (this.ties.material as THREE.ShaderMaterial).uniforms.uOn.value = this.calm && this.hot ? 1.01 : ease(this.tieFade) * 1.01;
-    (this.links.material as THREE.ShaderMaterial).uniforms.uOn.value = this.calm ? 1.01 : ease(this.linkFade) * 1.01;
+    (this.ties.material as THREE.ShaderMaterial).uniforms.uOn.value = this.calm && this.hot ? 1.05 : ease(this.tieFade) * 1.05;
+    (this.links.material as THREE.ShaderMaterial).uniforms.uOn.value = this.calm ? 1.05 : ease(this.linkFade) * 1.05;
     this.gl.render(this.scene, this.cam);
 
     this.labels.style.opacity = String(shown);

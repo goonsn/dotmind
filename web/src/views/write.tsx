@@ -70,7 +70,7 @@ export function Write() {
         <footer>
           <label className="pick">Folder<select value={folder} onChange={(e) => setFolder(+e.target.value)}><option value={0}>None</option>{folders.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</select></label>
           <span className="grow" />
-          <button className="quiet" onClick={() => go({ screen: "notes", note: id ?? get().server!.notes[0]?.id })}>Cancel</button>
+          <button className="line cancel" onClick={() => go({ screen: "notes", note: id ?? get().server!.notes[0]?.id })}>Cancel</button>
           <button className="solid" onClick={() => void save()}>Save note</button>
         </footer>
       </div>

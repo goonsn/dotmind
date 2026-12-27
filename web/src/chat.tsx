@@ -78,9 +78,7 @@ export function Chat() {
     `Show me everything about ${folders[Math.min(1, folders.length - 1)].name.toLowerCase().replace(/^the /, "the ")}`,
     "Make a table of projects by month",
     "How has my focus changed over time?",
-    "Add a note Ideas: write down one thing I want to try",
-    ...(stale ? ["Bring my notes up to date"] : []),
-    `When did I first mention ${folders[0].name.toLowerCase()}?`,
+    stale ? "Bring my notes up to date" : `When did I first mention ${folders[0].name.toLowerCase()}?`,
   ] : ["Remember that I want to try this every day for a week"];
   return (
     <aside className="chat" aria-label="Your AI">
@@ -92,8 +90,8 @@ export function Chat() {
       <div className="msgs" ref={list} aria-live="polite">
         {!chat.length && (
           <div className="tries">
-            <p>Ask for something and the window shows it.</p>
-            {tries.map((t) => <button key={t} onClick={() => send(t)}>{t}</button>)}
+            <p>Ask, and the window shows it. For example:</p>
+            {tries.map((t) => <button key={t} onClick={() => send(t)}>{t}<svg width="7" height="11" viewBox="0 0 7 11" fill="none" stroke="currentColor" strokeWidth="1.3"><path d="M1 1l4.5 4.5L1 10" /></svg></button>)}
           </div>
         )}
         {chat.map((m) => m.who === "me" ? <div className="msg me" key={m.id}>{m.text}</div> : (

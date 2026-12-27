@@ -67,7 +67,7 @@ export function Notes() {
           {PHONE && <Back label="Notes" to={() => go({ note: undefined })} />}
           <header>
             <h1>{note.title}</h1>
-            <p className="soft"><Dot color={tintOf(note.folderId)} /> {folderOf(note.folderId)?.name ?? "No folder"}. Written by {note.by}, last changed {day(note.updated)}.</p>
+            <p className="soft"><Dot color={tintOf(note.folderId)} /> {folderOf(note.folderId)?.name ?? "No folder"}, changed {day(note.updated)}{/^you$/i.test(note.by) ? "" : ` by ${note.by}`}</p>
           </header>
           <Lines note={note} />
           <div className="row">

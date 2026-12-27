@@ -1,0 +1,102 @@
+import { type Bolts } from "./bolts.ts";
+import { random } from "./shape.ts";
+
+/** Points kept along every way. The shader draws a smooth curve through them. */
+export const KNOTS = 16;
+/** After this many seconds every dot is back where it was, so the motion never jumps, however long the window is open. */
+export const ROUND = 240;
+/** How many tunnels there are in a trunk. */
+const WAYS = 120;
+
+/** Rows of dots along the connections, with a slow one on its way now and then, and tunnels in the trunk that signals shoot through. */
+export interface Streams {
+  /** KNOTS places for every way, four numbers each. The last one is 1 for a tunnel. */
+  ways: Float32Array;
+  /** The way, where on it the dot sits, and how often a signal comes by in a round. Zero for a dot that nothing passes. */
+  dots: Float32Array; seed: Float32Array;
+  /** The entries at both ends of the dot's way. */
+  ends: Float32Array;
+  /** 0 for a dot of a connection, 1 for a bit of a tunnel, 2 for the signal in it, 3 for a dot on its way along a connection. A quarter more and it has the colour of an entry, where the rest of the trunk is grey. */
+  tone: Float32Array;
+  /** When the signal sets out, as a part of the time between two of them, and how much of that time it needs to get through. */
+  pass: Float32Array;
+  /** The entries that live in the trunk. */
+  inside: number[];
+}
+
+/** Which of these places lie in the trunk, and how far down it each of them is. */
+export function within(at: ArrayLike<number>, count: number, trunk: Float32Array): { e: number; t: number }[] {
+  const n = trunk.length / 4, out: { e: number; t: number }[] = [];
+  for (let e = 0; e < count; e++) for (let k = 0; k < n; k++) if (Math.hypot(at[e * 3] - trunk[k * 4], at[e * 3 + 1] - trunk[k * 4 + 1], at[e * 3 + 2] - trunk[k * 4 + 2]) < trunk[k * 4 + 3] * 1.35) { out.push({ e, t: k / (n - 1) }); break; }
+  return out;
+}
+
+/** `trunk` is the stem or the spine from top to bottom: a place and how wide it is there. `many` is about how many dots there may be. */
+export function streams(at: ArrayLike<number>, pairs: ArrayLike<number>, made: Bolts, rank: ArrayLike<number>, trunk: Float32Array | undefined, count: number, many: number): Streams {
+  const rnd = random(41), knots: number[] = [], owners: number[] = [], long: number[] = [];
+  const m = made.from.length > 1 ? made.from[1] - made.from[0] : 0;
+  const best = [...rank as ArrayLike<number> & Iterable<number>].map((_, i) => i).filter((i) => made.long[i] > 0.05).sort((a, b) => rank[a] - rank[b]).slice(0, 4000);
+  for (const i of best) {
+    for (let k = 0; k < KNOTS; k++) {
+      const x = (k / (KNOTS - 1)) * m, p = Math.min(m - 1, Math.floor(x)), f = x - p, o = (made.from[i] + p) * 6;
+      for (let c = 0; c < 3; c++) knots.push(made.line[o + c] + (made.line[o + 3 + c] - made.line[o + c]) * f);
+      knots.push(0);
+    }
+    owners.push(pairs[i * 2], pairs[i * 2 + 1]); long.push(made.long[i]);
+  }
+  const plain = long.length, wide: number[] = [], inside: number[] = [];
+  if (trunk && count) {
+    const n = trunk.length / 4;
+    /** A place in the trunk: how far down, which way round, and how far out from its middle. */
+    const place = (t: number, a: number, r: number) => { const x = Math.max(0, Math.min(1, t)) * (n - 1), i = Math.min(n - 2, Math.floor(x)), f = x - i, q = (c: number) => trunk[i * 4 + c] + (trunk[i * 4 + 4 + c] - trunk[i * 4 + c]) * f, w = q(3); return [q(0) + Math.cos(a) * w * r, q(1), q(2) + Math.sin(a) * w * r, w]; };
+    // The entries that live in the trunk, from top to bottom. A signal belongs to one close to it and has its colour.
+    let thick = 0; for (let k = 0; k < n; k++) thick = Math.max(thick, trunk[k * 4 + 3]);
+    const near = within(at, count, trunk);
+    near.sort((a, b) => a.t - b.t); inside.push(...near.map((x) => x.e));
+    const beside = (t: number) => { if (!near.length) return Math.floor(rnd() * count); let k = near.findIndex((x) => x.t >= t); if (k < 0) k = near.length - 1; return near[Math.max(0, Math.min(near.length - 1, k + Math.floor((rnd() - 0.5) * 6)))].e; };
+    for (let j = 0; j < WAYS; j++) {
+      // Where the trunk runs out into a tip there is no room to go round.
+      if (place((j + 1) / WAYS, 0, 0)[3] < thick * 0.35) break;
+      const kind = rnd(), t0 = (j + rnd()) / WAYS, a0 = rnd() * Math.PI * 2, hand = rnd() < 0.5 ? -1 : 1, lean = 0.02 + 0.05 * rnd(), off = rnd() * 6.28, r0 = 0.62 + 0.36 * rnd();
+      const turns = 1 + rnd(), fall = kind < 0.5 ? 0.02 + 0.08 * rnd() : 0.3 + 0.5 * rnd(), from = kind < 0.5 ? t0 * (1 - fall) : t0 * (1 - fall) * 0.8, pts: number[][] = [];
+      for (let k = 0; k < KNOTS; k++) {
+        const s = k / (KNOTS - 1);
+        // Rings round the trunk that lean a little, long turns down it, and small loops on its side.
+        if (kind < 0.5) { const a = a0 + hand * s * turns * 6.283; pts.push(place(from + fall * s + lean * Math.sin(a + off), a, r0)); }
+        else if (kind < 0.8) pts.push(place(from + fall * s, a0 + hand * s * turns * 5, r0 * (0.75 + 0.25 * Math.sin(off + s * 5))));
+        else pts.push(place(t0 * 0.9 + 0.05 + 0.06 * Math.cos(s * 9.4 + off) + 0.05 * s, a0 + hand * (s * 1.6 + 0.8 * Math.sin(s * 9.4 + off)), r0));
+      }
+      let all = 0; for (let k = 1; k < KNOTS; k++) all += Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1], pts[k][2] - pts[k - 1][2]);
+      if (rnd() < 0.4) pts.reverse();
+      for (const q of pts) knots.push(q[0], q[1], q[2], 1);
+      const e = beside(t0); owners.push(e, e); long.push(all); wide.push(pts[KNOTS >> 1][3]);
+    }
+  }
+  const down = wide.length, one = many * (down ? 0.5 : 0.65);
+  const dots: number[] = [], seed: number[] = [], ends: number[] = [], tone: number[] = [], pass: number[] = [];
+  const put = (w: number, s: number, beats: number, kind: number, from: number, share: number) => { dots.push(w, s, beats); seed.push(rnd()); ends.push(owners[w * 2], owners[w * 2 + 1]); tone.push(kind); pass.push(from, share); };
+  /** Whether an entry is close by. A connection may swing outside the body, and a dot out there would look lost. */
+  const cell = (v: number) => Math.floor(v / 0.09) + 512, box = (x: number, y: number, z: number) => (cell(x) * 1024 + cell(y)) * 1024 + cell(z), taken = new Set<number>();
+  for (let e = 0; e < count; e++) for (let x = -1; x < 2; x++) for (let y = -1; y < 2; y++) for (let z = -1; z < 2; z++) taken.add(box(at[e * 3] + x * 0.045, at[e * 3 + 1] + y * 0.045, at[e * 3 + 2] + z * 0.045));
+  const home = (w: number, s: number) => { const x = s * (KNOTS - 1), i = Math.min(KNOTS - 2, Math.floor(x)), o = (w * KNOTS + i) * 4, q = (c: number) => knots[o + c] + (knots[o + 4 + c] - knots[o + c]) * (x - i); return taken.has(box(q(0), q(1), q(2))); };
+  // Out in the body every connection is a row of fine dots, close enough to read as one. On some of them one sets out now and then and takes its time.
+  const turn = Array.from({ length: plain }, (_, i) => i); for (let k = plain - 1; k > 0; k--) { const j = Math.floor(rnd() * (k + 1)); [turn[k], turn[j]] = [turn[j], turn[k]]; }
+  // Long ones first, they show how things hang together. Short ones only fill in.
+  turn.sort((a, b) => (long[a] < 0.3 ? 1 : 0) - (long[b] < 0.3 ? 1 : 0));
+  for (const w of turn) {
+    if (seed.length >= one) break;
+    const n = Math.max(4, Math.round(long[w] / 0.0125)), sends = rnd() < 0.45, beats = sends ? Math.round(ROUND / (7 + 13 * rnd())) : 0, from = rnd(), share = sends ? Math.min(0.8, (long[w] / (0.23 + 0.32 * rnd())) * (beats / ROUND)) : 0;
+    for (let k = 0; k < n; k++) { const s = (k + 0.35 + 0.3 * rnd()) / n; if (home(w, s)) put(w, s, beats, 0, from, share); }
+    if (sends) put(w, 0, beats, 3, from, share);
+  }
+  // In the trunk a signal shoots through every tunnel, and again after a pause. The tunnel glows where it has been.
+  let all = 0; for (let j = 0; j < down; j++) all += long[plain + j];
+  for (let j = 0; j < down; j++) {
+    const w = plain + j, quick = rnd(), pace = (0.9 + 0.7 * rnd()) * (quick > 0.8 ? 1.9 : quick > 0.5 ? 1.35 : 1) * Math.sqrt(wide[j] / 0.12), beats = Math.round(ROUND / (1.8 + 3.4 * rnd()));
+    const share = Math.min(0.8, (long[w] / pace) * (beats / ROUND)), from = rnd(), tinted = rnd() < 0.12 ? 0.25 : 0, n = Math.max(8, Math.round((many * 0.55 * long[w]) / all));
+    for (let k = 0; k < n; k++) put(w, (k + 0.5) / n, beats, 1 + tinted, from, share);
+    put(w, 0, beats, 2 + tinted, from, share);
+  }
+  const f = (x: number[]) => Float32Array.from(x);
+  return { ways: f(knots), dots: f(dots), seed: f(seed), ends: f(ends), tone: f(tone), pass: f(pass), inside };
+}

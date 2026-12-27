@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { calledIn, groupNames, homeOf } from "../../shared/groups.ts";
-import { BODIES, PULSING, type BodyName, type DotForm, FORMS, type Look, ONES, RANGES, THEMES, inkOn } from "../../shared/look.ts";
+import { BODIES, PULSING, type BodyName, type DotForm, FORMS, type Look, ONES, RANGES, THEMES, inkOn, LINKS, type LinkStyle } from "../../shared/look.ts";
 import { PALETTES, luminance, type PaletteName, colorOf, soften, stripOf } from "../../shared/palette.ts";
 import { DIMS, KINDS, type KindName, type Order, type Sight, type Tint, kindOf } from "../../shared/sight.ts";
 import type { Dim } from "../../shared/types.ts";
@@ -40,10 +40,11 @@ export function ViewMenu() {
         <Toggle label="Show every connection" on={look.links} set={(links) => setLook({ links })} />
         {look.links && (sight.mix > 0.5 && (sight.kind === "wheel" || !kindOf(sight.kind).form)
           ? <p className="small soft">{sight.kind === "wheel" ? "The wheel already draws its own connections. You see these in the brain and the other forms." : "You see these in the brain and the forms, not on a chart."}</p>
-          : <Knob label="Brightness" k="linkFaint" />)}
+          : <><Choices three label="Drawn as" value={look.linkStyle} of={Object.entries(LINKS) as [LinkStyle, string][]} set={(linkStyle) => setLook({ linkStyle })} /><Knob label="Brightness" k="linkFaint" /></>)}
         <Toggle label={PHONE ? "Show when touching" : "Show when hovering"} on={look.ties} set={(ties) => setLook({ ties })} />
         <DataColours />
         <h3>Projects</h3>
+        <Toggle label="Mix projects together" on={look.mixed && !look.names} set={(mixed) => setLook({ mixed, ...(mixed && { names: false }) })} />
         <Toggle label="Show names" on={look.names} set={(names) => setLook({ names })} />
         <Grouping />
         {sight.mode === "groups" && <Sorter />}
@@ -137,7 +138,7 @@ function Style() {
       <details>
         <summary>Dots</summary>
         <Choose label="Drawn as" value={look.dotForm} of={Object.entries(FORMS) as [DotForm, string][]} set={(dotForm) => setLook({ dotForm })} />
-        <Knob label="Glow" k="glow" /><Knob label="Depth" k="depth" /><Knob label="Empty dots" k="spare" /><Knob label="Breathing" k="breathe" />
+        <Knob label="Glow" k="glow" /><Knob label="Depth" k="depth" />{!["brain", "spine", "nerves"].includes(look.body) && <Knob label="Empty dots" k="spare" />}<Knob label="Breathing" k="breathe" />
       </details>
       <details>
         <summary>Theme</summary>

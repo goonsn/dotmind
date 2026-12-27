@@ -123,6 +123,14 @@ test("strings never point at a dot that isn't there", () => {
   for (const [a, b] of all) assert.ok(a !== b && a < data.ids.length && b < data.ids.length && a >= 0 && b >= 0);
 });
 
+test("a look from before 0.7 takes on the new connections once and keeps the rest", () => {
+  const old = parseLook(JSON.stringify({ body: "nerves", palette: "ice", stem: false, links: false, linkStyle: "lightning", names: true, spin: 2 }));
+  assert.deepEqual([old.stem, old.links, old.linkStyle, old.mixed], [true, true, "dots", true]);
+  assert.deepEqual([old.body, old.palette, old.names, old.spin], ["nerves", "ice", true, 2]);
+  const chosen = parseLook(JSON.stringify({ ...old, stem: false, links: false, linkStyle: "lightning", mixed: false }));
+  assert.deepEqual([chosen.stem, chosen.links, chosen.linkStyle, chosen.mixed], [false, false, "lightning", false]);
+});
+
 test("a broken or hostile look falls back instead of breaking the window", () => {
   assert.deepEqual(parseLook("{nope"), PLAIN);
   const l = cleanLook({ body: "constructor", page: "url(javascript:1)", spin: 1e9, dotSize: "x", nerveFaint: -4, stem: "yes" });

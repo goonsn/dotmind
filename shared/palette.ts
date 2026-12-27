@@ -1,12 +1,12 @@
 /**
- * Bright on purpose: dots are a few pixels wide on pure black. The first eight
+ * Clear on pure black and about equally strong, so no project shouts over the others where they mix. The first eight
  * keep a colour-blind-checked order, so neighbours never look alike. Later
  * folders reuse the extras; the region of the brain and the key tell them apart.
  */
 export const COLORS = [
-  "#a07cff", "#ff9f1c", "#2f9bff", "#5fe04f", "#ff5fc4", "#ffd93b", "#1fd0bd", "#ff5a4e",
-  "#8fd8ff", "#c9f25a", "#d9a06b", "#e7b3ff", "#7f93ff", "#ffb3a0",
-  "#c23dff", "#9dffd2", "#c98a00", "#ff8fb8", "#00b4d8", "#b8b04a",
+  "#8f7df5", "#e09a35", "#3a8fe8", "#57b36a", "#d563b4", "#c9a83a", "#22b0a0", "#e8644e",
+  "#7fb8d8", "#a3b85a", "#b98a64", "#b79ad8", "#6f82e0", "#d99686",
+  "#a552d6", "#7fc4a6", "#ad7f24", "#d67f9f", "#2497b5", "#98934f",
 ];
 export const UNSORTED = "#8c8c8c";
 

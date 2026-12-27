@@ -14,6 +14,8 @@ export interface Body {
   dust: { n: number; pos: Float32Array; speck: Float32Array; face: Float32Array; kind: Float32Array };
   /** A solid that hides whatever is behind it, as loose triangles. */
   core?: Float32Array;
+  /** The stem or the spine from top to bottom, four numbers each: a place and how wide it is there. */
+  trunk?: Float32Array;
   /** Where the folders' patches are measured, if that isn't where the dots are drawn. */
   lay: Float32Array | null;
   /** The axis the shape is mirrored on, so both halves get the same colours. -1 for none. */
@@ -49,6 +51,8 @@ class Line {
   }
   end() { return this.at(1); }
 }
+/** A trunk along a line, as wide as `wide` says. */
+const trunkOf = (l: Line, wide: (t: number) => number, k = 40) => Float32Array.from(Array.from({ length: k + 1 }, (_, i) => [...l.at(i / k).p, wide(i / k)]).flat());
 class Wires {
   all: Line[] = [];
   /** A smooth fibre through the points. */
@@ -164,7 +168,7 @@ function sprinkle(s: Strands): number[][] {
   return out;
 }
 
-function finish(c: { pos: Float32Array; shade: Float32Array; gap: number }, strands: Strands, travel: (p: V) => number, mirror = -1, lay: Float32Array | null = null, loose: number[][] = sprinkle(strands), core?: Float32Array): Body {
+function finish(c: { pos: Float32Array; shade: Float32Array; gap: number }, strands: Strands, travel: (p: V) => number, mirror = -1, lay: Float32Array | null = null, loose: number[][] = sprinkle(strands), core?: Float32Array, trunk?: Float32Array): Body {
   const n = c.shade.length;
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
   const grow = (a: Float32Array) => { for (let i = 0; i < a.length; i++) { const k = i % 3; if (a[i] < lo[k]) lo[k] = a[i]; if (a[i] > hi[k]) hi[k] = a[i]; } };
@@ -176,12 +180,13 @@ function finish(c: { pos: Float32Array; shade: Float32Array; gap: number }, stra
   let reach = 0;
   for (let i = 0; i < n; i++) { along[i] = travel([c.pos[i * 3], c.pos[i * 3 + 1], c.pos[i * 3 + 2]]); reach = Math.max(reach, along[i]); }
   for (let i = 0; i < strands.n; i++) reach = Math.max(reach, strands.m[i * 4 + 1]);
+  if (trunk) for (let i = 0; i < trunk.length; i++) if (i % 4 < 3) trunk[i] -= mid[i % 4];
   let round = 0;
   for (const a of [c.pos, strands.a, strands.b, specks, ...(core ? [core] : [])]) for (let i = 0; i < a.length; i += 3) {
     for (let k = 0; k < 3; k++) a[i + k] -= mid[k];
     round = Math.max(round, Math.hypot(a[i], a[i + 2]));
   }
-  return { n, pos: c.pos, shade: c.shade, gap: c.gap, along, reach, strands, dust: { n: loose.length, pos: specks, speck: Float32Array.from(loose.flatMap((q) => [q[3], q[4], q[5]])), face: Float32Array.from(loose.flatMap((q) => [q[6] ?? 0, q[7] ?? 0, q[8] ?? 0])), kind: Float32Array.from(loose.map((q) => q[9] ?? 0)) }, core, lay, mirror, tall: hi[1] - lo[1], wide: round * 2, deep: round };
+  return { n, pos: c.pos, shade: c.shade, gap: c.gap, along, reach, strands, dust: { n: loose.length, pos: specks, speck: Float32Array.from(loose.flatMap((q) => [q[3], q[4], q[5]])), face: Float32Array.from(loose.flatMap((q) => [q[6] ?? 0, q[7] ?? 0, q[8] ?? 0])), kind: Float32Array.from(loose.map((q) => q[9] ?? 0)) }, core, trunk, lay, mirror, tall: hi[1] - lo[1], wide: round * 2, deep: round };
 }
 
 // ---- the brain, alone or with what hangs from it ----
@@ -196,14 +201,15 @@ function plain(n: number): Body {
 function stemmed(n: number): Body {
   const inStem = Math.round(n * 0.075), top = brainCloud(n - inStem);
   const mid = new Line(bent([[-0.14, -0.2, 0], [-0.23, -0.42, 0], [-0.3, -0.66, 0], [-0.34, -0.98, 0]], 40), 0, 0, 0);
+  const wide = (t: number) => lerp(0.135, 0.068, t) + 0.045 * Math.exp(-(((t - 0.38) / 0.15) ** 2));
   const stem = scatter(inStem, 31, (r) => {
-    const t = r(), s = mid.at(t), a = r() * Math.PI * 2, R = lerp(0.135, 0.068, t) + 0.045 * Math.exp(-(((t - 0.38) / 0.15) ** 2));
+    const t = r(), s = mid.at(t), a = r() * Math.PI * 2, R = wide(t);
     return { p: [s.p[0] + R * Math.cos(a) * 1.05, s.p[1] + 0.03 * Math.cos(a), R * Math.sin(a)], s: 0.85 };
   }, 0.9);
   const pos = new Float32Array(n * 3), shade = new Float32Array(n);
   pos.set(top.pos); pos.set(stem.pos, top.n * 3); shade.set(top.shade); shade.set(stem.shade, top.n);
   const start: V = [-0.62, -0.6, 0], lay = pos.slice();
-  return finish({ pos, shade, gap: top.gap }, NONE, (p) => len(sub(p, start)), 2, lay);
+  return finish({ pos, shade, gap: top.gap }, NONE, (p) => len(sub(p, start)), 2, lay, undefined, undefined, trunkOf(mid, wide));
 }
 
 /** The brain from behind, a loose column of dots with small wings at every joint, and faint strings to the shoulders and round the ribs. */
@@ -335,7 +341,7 @@ function column(n: number, wires: boolean, skinned = false): Body {
       dust.push([q[0], q[1], q[2], far(q), 0.55 + 0.35 * rnd(), (0.2 + 0.95 * lit ** 3 * (0.7 + 0.6 * rnd())) * (0.3 + 0.7 * low), 0, 0, 0, 1]);
     }
   }
-  const body = finish({ pos, shade, gap: top.gap * K * 1.5 }, w.done(), (p) => len(sub(p, crown)) * 0.8, 0, lay, dust);
+  const body = finish({ pos, shade, gap: top.gap * K * 1.5 }, w.done(), (p) => len(sub(p, crown)) * 0.8, 0, lay, dust, undefined, trunkOf(mid, (t) => wide(t) * 1.15));
   body.spare = spare;
   body.along.set(at, top.n);
   for (const [k, d] of reach) body.along[k] = d;

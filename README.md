@@ -25,7 +25,8 @@ There is an Android app with everything in it, and all your notes are on the pho
 The button with three sliders, top right on the Brain page, opens View: what shows, how it turns, and the switch for **dotsight**. Everything else is in dotsight, and changes while you watch.
 
 - **Form**: slide to Anatomy to pick a shape (brain, nervous system, heart, lungs, eye, cells, DNA and more), or to dotsight for the same dots as 30 graphs
-- **Connections**: a string between every related entry, always on
+- **Connections**: rows of dots between related entries, on from the start, or as strands or lightning
+- **Mix projects together**: every colour through the whole brain, or each project in its own part
 - **Colours**: how strong the project colours are, six themes, or your own colour for everything
 
 Click the name in the corner to move between spaces: dotmind shows everything, dotbuild, dotmoney and the rest show the projects you put in them.

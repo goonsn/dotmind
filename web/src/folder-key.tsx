@@ -41,7 +41,9 @@ function EditBig({ name, from, holds, close }: { name: string; from: string; hol
   );
 }
 
-export function FolderKey({ onOver }: { onOver?: (id: number | null) => void }) {
+/** In a small window the list folds into one line, so it does not lie on the brain. */
+export function FolderKey({ onOver, fold = false }: { onOver?: (id: number | null) => void; fold?: boolean }) {
+  const [unfolded, setUnfolded] = useState(false);
   const folders = useApp((a) => a.server!.folders);
   const big = useGroups(), own = useApp((a) => a.brain)!, brain = big?.brain ?? own;
   const filter = useApp((a) => a.view.filter);
@@ -68,6 +70,7 @@ export function FolderKey({ onOver }: { onOver?: (id: number | null) => void }) 
     const next = many ? (picked.includes(id) ? picked.filter((x) => x !== id) : [...picked, id]) : picked.length === 1 && picked[0] === id ? [] : [id];
     filterBy({ ...filter, folders: next.length ? next.flatMap(inside) : undefined, label: big && next.length ? next.map((x) => list.find((f) => f.id === x)?.name).join(" and ") : undefined });
   };
+  if (fold && !unfolded) return <div className="key folded"><button onClick={() => setUnfolded(true)} aria-expanded={false}>{big ? "Big folders" : "Projects"}<span>{list.length}</span></button></div>;
   return (
     <div className="key" onMouseLeave={() => onOver?.(null)}>
       <h2>{big ? "Big folders" : "Projects"} <button className="link" title={big ? "Show every project on its own" : "Gather the projects into a few big folders"} onClick={() => { onOver?.(null); setEdit(null); setBig(!big); }}>{big ? "Show every project" : "Big folders"}</button></h2>
@@ -84,6 +87,7 @@ export function FolderKey({ onOver }: { onOver?: (id: number | null) => void }) 
         ))}
       </ul>
       {list.length > LIMIT + 1 && <button className="quiet" onClick={() => setAll(!all)}>{all ? "Show fewer" : `${list.length - LIMIT} more`}</button>}
+      {fold && <button className="quiet" onClick={() => setUnfolded(false)}>Close</button>}
     </div>
   );
 }

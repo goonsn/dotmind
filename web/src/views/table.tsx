@@ -173,7 +173,7 @@ export function TableView({ arriving, landed }: { arriving: boolean; landed: () 
       </div>
       {!t.total ? <p className="center soft">No entries match. Clear the filter to see the rest.</p> : null}
       <div className="grid" ref={frame} style={{ visibility: t.total ? "visible" : "hidden" }}>
-        <div className="grid-rows" style={{ gridTemplateRows: high.map((h) => `${h}px`).join(" ") }}>
+        <div className={`grid-rows ${spec.form}`} style={{ gridTemplateRows: high.map((h) => `${h}px`).join(" ") }}>
           {t.rows.map((r, i) => <div key={r.key} title={r.label} style={{ height: even, animationDelay: `${200 + Math.min(1, top[i] / (room.h || H || 1)) * 700}ms` }}>{r.color !== undefined && <Dot color={r.color} size={9} />}<span>{r.label}</span></div>)}
         </div>
         <div className="grid-scroll" ref={box}>

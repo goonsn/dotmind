@@ -23,10 +23,10 @@ export function Palette() {
     const low = q.trim().toLowerCase();
     const does = (f: () => void) => () => { close(); f(); };
     const out: Item[] = [];
-    if (low) out.push({ key: "ask", label: q.trim(), hint: "Ask", run: () => ask(q) });
-    for (const f of folders) if (low ? f.name.toLowerCase().includes(low) : out.length < 5) out.push({ key: `f${f.id}`, label: f.name, hint: "Folder", dot: f.color, run: does(() => go({ screen: get().view.screen === "brain" ? "brain" : get().view.screen, filter: { folders: [f.id] } })) });
+    if (low) out.push({ key: "ask", label: `Ask your AI: ${q.trim()}`, hint: "Enter", run: () => ask(q) });
+    for (const f of folders) if (low ? f.name.toLowerCase().includes(low) : out.length < 5) out.push({ key: `f${f.id}`, label: f.name, hint: "Project", dot: f.color, run: does(() => go({ screen: get().view.screen === "brain" ? "brain" : get().view.screen, filter: { folders: [f.id] } })) });
     for (const n of hits.notes) out.push({ key: `n${n.id}`, label: n.title, hint: "Note", dot: tintOf(n.folderId), run: does(() => go({ screen: "notes", note: n.id })) });
-    for (const [label, screen] of VIEWS) if (low ? label.toLowerCase().includes(low) : true) out.push({ key: label, label, hint: "Open", run: does(() => go({ screen })) });
+    for (const [label, screen] of VIEWS) if (low ? label.toLowerCase().includes(low) : true) out.push({ key: label, label, run: does(() => go({ screen })) });
     for (const e of hits.entries) out.push({ key: `e${e.id}`, label: e.text.replace(/\s+/g, " ").slice(0, 130), hint: `${whoOf(e)}, ${day(e.ts)}`, dot: tintOf(e.folderId) ?? -1, run: does(() => go({ entry: e.id })) });
     if (hits.entries.length > 1) out.push({ key: "all", label: `Light everything that mentions “${q.trim()}”`, hint: "Show", run: does(() => void api("act", { name: "show", args: { query: q.trim() } }).catch(() => filterBy({}))) });
     return out;
@@ -46,7 +46,7 @@ export function Palette() {
         <ul ref={list} role="listbox">
           {items.map((it, i) => (
             <li key={it.key} role="option" aria-selected={i === at} onMouseMove={() => setAt(i)} onClick={it.run}>
-              {it.dot !== undefined ? <Dot color={it.dot} /> : <i className="gap" />}<span>{it.label}</span><em>{it.hint}</em>
+              {it.dot !== undefined && <Dot color={it.dot} />}<span>{it.label}</span><em>{it.hint}</em>
             </li>
           ))}
         </ul>
