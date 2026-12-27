@@ -53,7 +53,7 @@ The Connections page connects Claude Code with one button and gives the settings
 
 ## Credits
 
-The skull and the liver are made from [BodyParts3D](https://lifesciencedb.jp/bp3d/), © The Database Center for Life Science licensed under [CC Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/). They were turned into dots and joined up for Dotmind.
+The skull, the skeleton, the hand, the foot, the heart, the liver, the stomach, the intestines, the kidneys and the airways are made from [BodyParts3D](https://lifesciencedb.jp/bp3d/), © The Database Center for Life Science licensed under [CC Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/). They were turned into dots and joined up for Dotmind.
 
 ## Working on it
 

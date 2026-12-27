@@ -17,10 +17,13 @@ import { arrange, strings } from "../web/src/brain/arrange.ts";
 import { FULL, bodyOf, grownBody } from "../web/src/brain/bodies.ts";
 import { bolts, strands } from "../web/src/brain/bolts.ts";
 import { type Ground, ground } from "../web/src/brain/ground.ts";
-import { keep, read, scanned } from "../web/src/brain/scans.ts";
+import { SCANNED, keep, read, scanned } from "../web/src/brain/scans.ts";
 import { tracts } from "../web/src/brain/tracts.ts";
 import { charge } from "../web/src/brain/charge.ts";
 import { grow } from "../web/src/brain/tree.ts";
+
+// The shapes that come from a file. The app fetches them when they are needed.
+for (const name of SCANNED) { const file = readFileSync(join(import.meta.dirname, `../web/public/scans/${name}.bin`)); keep(name, read(file.buffer.slice(file.byteOffset, file.byteOffset + file.length) as ArrayBuffer)); }
 
 const store = new Store(":memory:");
 fillSample(store);
@@ -258,9 +261,14 @@ test("softer colours keep their brightness, and hand-picked ones stay exact", ()
   usePalette("dotmind", {}, "#000000");
 });
 
-const ORGANS = ["thyroid", "kidneys", "stomach", "liver", "gut", "ear", "skull", "hand"] as const;
+const ORGANS = ["thyroid", "kidneys", "stomach", "liver", "gut", "ear", "skull", "hand", "foot", "skeleton", "airways"] as const;
+test("the picker has a picture of every shape", () => {
+  const file = readFileSync(join(import.meta.dirname, "../web/public/shapes.png")), wide = file.readUInt32BE(16), high = file.readUInt32BE(20);
+  assert.equal(wide, high * Object.keys(BODIES).length);
+  assert.match(readFileSync(join(import.meta.dirname, "../web/src/style.css"), "utf8"), new RegExp(`100% / ${Object.keys(BODIES).length - 1}\\).* ${Object.keys(BODIES).length}00% 100%`));
+});
 test("what connects two notes stays on an organ with gaps", () => {
-  for (const name of ["gut", "hand", "kidneys"] as const) {
+  for (const name of ["gut", "hand", "kidneys", "net", "blood", "lungs"] as const) {
     const b = bodyOf(name, 900), pairs: number[] = []; assert.ok(b.gaps);
     for (let i = 0; i < 60; i++) pairs.push(i * 7, 899 - i * 6);
     const stray = (t: { line: Float32Array }) => { let out = 0; for (let i = 0; i < t.line.length; i += 6) { let near = Infinity; for (let k = 0; k < b.dust.pos.length; k += 3) near = Math.min(near, Math.hypot(t.line[i] - b.dust.pos[k], t.line[i + 1] - b.dust.pos[k + 1], t.line[i + 2] - b.dust.pos[k + 2])); if (near > 0.09) out++; } return out / (t.line.length / 6); };
@@ -272,8 +280,6 @@ test("what connects two notes stays on an organ with gaps", () => {
 
 test("on the thyroid all entries and connections stay on the gland", () => {
   for (const name of ["thyroid", "ear"] as const) {
-    const file = readFileSync(join(import.meta.dirname, `../web/public/scans/${name}.bin`)), scan = read(file.buffer.slice(file.byteOffset, file.byteOffset + file.length) as ArrayBuffer);
-    keep(name, scan);
     const b = scanned(name, 900); assert.equal(b.n, 900); assert.ok(b.core && b.pos.every(Number.isFinite) && b.lie!.every(Number.isFinite));
     if (name === "ear") { assert.equal(b.floor, undefined); continue; }
     const far = (x: number, y: number, z: number) => { let near = Infinity; for (let k = 0; k < b.floor!.length; k += 3) near = Math.min(near, Math.hypot(x - b.floor![k], y - b.floor![k + 1], z - b.floor![k + 2])); return near; };

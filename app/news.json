@@ -1,4 +1,11 @@
 {
+  "1.0.0": [
+    "Thirteen body shapes rebuilt with far more detail, among them the heart, lungs, hand, eye, cell and DNA",
+    "Three new shapes: skeleton, foot and airways",
+    "Shapes are picked with real pictures, and icons are bigger everywhere, with new ones in the side menu",
+    "Shapes open without freezing the window, even with 20,000 entries",
+    "Clearer forms: Returns, Lifelines, Balance, Stream, Ledger, Grid and Forgotten"
+  ],
   "0.9.0": [
     "The brain starts as an outline and grows from the top as you add notes, with room for 20,000",
     "Eight new organs: thyroid, inner ear, skull, liver, kidneys, stomach, intestines and hand. Every body shape now has a small picture in the menu",

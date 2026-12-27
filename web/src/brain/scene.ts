@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import type { Look } from "../../../shared/look.ts";
 import { PULSING, drifting, inkOn, worn } from "../../../shared/look.ts";
-import { blend, colorOf, luminance, soften } from "../../../shared/palette.ts";
+import { colorOf, luminance } from "../../../shared/palette.ts";
 import type { Sight } from "../../../shared/sight.ts";
 import { type BrainData, CHATS, type Folder } from "../../../shared/types.ts";
 import { type Arrangement, type Ink, type Tinting, type Way, warm, arrange, strings } from "./arrange.ts";
@@ -75,7 +75,7 @@ const VERT = /* glsl */ `
     // On a real shape a dot lies in light or in shadow, like the skin under it.
     if (lie.w > 0.) {
       vec3 out3 = normalize(normalMatrix * lie.xyz); float to = dot(out3, normalize(-view.xyz));
-      float shine = clamp(1.4 * lie.w * (.07 + 1.25 * pow(max(dot(out3, vec3(-.62, .62, .48)), 0.), 1.8) + .42 * pow(1. - clamp(to, 0., 1.), 3.)), .06, 1.) * smoothstep(-.1, .25, to);
+      float shine = clamp(1.4 * lie.w * (.09 + 1.25 * pow(max(dot(out3, vec3(-.62, .62, .48)), 0.), 1.8) + .34 * max(dot(out3, vec3(.45, -.4, .8)), 0.) + .42 * pow(1. - clamp(to, 0., 1.), 3.)), .06, 1.) * smoothstep(-.1, .25, to);
       col = mix(col, uPage, (1. - shine) * (1. - k) * (1. - clamp(sel + pulse, 0., 1.)));
     }
     // What is still to come is a faint speck where it will be.
@@ -156,8 +156,8 @@ const DUST = /* glsl */ `
     rest *= mix(1., mix(.3, 1., max(uHush, 0.)), mine);
     vec3 out3 = dot(face, face) > .1 ? normalize(normalMatrix * face) : vec3(0.);
     float to = dot(out3, normalize(-view.xyz));
-    // A lamp from the upper left and a thin edge of light all round give a real shape its depth.
-    if (lit > .5) rest = (1. - exp(-uFaint * 7. * speck.z * (.07 + 1.25 * pow(max(dot(out3, vec3(-.62, .62, .48)), 0.), 1.8) + .42 * pow(1. - clamp(to, 0., 1.), 3.)))) * mix(1., mix(.3, 1., max(uHush, 0.)), mine);
+    // A lamp from the upper left, a weak one from the lower right and a thin edge of light all round give a real shape its depth.
+    if (lit > .5) rest = (1. - exp(-uFaint * 7. * speck.z * (.09 + 1.25 * pow(max(dot(out3, vec3(-.62, .62, .48)), 0.), 1.8) + .34 * max(dot(out3, vec3(.45, -.4, .8)), 0.) + .42 * pow(1. - clamp(to, 0., 1.), 3.)))) * mix(1., mix(.3, 1., max(uHush, 0.)), mine);
     else if (dot(face, face) > .1) rest = min(1., rest * 1.7);
     // Specks on a surface fade as they turn away, so you never see through a solid shape.
     float turned = dot(face, face) > .1 ? smoothstep(-.08, .32, to) : 1.;
@@ -715,7 +715,7 @@ export class BrainScene {
     }
   }
 
-  private asked = 0; private ended = false;
+  private asked = 0; private ended = false; private warmed = "";
   /** Lays the record out over the body. Entries that were already there glide to their new place. */
   setData(d: BrainData, folders: Folder[], t: Tinting, newest: boolean, size: Sight["size"]) {
     const name = this.look.body, turn = ++this.asked;
@@ -725,6 +725,17 @@ export class BrainScene {
     // Spare dots keep the outline whole while the record is small. Steps keep the cloud steady as it grows.
     let n = Math.ceil((count * 1.12 + Math.max(count * 0.1, 2800 - count * 2)) / 400) * 400;
     const shaped = (many: number) => bodyOf(this.look.body, many, this.look.body === "nerves" ? this.look.back : this.look.stem);
+    // Another shape is made ready piece by piece, and what is on screen keeps moving meanwhile.
+    const kept = `${name}:${count}:${this.look.stem}:${this.look.back}`;
+    if (this.body && name !== "grown" && this.warmed !== kept) {
+      const many = count > 0 && ["brain", "spine", "nerves"].includes(name) ? Math.ceil((count * 1.05) / 200) * 200 : n; let made: Body;
+      const steps = [() => { made = shaped(many); }, () => { nearest(made); }, () => { this.warmed = kept; this.setData(d, folders, t, newest, size); }];
+      // A picture is drawn between two steps. A window nobody sees draws none, so there it goes on by itself.
+      const soon = () => { let on = false; const go = () => { if (!on) { on = true; step(); } }; requestAnimationFrame(() => window.setTimeout(go, 0)); window.setTimeout(go, 90); };
+      const step = () => { if (turn !== this.asked || this.ended) return; steps.shift()!(); if (steps.length) soon(); };
+      soon(); return;
+    }
+    this.warmed = kept;
     // In the brain every dot is an entry, so there it has about as many places as there are entries. Only an empty record shows the bare shape.
     const only = count > 0 && ["brain", "spine", "nerves", "grown"].includes(this.look.body), grown = count > 0 && this.look.body === "grown";
     const said = d.sources.map((s) => CHATS.includes(s)), chats = grown ? d.source.reduce((x, s) => x + (said[s] ? 1 : 0), 0) : 0;
@@ -947,7 +958,7 @@ export class BrainScene {
     this.faced = null; this.spin = this.tilt = this.swing = this.rest = 0;
     this.goal = this.mixGoal > 0.5 ? (this.layout?.face ?? null) : [this.front0(), 0.1];
   }
-  private front0() { const b = this.look.body; return b === "nerves" || b === "spine" ? Math.PI : b === "grown" ? 2.55 : b === "lungs" ? 0.04 : b === "eye" ? 0.2 : b === "ear" ? 0 : b === "skull" ? 0.2 : b === "hand" || b === "gut" || b === "liver" || b === "stomach" || b === "kidneys" || b === "thyroid" ? 0.14 : 0.42; }
+  private front0() { const b = this.look.body; return b === "nerves" || b === "spine" ? Math.PI : b === "grown" ? 2.55 : b === "lungs" ? 0.04 : b === "eye" ? 0.2 : b === "ear" || b === "heart" || b === "foot" ? 0 : b === "skull" ? 0.2 : b === "skeleton" ? 0.3 : b === "hand" || b === "gut" || b === "liver" || b === "stomach" || b === "kidneys" || b === "thyroid" || b === "airways" ? 0.14 : 0.42; }
   setEdges(e: Edges) {
     if (this.reel) { this.set!.edges = e; return; }
     if (JSON.stringify(e) === JSON.stringify(this.edges)) return;
@@ -970,11 +981,15 @@ export class BrainScene {
   private clear(): Edges { const e = this.edges; return this.size.w - e.l - e.r < 260 ? { ...e, l: 20, r: 20 } : e; }
   private room() { const { w, h } = this.size, e = this.clear(), px = TALL / h; return { w: Math.max(260, w - e.l - e.r - (e === this.edges ? 24 : 0)) * px, h: Math.max(180, h - e.t - e.b - 16) * px, px, grit: PHONE ? px * 0.6 : px }; }
 
+  private laid: { data: BrainData; folders: Folder[]; pass: unknown; like: string; a: ReturnType<typeof arrange> } | null = null;
   private arrange(glide: boolean) {
     if (!this.data || !this.sight || !this.ids.length) return;
     this.owed = false;
     const s = this.sight.s, room = this.room();
-    const a = arrange(this.data, this.folders, s, this.sight.pass, room);
+    // Another shape leaves the arrangement as it is.
+    const like = JSON.stringify([s, room, Math.floor(Date.now() / 36e5)]), was = this.laid;
+    const a = was && was.data === this.data && was.folders === this.folders && was.pass === this.sight.pass && was.like === like ? was.a : arrange(this.data, this.folders, s, this.sight.pass, room);
+    this.laid = { data: this.data, folders: this.folders, pass: this.sight.pass, like, a };
     // Laid out for another shape of window, it starts at the size it was drawn at.
     this.made = room; if (!glide || !this.layout) this.fit = 1;
     this.mark(null); this.lineWas = null; this.lineOn = 0;
@@ -1272,9 +1287,13 @@ export class BrainScene {
       const until = performance.now() + 7; let r = job.next();
       while (!r.done && performance.now() < until) r = job.next();
       if (!r.done) { this.spinTimer = window.setTimeout(go, 4); return; }
-      this.spinning = ""; this.spun = key; if (this.look.linkStyle === "dots") this.send(r.value as Bolts, pairs, at, flat); else this.lay(r.value as Bolts, pairs, sharp);
+      const made = r.value as Bolts;
+      this.spinTimer = window.setTimeout(() => {
+        if (this.spinning !== key || this.data !== data || this.pairs !== ties) { if (this.spinning === key) this.spinning = ""; return; }
+        this.spinning = ""; this.spun = key; if (this.look.linkStyle === "dots") this.send(made, pairs, at, flat); else this.lay(made, pairs, sharp);
+      }, 4);
     };
-    go();
+    this.spinTimer = window.setTimeout(go, 4);
   }
   private spinTimer = 0; private turnedAt = 0;
   /** Takes the colours a little further round. Arrangements keep them still, since there they are read. */

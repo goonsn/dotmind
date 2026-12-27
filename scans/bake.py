@@ -49,17 +49,15 @@ def edges(P,N,r):
     t=cKDTree(P); d,i=t.query(P,k=24); w=np.exp(-(d/r)**2); m=(P[i]*w[:,:,None]).sum(1)/w.sum(1,keepdims=True); return ((P-m)*N).sum(1)/r
 def thin(P,want,many,rng,rate):
     """Picks `many` evenly spread dots, closer together where `rate` is high."""
-    o=np.argsort(rng.random(len(P))/rate); t=cKDTree(P); lo,hi=0,np.ptp(P,axis=0).max()/8
-    best=None
-    for _ in range(11):
-        r=(lo+hi)/2; free=np.ones(len(P),bool); keep=[]; rr=r/np.sqrt(rate)
+    o=np.argsort(rng.random(len(P))/rate); t=cKDTree(P); best=None; r=t.query(P[o[:4000]],k=2)[0][:,1].mean()*np.sqrt(len(P)/many)*1.5
+    for _ in range(7):
+        free=np.ones(len(P),bool); keep=[]; rr=r/np.sqrt(rate)
         for i in o:
             if free[i]:
                 keep.append(i)
                 free[t.query_ball_point(P[i],rr[i])]=False
-                if len(keep)>many*1.06: break
+                if len(keep)>many*1.6: break
         best=keep
-        if len(keep)>many*1.03: lo=r
-        elif len(keep)<many*.97: hi=r
-        else: break
-    return np.array(best[:many])
+        if abs(len(keep)/many-1)<.03: break
+        r*=np.sqrt(len(keep)/many)
+    return np.array(best[:int(many*1.03)])

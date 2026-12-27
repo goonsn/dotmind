@@ -110,9 +110,27 @@ def ear():
     parts.append(("nerve",[pipe(p,r,7) for p,r in fib],16000,2.1,2,lambda p: 1-ease(1.0,1.46,p[:,0])))
     return parts
 
+SHAPES=dict(thyroid=thyroid,ear=ear)
+def waves(p,size,seed):
+    """Soft noise between about -1 and 1, with lumps of the given size."""
+    r=np.random.default_rng(seed); d=r.normal(size=(9,3)); d/=np.linalg.norm(d,axis=1,keepdims=True); return np.sin(p@d.T*6.283/size*r.uniform(.7,1.4,9)+r.uniform(0,6.283,9)).sum(1)/3
+def fibres(axis,many,twist):
+    """Strands of muscle that wind down round an axis."""
+    a=np.array(axis,float); a/=np.linalg.norm(a); u=np.cross(a,[0,0,1.]); u/=np.linalg.norm(u); w=np.cross(a,u)
+    def f(p):
+        q=p-(p.min(0)+p.max(0))/2; h=q@a; return 1+.3*np.sin(many*np.arctan2(q@w,q@u)+twist*h+1.6*waves(q,.55,3))*np.clip(.75+.5*waves(q,.3,4),.2,1)+.12*waves(q,.2,5)
+    return f
+def folds(size,much):
+    """Fine creases that wander over the skin."""
+    return lambda p: 1+much*(.55-1.5*np.abs(waves(p+.05*np.stack([waves(p,.25,s) for s in (6,7,8)],1),size,9)).clip(0,.75))
+GRAIN=dict(muscle=fibres((.42,-.82,.38),40,26),rooms=folds(.17,.3),stomach=folds(.24,.32),kidneys=folds(.3,.26),bladder=folds(.2,.3),large=folds(.12,.22))
+# Where the beat of a shape starts, and the parts too thin to hide anything behind them.
+START=dict(neuron=(-1.2,.9,0),net=(-1.3,.6,0)); THIN={("neuron",),("net",),("lungs",),("eye","vessels"),*[("cell",x) for x in ("bits","threads","wires","dots","barrels","sheets","plates","powers")]}
+# Smooth round things show no shape from their creases alone, so a soft light from the upper left goes into their dots. How strong it is.
+LIT=dict(blood=.85,virus=.55)
 def bake(k):
     rng=np.random.default_rng(5); K=100.; body=lambda p: np.stack([p[:,0],-p[:,2],p[:,1]],1)*K; names=[]
-    parts={"thyroid":thyroid,"ear":ear}[k](); got=[]
+    parts=SHAPES[k](); got=[]
     for name,ms,n,gain,layer,fade in parts:
         ns=[]
         for i,(v,t) in enumerate(ms): key=f"{name}{i}"; EXTRA[key]=(body(v),t); ns.append(key)
@@ -121,9 +139,11 @@ def bake(k):
     for (P,N,ns),(name,ms,n,gain,layer,fade) in zip(got,parts):
         ao=openness(P,N,whole,90,300); e=edges(P,N,size*.0055); s=ao>.05; P,N,ao,e=P[s],N[s],ao[s],e[s]
         f=fade(np.stack([P[:,0],P[:,2],-P[:,1]],1)/K) if fade else np.ones(len(P)); s=f>.02; P,N,ao,e,f=P[s],N[s],ao[s],e[s],f[s]
-        q=thin(P,None,min(n,len(P)//2),rng,np.clip(1+26*np.maximum(e,0),1,3.2)*np.clip(.3+1.5*ao,.35,1.5)*np.clip(.25+f,.25,1)); tone=gain*(.06+.94*np.clip(ao*1.55,0,1)**1.7)*np.clip(1+5.5*e,.22,1.9)*f
-        D.append([P[q],N[q],tone[q],np.full(len(q),layer),np.linalg.norm(P[q]-body(V3(0,1,0)[None]),axis=1)]); print(k,name,len(q),"tone",np.percentile(tone[q],[5,50,95]).round(2),flush=True)
-    core=solid([x for g,p in zip(got,parts) if p[4]!=2 for x in g[2]],2.6,1.5,k,whole)
+        g=GRAIN[name](np.stack([P[:,0],P[:,2],-P[:,1]],1)/K) if name in GRAIN else np.ones(len(P))
+        w=LIT.get(k,0); l=np.clip(np.stack([N[:,0],N[:,2],-N[:,1]],1)@unit(V3(-.55,.62,.56)),0,1)**1.4; l=1-w+w*(.12+1.75*l)
+        q=thin(P,None,min(n,len(P)//2),rng,np.clip(l,.4,1.6)*g*np.clip(1+26*np.maximum(e,0),1,3.2)*np.clip(.3+1.5*ao,.35,1.5)*np.clip(.25+f,.25,1)); tone=gain*(.06+.94*np.clip(ao*1.55,0,1)**1.7)*np.clip(1+5.5*e,.22,1.9)*f*g**1.7*l
+        D.append([P[q],N[q],tone[q],np.full(len(q),layer),np.linalg.norm(P[q]-body(V3(*START.get(k,(0,1,0)))[None]),axis=1)]); print(k,name,len(q),"tone",np.percentile(tone[q],[5,50,95]).round(2),flush=True)
+    thick=[x for g,p in zip(got,parts) if p[4]!=2 and (k,p[0]) not in THIN and (k,) not in THIN for x in g[2]]; core=solid(thick,2.6,1.5,k,whole) if thick else None
     save(k,*[np.concatenate(x) for x in zip(*D)],core)
 if __name__=="__main__":
     for k in sys.argv[1:]: bake(k)

@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import type { Screen } from "../../shared/types.ts";
+import { Icon, type IconName } from "./icons.tsx";
 import { engineName } from "./chat.tsx";
 import { PHONE, UPDATER } from "./device.ts";
 import { standing, syncNow } from "./devices.tsx";
@@ -7,15 +8,6 @@ import { leavePast } from "./past.ts";
 import { get, go, set, useApp } from "./store.ts";
 
 if (PHONE) document.documentElement.classList.add("phone");
-
-const ICONS = {
-  brain: <><circle cx="7" cy="6.5" r="1.3" /><circle cx="12.6" cy="4.4" r="1.3" /><circle cx="17" cy="8.4" r="1.3" /><circle cx="4.6" cy="11.8" r="1.3" /><circle cx="10.6" cy="10.4" r="1.3" /><circle cx="16.2" cy="14" r="1.3" /><circle cx="8.6" cy="16" r="1.3" /><circle cx="13" cy="18.2" r="1.3" /></>,
-  notes: <path d="M5 3.5h12v15H5zM8 8h6M8 11h6M8 14h3.5" fill="none" stroke="currentColor" strokeWidth="1.4" />,
-  write: <path d="M11 4v14M4 11h14" fill="none" stroke="currentColor" strokeWidth="1.6" />,
-  ask: <path d="M3.5 4.5h15v11h-8l-4 3.5v-3.5h-3z" fill="none" stroke="currentColor" strokeWidth="1.4" />,
-  more: <path d="M4 6.5h14M4 11h14M4 15.5h14" fill="none" stroke="currentColor" strokeWidth="1.4" />,
-};
-const Icon = ({ of }: { of: keyof typeof ICONS }) => <svg width="22" height="22" viewBox="0 0 22 22" fill="currentColor">{ICONS[of]}</svg>;
 
 /** The bar at the bottom, in reach of a thumb. */
 export function Tabs() {
@@ -25,8 +17,8 @@ export function Tabs() {
   useEffect(() => { setMore(false); }, [screen, menu]);
   const at = more ? "more" : chat ? "ask" : screen === "notes" ? "notes" : screen === "write" ? "write" : screen === "brain" || screen === "waves" ? "brain" : "more";
   const to = (s: Screen) => { set({ chatOpen: false, viewMenu: false }); setMore(false); go({ screen: s, entry: undefined, note: undefined }); };
-  const tab = (id: keyof typeof ICONS, label: string, act: () => void, n = 0) => (
-    <button key={id} aria-current={at === id ? "page" : undefined} onClick={act}><Icon of={id} /><span>{label}</span>{n > 0 && <em>{n}</em>}</button>
+  const tab = (id: IconName, label: string, act: () => void, n = 0) => (
+    <button key={id} aria-current={at === id ? "page" : undefined} onClick={act}><Icon of={id} size={24} /><span>{label}</span>{n > 0 && <em>{n}</em>}</button>
   );
   return (
     <>
@@ -44,7 +36,7 @@ export function Tabs() {
 
 function More({ to, stale, close }: { to: (s: Screen) => void; stale: number; close: () => void }) {
   const server = useApp((a) => a.server!), main = server.main, followed = useApp((a) => !!a.devices?.host.devices.length);
-  const row = (label: string, about: string, act: () => void, n = 0) => <button key={label} onClick={act}><b>{label}</b><span>{about}</span>{n > 0 && <em>{n}</em>}</button>;
+  const row = (icon: IconName, label: string, about: string, act: () => void, n = 0) => <button key={label} onClick={act}><Icon of={icon} size={24} /><b>{label}</b><span>{about}</span>{n > 0 && <em>{n}</em>}</button>;
   return (
     <>
       <button className="shade" aria-label="Close" onClick={close} />
@@ -55,12 +47,12 @@ function More({ to, stale, close }: { to: (s: Screen) => void; stale: number; cl
             {main.now !== "dropped" && <button className="line" disabled={main.now === "syncing"} onClick={syncNow}>Sync now</button>}
           </div>
         ) : null}
-        {row("Devices", main?.id || followed ? "What it syncs with, and all your notes in one file" : "Sync, or move all your notes in one file", () => to("connections"))}
-        {row("Timeline", "Everything by day", () => to("timeline"))}
-        {row("Review", "Notes with newer entries", () => to("review"), stale)}
-        {row("Add", "A chat export or a file", () => to("bring-in"))}
-        {row("AI", server.engine !== "none" ? `${engineName(server.engine, server.claudeModel)}, through ${main!.name}` : main?.id ? "Off. Plain commands still work" : "Connect your computer to use its Claude", () => { to("brain"); set({ chatOpen: true }); })}
-        {UPDATER?.checkUpdate && row("Check for updates", `You have version ${window.dotmindPhone?.updater.version}`, () => { close(); UPDATER!.checkUpdate!(); })}
+        {row("connections", "Devices", main?.id || followed ? "What it syncs with, and all your notes in one file" : "Sync, or move all your notes in one file", () => to("connections"))}
+        {row("timeline", "Timeline", "Everything by day", () => to("timeline"))}
+        {row("review", "Review", "Notes with newer entries", () => to("review"), stale)}
+        {row("bring-in", "Add", "A chat export or a file", () => to("bring-in"))}
+        {row("ask", "AI", server.engine !== "none" ? `${engineName(server.engine, server.claudeModel)}, through ${main!.name}` : main?.id ? "Off. Plain commands still work" : "Connect your computer to use its Claude", () => { to("brain"); set({ chatOpen: true }); })}
+        {UPDATER?.checkUpdate && row("update", "Check for updates", `You have version ${window.dotmindPhone?.updater.version}`, () => { close(); UPDATER!.checkUpdate!(); })}
       </section>
     </>
   );

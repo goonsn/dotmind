@@ -19,7 +19,7 @@ const clean = (s: string) => s.trim().replace(/^["“'‘]|["”'’]$/g, "").re
 const same = (r: Result) => r.text;
 
 /** Other words for the parts of the body. */
-const ORGANS: [BodyName, RegExp][] = [["thyroid", /^thyroid gland$/], ["kidneys", /^kidney$/], ["stomach", /^(?:belly|tummy)$/], ["gut", /^(?:guts|bowels?|intestine|colon)$/], ["ear", /^(?:ears?|cochlea)$/], ["hand", /^hands$/], ["lungs", /^lung$/]];
+const ORGANS: [BodyName, RegExp][] = [["thyroid", /^thyroid gland$/], ["kidneys", /^kidney$/], ["stomach", /^(?:belly|tummy)$/], ["gut", /^(?:guts|bowels?|intestine|colon)$/], ["ear", /^(?:ears?|cochlea)$/], ["hand", /^hands$/], ["foot", /^(?:feet|ankle)$/], ["skeleton", /^(?:skeletons|bones)$/], ["airways", /^(?:airway|windpipe|bronchi|trachea)$/], ["lungs", /^lung$/]];
 
 export function understand(input: string, c: Ctx, pending?: string): Reply {
   const text = input.trim();

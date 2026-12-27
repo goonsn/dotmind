@@ -8,7 +8,7 @@ import { Dot, usePeek } from "./ui.tsx";
 export function FlyButton() {
   return (
     <button className="fly-in" title="Fly through what you see, full screen" onClick={() => { leavePast(); open(undefined); set({ flying: true, viewMenu: false }); }}>
-      <svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="miter"><path d="M1.2 7.2L13.6 1.4 9.4 13.6 6.8 8.4z" /><path d="M6.8 8.4L13.6 1.4" /></svg>
+      <svg width="18" height="18" viewBox="0 0 15 15" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="miter"><path d="M1.2 7.2L13.6 1.4 9.4 13.6 6.8 8.4z" /><path d="M6.8 8.4L13.6 1.4" /></svg>
       Fly inside
     </button>
   );

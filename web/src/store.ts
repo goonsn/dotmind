@@ -245,6 +245,9 @@ export function start() {
   refresh().then(() => { if (!moved) set({ view: app.server!.view }); }).catch(() => set({ offline: true }));
   void detect();
   const ev = new EventSource("/api/events");
+  // A page that was left must hang up: the browser allows only six open lines, and the next page would wait for one.
+  addEventListener("pagehide", () => ev.close());
+  addEventListener("pageshow", (e) => { if (e.persisted) location.reload(); });
   const on = (type: string, f: (d: any) => void) => ev.addEventListener(type, (e) => f(JSON.parse((e as MessageEvent).data)));
   let timer = 0;
   on("changed", () => { clearTimeout(timer); timer = window.setTimeout(() => refresh().catch(() => {}), 120); });

@@ -190,6 +190,8 @@ export class Board {
     const which = (u: number) => { let q = u * area; for (const f of faces) { if (q <= f[0] && f[0]) return { f, t: q / f[0] }; q -= f[0]; } return { f: faces[0], t: 0.5 }; };
     this.fill(ids, area, (u, v) => { const { f, t } = which(u); return f[1](t, v); }, { face: (u) => which(u).f[2] });
     this.cage(c, d, s);
+    // The inside of a tower is closed, so only its near faces show.
+    if (floor && !this.flat) { const m = 0.0025, p = (i: number): At => [x + (i & 1 ? w - m : m), y + (i & 2 ? h - m : 0), z + (i & 4 ? e - m : m)]; for (const q of [[2, 3, 7, 6], [4, 5, 7, 6], [1, 5, 7, 3], [0, 1, 3, 2], [0, 4, 6, 2]]) { const [a, f, g, k] = q.map(p); this.solid.push(...a, ...f, ...g, ...a, ...g, ...k); } }
   }
   cage([x, y, z]: At, [w, h, e]: At, s = 0.6, ink: Ink = "ink") {
     const p = (i: number): At => [x + (i & 1 ? w : 0), y + (i & 2 ? h : 0), z + (i & 4 ? e : 0)];
@@ -407,10 +409,6 @@ export function boxes(size: number[], x: number, y: number, w: number, h: number
 }
 
 const step = (max: number, about = 4) => { const raw = max / about, p = 10 ** Math.floor(Math.log10(raw || 1)); return Math.max(1, [1, 2, 5, 10].map((k) => k * p).find((s) => s >= raw) ?? raw); };
-/** A soft average over neighbours, so that curves flow. */
-const soft = (row: number[]) => { const K = [0.06, 0.24, 0.4, 0.24, 0.06]; return row.length < 6 ? row : row.map((_, i) => sum(K.map((k, j) => k * (row[i + j - 2] ?? 0)))); };
-/** Reads a row of heights as one smooth curve. `c` counts columns and may fall between them. */
-const curve = (row: number[], c: number) => { const x = Math.max(0, Math.min(row.length - 1, c)), i = Math.min(row.length - 1, Math.floor(x)), f = x - i, s = f * f * (3 - 2 * f); return lerp(row[i], row[Math.min(row.length - 1, i + 1)], s); };
 
 /** Reads a row of heights as one flowing curve. `c` counts columns and may fall between them. */
 const flowing = (row: number[], c: number, wide = 0.8) => { let a = 0, n = 0; for (let i = Math.max(0, Math.floor(c - 4)); i <= Math.min(row.length - 1, Math.ceil(c + 4)); i++) { const k = Math.exp(-(((i - c) / wide) ** 2) / 2); a += row[i] * k; n += k; } return n ? a / n : 0; };
@@ -546,7 +544,7 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
       // The biggest project stands at the back, so nothing small hides behind it.
       A.forEach((g, r) => {
         const z = z0 + r * cd;
-        b.label(cut(name(g), 16), x0 - 10 * px, y0, -1, { z: z + cd / 2, rank: 100 + g.ids.length, ids: g.ids });
+        b.label(cut(name(g), 18), -x0 + 10 * px, y0, 1, { z: z + cd / 2, rank: 100 + g.ids.length, ids: g.ids });
         c[r].forEach((ids, k) => {
           if (!ids.length) return;
           if (ids.length > c[best[0]][best[1]].length) best = [r, k];
@@ -774,12 +772,11 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
     // ---- answers ----
     case "stream": {
       // Bands hang from a straight line, like cloth: the longer they hang, the more there was.
-      const c = cross(), foot = 58 * px, n = A.length, top = T - 6 * px, X = (k: number) => L + ((k + 0.5) / n) * W, wide = Math.max(0.7, n / 26);
+      const c = cross(), foot = 30 * px, n = A.length, top = T - 6 * px, X = (k: number) => L + ((k + 0.5) / n) * W, wide = Math.max(0.7, n / 26);
       const row = B.map((_, k) => c.map((r) => r[k].length)), f = (k: number, t: number) => flowing(row[k], t * n - 0.5, wide), all = (t: number) => sum(B.map((_, k) => f(k, t)));
       const peak = Math.max(...Array.from({ length: 200 }, (_, i) => all(i / 199))), h = (H - foot - 20 * px) / peak;
       const under = (k: number) => (t: number) => { let y = top; for (let j = 0; j < k; j++) y -= f(j, t) * h; return y; };
-      const every = Math.max(1, Math.ceil((17 * px) / (W / n)));
-      A.forEach((g, k) => { if (k % every) return; b.label(g.label, X(k), -H / 2 + foot - 6 * px, 1, { turn: 90, kind: "soft", rank: 50, ids: g.ids }); });
+      feet(A, X, -H / 2 + foot - 8 * px, W / n);
       B.forEach((g, k) => {
         const hi = under(k), lo = under(k + 1);
         b.band(g.ids, L, L + W, lo, hi, { fine: 3.3 });
@@ -863,7 +860,7 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
       return done(`The highest peak is ${B[best.k].label} in ${A[best.a].label}, with ${entries(best.n)}. Each row is folded, so brighter means higher.`);
     }
     case "lanes": case "lifelines": {
-      const both = s.kind === "lanes", foot = 22 * px, head = both ? H * 0.2 : 0, ml = longest(B, both || tight ? 0 : 23), x0 = L + ml, w = W - ml - 6 * px, X = clockAxis(x0, w, -H / 2 + foot, T), pitch = (H - foot - head) / B.length, lo = weekStart(t0), hi = Math.max(t1, lo + 7 * DAY);
+      const both = s.kind === "lanes", foot = 22 * px, head = both ? H * 0.2 : 0, ml = longest(B), tail = both || tight ? 0 : 136 * px, x0 = L + ml, w = W - ml - tail - 6 * px, X = clockAxis(x0, w, -H / 2 + foot, T), pitch = (H - foot - head) / B.length, lo = weekStart(t0), hi = Math.max(t1, lo + 7 * DAY);
       const days = Math.ceil((hi - lo) / DAY) + 1;
       if (!both) {
         // A thin line for the whole life of a topic, with sand wherever it was alive.
@@ -876,7 +873,7 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
           const end = Math.max(e, a + bw), h = pitch * 0.74;
           b.line(a, y, end, y, 0.42); b.line(a, y - 4 * px, a, y + 4 * px, 0.6);
           bin.forEach((l, j) => { if (!l.length) return; const q = Math.sqrt(l.length) / max, t = h * Math.min(1, 0.42 + q * 1.1); b.block(l, x0 + (j - 0.12) * bw, y - t / 2, bw * 1.24, t, { bare: true, fine: lerp(4, 2.7, Math.min(1, q * 1.8)) }); });
-          const life = span / DAY; b.label(tight ? name(g) : `${name(g)}, ${live ? "still going, " : ""}${life < 1 ? "1 day" : life < 14 ? some(Math.round(life), "day") : life < 60 ? some(Math.round(life / 7), "week") : some(Math.round(life / 30.4), "month")}`, x0 - 12 * px, y, -1, { rank: 100 + g.ids.length, ids: g.ids });
+          const life = span / DAY; b.label(name(g), x0 - 12 * px, y, -1, { rank: 100 + g.ids.length, ids: g.ids }); if (!tight) b.label(`${life < 1 ? "1 day" : life < 14 ? some(Math.round(life), "day") : life < 60 ? some(Math.round(life / 7), "week") : some(Math.round(life / 30.4), "month")}${live ? ", still going" : ""}`, x0 + w + 12 * px, y, 1, { kind: "soft", rank: 90, ids: g.ids });
         });
         return done(`${long.label} has lived the longest, for ${some(Math.round(far / DAY), "day")}. ${going} of these ${B.length} are still going.`);
       }
@@ -1079,27 +1076,30 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
       return done(`You were here on ${num(days.length)} of ${some(dayOf(t1) - dayOf(t0) + 1, "day")}. The longest run was ${some(long, "day")}, and the busiest day was ${date(dayAt(top[0]))}, with ${num(top[1].length)}.`);
     }
     case "returns": {
-      // One line of time. Every jump is a topic left alone and picked up again.
-      const foot = 24 * px, x0 = L + 8 * px, w = W - 16 * px, base = -H / 2 + foot + H * 0.2, X = clockAxis(x0, w, -H / 2 + foot, base), jumps: { g: Group; k: number; a: number; e: number; days: number }[] = [], least = 7;
-      const times = B.map((g, k) => { let n = 0; for (let i = 1; i < g.ids.length; i++) { const p = d.ts[g.ids[i - 1]], q = d.ts[g.ids[i]]; if (q - p >= least * DAY && g.key !== "rest") { n++; jumps.push({ g, k, a: X(p), e: X(q), days: Math.round((q - p) / DAY) }); } } return n; });
-      const most = times.indexOf(Math.max(...times)), far = Math.max(...jumps.map((j) => j.e - j.a), 0.1), tall = T - base - 24 * px, th = 13 * px;
-      jumps.sort((p, q) => Number(p.k === most) - Number(q.k === most) || q.days - p.days).forEach((j) => {
-        const m = (j.a + j.e) / 2, r = (j.e - j.a) / 2, h = tall * Math.pow((j.e - j.a) / far, 0.8), hit = j.k === most, P = (o: number, t: number): At => { const q = t * Math.PI; return [m - (r - o) * Math.cos(q), base + (h - o) * Math.sin(q), 0]; }, t = Math.min(th, r * 0.5);
-        b.wash([j.g.ids[0]], Math.PI * Math.sqrt((r * r + h * h) / 2) * t, (u, v) => P(v * t, u), { fine: hit ? 3 : 4, cells: [56, 1], thick: b.thick * (hit ? 1 : 0.7) });
-        if (hit) b.strand((q) => P(0, q), 64, 0.9);
-        b.label(`${j.g.label}, ${some(j.days, "day")}`, m, base + h + 4 * px, 0, { up: 1, kind: hit ? "box" : "soft", rank: j.days + (hit ? 1000 : 0), ids: j.g.ids });
+      // A mountain range for every topic: how long it is usually left alone before it is picked up again.
+      const wait = B.map((g) => g.ids.map((i, j) => (j ? (d.ts[i] - d.ts[g.ids[j - 1]]) / DAY : 0))), back = wait.map((r) => r.filter((v) => v >= 1)), every = back.flat(), mid = (l: number[]) => [...l].sort((p, q) => p - q)[l.length >> 1] ?? 0;
+      const x0 = L + 6 * px, w = W - longest(B), first = w * 0.15, air = w * 0.05, far = Math.log(Math.max(every.reduce((m, v) => Math.max(m, v), 2), 8) * 1.15), U = (v: number) => Math.min(1, Math.log(Math.max(v, 1)) / far), from = x0 + first + air, wide = w - first - air;
+      const bins = 44, row = back.map((r) => { const n = new Array(bins).fill(0); for (const v of r) n[Math.min(bins - 1, Math.floor(U(v) * bins))]++; return n; }), f = (k: number, t: number) => Math.sqrt(flowing(row[k], t * bins - 0.5, 1.5)), tops = B.map((_, k) => Math.max(...Array.from({ length: 160 }, (_, i) => f(k, i / 159)), 0.3)), max = Math.max(...tops), same = Math.max(1, ...wait.map((r, k) => r.length - back[k].length));
+      const gap = Math.min(0.2, 1.7 / B.length), base = -0.4, amp = 0.74, y = (k: number, t: number) => base + 0.012 + (f(k, t) / Math.sqrt(tops[k] * max)) * amp;
+      b.thick = Math.min(0.045, gap * 0.3);
+      // The ones that stay away the longest stand at the back.
+      const order = B.map((_, k) => k).sort((p, q) => mid(back[q]) - mid(back[p]) || B[q].ids.length - B[p].ids.length);
+      order.forEach((k, j) => {
+        const g = B[k]; b.mid = (j - (order.length - 1) / 2) * gap;
+        const near = g.ids.filter((_, i) => wait[k][i] < 1), late = g.ids.filter((_, i) => wait[k][i] >= 1).sort((p, q) => d.ts[p] - d.ts[q]);
+        if (near.length) b.block(near, x0, base, first, 0.03 + amp * 0.6 * Math.sqrt(near.length / same), { fine: 3.6 });
+        if (late.length) { b.band(late, from, from + wide, () => base, (t) => y(k, t), { fine: 3.6, cells: [240, 1] }); b.edge(from, from + wide, (t) => y(k, t), 1, "ink", 300); const u = U(mid(back[k])); b.seg([from + u * wide, base, b.thick], [from + u * wide, y(k, u), b.thick], 1); }
+        b.label(name(g), x0 + w + 10 * px, base + 7 * px, 1, { rank: 100 + g.ids.length, ids: g.ids });
       });
-      // What came in, hanging below.
-      const n = Math.min(120, Math.max(20, Math.ceil((t1 - t0) / DAY / 1.5))), bin = Array.from({ length: n }, () => [] as number[]), max0 = () => Math.max(...bin.map((l) => l.length));
-      for (const i of all) bin[Math.max(0, Math.min(n - 1, Math.floor(((X(d.ts[i]) - x0) / w) * n)))].push(i);
-      const max = Math.sqrt(max0()), bw = w / n;
-      bin.forEach((l, k) => { if (!l.length) return; const h = (H * 0.2 - 12 * px) * (Math.sqrt(l.length) / max); b.block(byB(l), x0 + (k + 0.08) * bw, base - h, bw * 0.84, h, { tall: true, fine: 3.4 }); });
-      b.line(x0, base, x0 + w, base, 1);
-      return done(jumps.length ? `You came back to ${B[most].label} the most: ${some(times[most], "time")} after a week or more away. Every jump is a break and a return.` : "Nothing yet has been left for a week and picked up again.");
+      b.mid += gap * 0.7;
+      b.label("same day", x0 + first / 2, base - 5 * px, 0, { up: -1, kind: "soft", rank: 1e5 });
+      let last = -Infinity; for (const [v, n] of [[1, "1 day"], [2, "2"], [4, "4"], [7, "7"], [14, "14"], [30, "30"], [90, "90"], [365, "1 year"]] as [number, string][]) { const x = from + U(v) * wide; if (Math.log(v) > far || x - last < 26 * px) continue; last = x; b.label(n, x, base - 5 * px, 0, { up: -1, kind: "soft", rank: 9e4 - v }); }
+      const best = back.reduce((m, r, i) => (r.length > back[m].length && B[i].key !== "rest" ? i : m), 0);
+      return done(every.length ? `Topics were picked up again ${num(every.length)} times, usually after ${some(Math.max(1, Math.round(mid(every))), "day")}. ${B[best].label} came back the most.` : "Nothing yet has been left for a day and picked up again.", [-0.42, 0.5]);
     }
     case "balance": {
       // One straight line through time: your words rise above it, the answers hang below it.
-      const foot = 58 * px, x0 = L + 88 * px, w = W - 88 * px, days = (t1 - weekStart(t0)) / DAY + 1, n = Math.max(12, Math.min(60, Math.round(days / 5))), lo0 = weekStart(t0), mid = foot / 2;
+      const foot = 30 * px, x0 = L + 88 * px, w = W - 88 * px, days = (t1 - weekStart(t0)) / DAY + 1, n = Math.max(12, Math.min(60, Math.round(days / 5))), lo0 = weekStart(t0), mid = foot / 2;
       const cell = [0, 1].map(() => B.map(() => Array.from({ length: n }, () => [] as number[])));
       for (const i of all) cell[d.speaker[i] === 0 ? 0 : 1][inB[i]][Math.min(n - 1, Math.floor(((d.ts[i] - lo0) / DAY / days) * n))].push(i);
       const f = (v: number, k: number, t: number) => flowing(cell[v][k].map((l) => l.length), t * n - 0.5, 0.85), N = 260, all2 = (v: number) => Math.max(...Array.from({ length: N }, (_, i) => sum(B.map((_, k) => f(v, k, i / (N - 1))))));
@@ -1117,7 +1117,7 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
       }
       b.line(L, mid, x0 + w, mid, 1); b.line(L, mid + 0.8 * px, x0 + w, mid + 0.8 * px, 1);
       b.label("Your words", L, mid + 7 * px, 1, { up: 1, rank: 1e9 }); b.label("The answers", L, mid - 7 * px, 1, { up: -1, rank: 1e9 });
-      const every = Math.max(1, Math.round(n / 40)); for (let j = 0; j < n; j += every) b.label(date(lo0 + ((j + 0.5) / n) * days * DAY, false), x0 + ((j + 0.5) / n) * w, -H / 2 + foot - 8 * px, 1, { turn: 90, kind: "soft", rank: 50 });
+      const every = Math.max(1, Math.ceil((n * 62 * px) / w)); for (let j = 0; j < n; j += every) b.label(date(lo0 + ((j + 0.5) / n) * days * DAY, false), x0 + ((j + 0.5) / n) * w, -H / 2 + foot - 8 * px, 0, { up: -1, kind: "soft", rank: 50 });
       const mine = all.filter((i) => d.speaker[i] === 0).length, late = all.filter((i) => d.ts[i] > t1 - 30 * DAY), now = late.filter((i) => d.speaker[i] === 0).length;
       return done(`Share above the line, ${share(mine, total)} of what is shown. Over the last month it is ${share(now, late.length)}.`);
     }
@@ -1183,7 +1183,7 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
         b.label(g.label, x0 - 12 * px, y + pitch / 2, -1, { rank: 100 + g.ids.length, ids: g.ids });
         [num(now), num(was), "", num(g.ids.length)].forEach((v, j) => v && b.label(v, col(j), y + pitch / 2, -1, { kind: j === 1 ? "soft" : "", rank: 90 }));
         const cx = col(2) - nums * 0.2, most = nums * 0.3; void most;
-        if (by) { const h = Math.min(pitch * 0.36, (Math.abs(by) / 60) * pitch * 0.36 + 3 * px), ink: Ink = by > 0 ? "up" : "down", m = y + pitch / 2, q = by > 0 ? 1 : -1, z = 4.5 * px, ax0 = col(2) - (String(Math.abs(by)).length + 1) * 8 * px - 8 * px; void h; void cx; b.path([[ax0 - z, m - q * z * 0.7], [ax0, m + q * z * 0.8], [ax0 + z, m - q * z * 0.7], [ax0 - z, m - q * z * 0.7]], 1, ink); }
+        if (by) { const h = Math.min(pitch * 0.36, (Math.abs(by) / 60) * pitch * 0.36 + 3 * px), ink: Ink = by > 0 ? "up" : "down", m = y + pitch / 2, q = by > 0 ? 1 : -1, z = 4.5 * px, ax0 = col(2) - (String(Math.abs(by)).length + 1) * 8 * px - 18 * px; void h; void cx; b.path([[ax0 - z, m - q * z * 0.7], [ax0, m + q * z * 0.8], [ax0 + z, m - q * z * 0.7], [ax0 - z, m - q * z * 0.7]], 1, ink); }
         b.label(by ? `${by > 0 ? "+" : "−"}${num(Math.abs(by))}` : "0", col(2), y + pitch / 2, -1, { kind: by ? "" : "soft", rank: 90 });
         b.line(L, y, L + W, y, 0.22);
       });
@@ -1196,11 +1196,25 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
       // Today is the middle. The longer a topic has waited, the further out it has drifted.
       const now = Math.max(t1, Math.min(Date.now(), t1 + 3650 * DAY)), list = B.map((g) => ({ g, ago: Math.max(0, (now - d.ts[g.ids[g.ids.length - 1]]) / DAY) })).sort((p, q) => p.ago - q.ago);
       const far = Math.max(list[list.length - 1].ago, 7), RY = H / 2 - 40 * px, RX = s.flat ? RY : Math.min(W / 2 - 60 * px, RY * 1.36), rad = (a: number) => 0.13 + 0.87 * Math.sqrt(a / far), P = (r: number, q: number): At => [RX * r * Math.sin(q), RY * r * Math.cos(q), 0], max = Math.sqrt(Math.max(...list.map((x) => x.g.ids.length)));
-      for (const a of [0, 7, 30, 90, 180, 365, 730, 1460]) if (a <= far * 1.02) { const r = rad(a); b.trail((t) => P(r, t * TAU), 160, a ? 0.36 : 1); b.label(a ? (a < 365 ? `${a} days` : `${a / 365} year${a > 365 ? "s" : ""}`) : "today", 0, a ? RY * r + 3 * px : 0, 0, { up: a ? 1 : 0, kind: a ? "soft" : "", rank: 2000 - a }); }
-      const put: { c: At; z: number }[] = [];
+      for (const a of [0, 7, 30, 90, 180, 365, 730, 1460]) if (a <= far * 1.02) { const r = rad(a); b.trail((t) => P(r, t * TAU), 160, a ? 0.36 : 1); b.label(a ? (a < 365 ? `${a} days` : `${a / 365} year${a > 365 ? "s" : ""}`) : "today", 0, a ? RY * r + 3 * px : 0, 0, { up: a ? 1 : 0, kind: a ? "soft" : "", rank: 2000 - a, ...(a || s.flat ? {} : { out: 0 }) }); }
+      // The names of the rings keep their place free.
+      const size = (g: Group) => Math.max(9 * px, (0.15 * Math.sqrt(g.ids.length)) / max), out = (ago: number, z: number) => Math.max(rad(ago), 0.13 + (z + 8 * px) / RY);
+      const put: { c: At; z: number }[] = s.flat ? [] : [7, 30, 90, 180, 365, 730, 1460].filter((a) => a <= far * 1.02).map((a) => ({ c: [0, RY * rad(a) + 10 * px, 0], z: 26 * px }));
+      // In space they settle together: each moves to its freest spot, a few rounds long, with room for the name below it.
+      const spot: number[] = [];
+      if (!s.flat) for (let round = 0; round < 9; round++) list.forEach(({ g, ago }, k) => {
+        const z = size(g), r = out(ago, z), low = 9 * px; let best = -Infinity, pick = 0;
+        for (let t = 0; t < 180; t++) {
+          const a = (t / 180) * TAU, p = P(r, a); let v = 0.6;
+          for (const o of put) v = Math.min(v, Math.hypot((o.c[0] - p[0]) * 0.86, o.c[1] - p[1]) - o.z - z);
+          for (let j = 0; j < list.length; j++) if (j !== k && spot[j] !== undefined) { const zj = size(list[j].g), c = P(out(list[j].ago, zj), spot[j]); v = Math.min(v, Math.hypot((c[0] - p[0]) * 0.86, c[1] - p[1]) - zj - z - low * 2); }
+          v -= 0.05 * Math.max(0, Math.cos(a)) ** 8; if (v > best) { best = v; pick = a; }
+        }
+        spot[k] = pick;
+      });
       list.forEach(({ g, ago }, k) => {
-        const z = Math.max(9 * px, (0.15 * Math.sqrt(g.ids.length)) / max), old = k === list.length - 1, r = Math.max(rad(ago), 0.13 + (z + 8 * px) / RY); let q = 0.75, far = -Infinity;
-        for (let t = 0; t < 120; t++) { const a = 0.4 + (t / 120) * TAU, p = P(r, a), v = Math.min(...put.map((o) => Math.hypot((o.c[0] - p[0]) * 0.75, o.c[1] - p[1]) - o.z - z), 0.55) - 0.12 * Math.max(0, Math.cos(a)) ** 8; if (v > far) { far = v; q = a; } }
+        const z = size(g), old = k === list.length - 1, r = out(ago, z); let q = spot[k] ?? 0.75, far = -Infinity;
+        if (s.flat) for (let t = 0; t < 120; t++) { const a = 0.4 + (t / 120) * TAU, p = P(r, a), v = Math.min(...put.map((o) => Math.hypot((o.c[0] - p[0]) * 0.75, o.c[1] - p[1]) - o.z - z), 0.55) - 0.12 * Math.max(0, Math.cos(a)) ** 8; if (v > far) { far = v; q = a; } }
         const c = P(r, q); put.push({ c, z });
         const from = P(0.13, q), l = Math.hypot(c[0] - from[0], c[1] - from[1]) || 1, e = Math.max(0, (l - z * (old && s.flat ? 1.12 : 1)) / l);
         if (l > z) b.strand((t) => [lerp(from[0], c[0], t * e), lerp(from[1], c[1], t * e), 0], 1, old ? 1 : 0.45);

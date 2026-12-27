@@ -9,7 +9,7 @@ import { type Body, type Rnd, type Strands, type V, random, scatter } from "./bo
 export interface Scan { n: number; nerves: number; pos: Float32Array; face: Float32Array; tone: Float32Array; along: Float32Array; layer: Uint8Array; core?: Float32Array; strands: Strands; tall: number; round: number; reach: number }
 
 /** Shapes that come from a file. The first ones are made from the real body, the others are our own models. */
-export const REAL: readonly BodyName[] = ["skull", "liver"], SCANNED: readonly BodyName[] = [...REAL, "thyroid", "ear"];
+export const REAL: readonly BodyName[] = ["skull", "liver", "heart", "kidneys", "stomach", "gut", "hand", "foot", "skeleton", "airways"], SCANNED: readonly BodyName[] = [...REAL, "thyroid", "ear", "lungs", "eye", "neuron", "net", "cell", "dna", "blood", "virus"];
 const kept = new Map<BodyName, Scan>(), coming = new Map<BodyName, Promise<void>>();
 
 export const ready = (name: BodyName) => !SCANNED.includes(name) || kept.has(name);
@@ -44,8 +44,20 @@ export function fetchScan(name: BodyName): Promise<void> {
   return job;
 }
 
+/** Per layer: how much of it entries may lie on, and which part of its specks takes the colour of the notes nearby. */
+const LAYERS: Partial<Record<BodyName, { room: number[]; tint: number[] }>> = {
+  skull: { room: [1, 1, 1], tint: [0.62, 0.62, 0.62] }, liver: { room: [0.25, 1, 1], tint: [0.35, 0.8, 0.8] }, thyroid: { room: [1, 0, 0.12], tint: [0.8, 0.06, 0.4] },
+  heart: { room: [1, 0.55, 0], tint: [0.78, 0.6, 0.4] }, kidneys: { room: [1, 0.35, 0], tint: [0.8, 0.45, 0.4] }, stomach: { room: [1, 0.7, 0], tint: [0.8, 0.7, 0.4] }, gut: { room: [1, 1, 0], tint: [0.8, 0.8, 0.4] },
+  hand: { room: [1, 0.5, 0], tint: [0.66, 0.4, 0.4] }, foot: { room: [1, 0.5, 0], tint: [0.66, 0.4, 0.4] }, skeleton: { room: [1, 1, 0], tint: [0.66, 0.66, 0.4] },
+  lungs: { room: [0.75, 1, 0], tint: [0.7, 0.85, 0.4] }, eye: { room: [1, 0.35, 0], tint: [0.66, 0.4, 0.4] }, neuron: { room: [1, 0.5, 0], tint: [0.75, 0.75, 0.4] }, net: { room: [1, 0.5, 0], tint: [0.75, 0.75, 0.4] },
+  cell: { room: [1, 0.3, 0], tint: [0.8, 0.6, 0.4] }, dna: { room: [1, 0.8, 0], tint: [0.8, 0.8, 0.4] }, blood: { room: [1, 0.2, 0], tint: [0.75, 0.5, 0.4] }, virus: { room: [1, 0.7, 0], tint: [0.8, 0.7, 0.4] },
+};
+/** Shapes without a left and a right half that match. */
+const ONE_SIDED: readonly BodyName[] = ["liver", "neuron", "net", "cell", "dna", "blood", "virus"];
+/** Some models came out too dark for the light in the app. How much brighter each layer is. */
+const BRIGHTER: Partial<Record<BodyName, number[]>> = { blood: [1.9, 1.8, 1.2], virus: [1.7, 1.9, 1], lungs: [1.7, 1.25, 1], eye: [1.25, 1.5, 1.3], foot: [1.3, 1.3, 1] };
 /** Where entries may lie: a share between 0 and 1 for every speck. */
-const room = (name: BodyName, s: Scan) => (i: number) => name === "liver" ? (s.layer[i] ? 1 : 0.25) * (0.2 + s.tone[i]) : name === "skull" ? 0.12 + s.tone[i] : (0.12 + s.tone[i]) * [1, name === "ear" ? 0.8 : 0, 0.12][s.layer[i]];
+const room = (name: BodyName, s: Scan) => { const by = LAYERS[name]?.room ?? [1, 0.8, 0.12]; return (i: number) => (name === "liver" ? 0.2 : 0.12) * by[s.layer[i]] + s.tone[i] * by[s.layer[i]]; };
 
 /** Entries lie evenly between the specks, on the surface as well as on what is inside. */
 export function scanned(name: BodyName, n: number): Body {
@@ -65,10 +77,10 @@ export function scanned(name: BodyName, n: number): Body {
     const i = near.get(c.pos[j * 3]) ?? 0;
     along[j] = s.along[i]; lie.set([s.face[i * 3], s.face[i * 3 + 1], s.face[i * 3 + 2], Math.max(0.15, s.tone[i])], j * 4);
   }
-  const speck = new Float32Array(s.n * 3), kind = new Float32Array(s.n), skin = (i: number) => name === "liver" && s.layer[i] === 0;
+  const speck = new Float32Array(s.n * 3), kind = new Float32Array(s.n), more = BRIGHTER[name], tint = LAYERS[name]?.tint ?? [0.8, 0.75, 0.4], skin = (i: number) => name === "liver" && s.layer[i] === 0;
   // All are lit from the side, and 3 also takes the colour of the notes nearby.
-  for (let i = 0; i < s.n; i++) { speck.set([s.along[i], 0.55 + 0.35 * rnd(), s.tone[i] * (skin(i) ? 0.4 : 1)], i * 3); kind[i] = rnd() < (name === "skull" ? 0.62 : skin(i) ? 0.35 : name === "liver" ? 0.8 : [0.8, name === "ear" ? 0.75 : 0.06, 0.4][s.layer[i]]) ? 3 : 2; }
-  // On the thyroid what connects two notes stays on the gland and doesn't cross the windpipe.
+  for (let i = 0; i < s.n; i++) { speck.set([s.along[i], 0.55 + 0.35 * rnd(), s.tone[i] * (skin(i) ? 0.4 : 1) * (more?.[s.layer[i]] ?? 1)], i * 3); kind[i] = rnd() < tint[s.layer[i]] ? 3 : 2; }
+  // What connects two notes stays on the parts that hold notes, so on the thyroid it doesn't cross the windpipe.
   const floor = name === "thyroid" ? s.pos.filter((_, i) => s.layer[Math.floor(i / 3)] === 0) : undefined;
-  return { n, floor, pos: c.pos, shade: c.shade, gap: c.gap, along, reach: s.reach, strands: s.strands, dust: { n: s.n, pos: s.pos, speck, face: s.face, kind }, core: s.core, lay: null, lie, mirror: name === "liver" ? -1 : 0, gaps: true, tall: s.tall, wide: s.round * 2, deep: s.round, spare: s.nerves };
+  return { n, floor, pos: c.pos, shade: c.shade, gap: c.gap, along, reach: s.reach || 1, strands: s.strands, dust: { n: s.n, pos: s.pos, speck, face: s.face, kind }, core: s.core, lay: null, lie, mirror: ONE_SIDED.includes(name) ? -1 : 0, gaps: true, tall: s.tall, wide: s.round * 2, deep: s.round, spare: s.nerves };
 }

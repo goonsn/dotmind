@@ -2,8 +2,8 @@ import { BodyIcon, KindIcon } from "./kind-icons.tsx";
 import { useMemo, useState } from "react";
 import { calledIn, groupNames, homeOf } from "../../shared/groups.ts";
 import { BODIES, PULSING, type BodyName, type DotForm, FORMS, type Look, ONES, RANGES, THEMES, inkOn, LINKS, type LinkStyle } from "../../shared/look.ts";
-import { REAL } from "./brain/scans.ts";
-import { PALETTES, luminance, type PaletteName, colorOf, soften, stripOf } from "../../shared/palette.ts";
+import { REAL, SCANNED } from "./brain/scans.ts";
+import { PALETTES, type PaletteName, colorOf, soften, stripOf } from "../../shared/palette.ts";
 import { DIMS, KINDS, type KindName, type Order, type Sight, type Tint, kindOf } from "../../shared/sight.ts";
 import type { Dim } from "../../shared/types.ts";
 import { axesOf, tinting, valuesOf } from "./brain/arrange.ts";
@@ -20,7 +20,7 @@ export function SlidersButton() {
   const on = useApp((a) => a.viewMenu);
   return (
     <button className="sliders" aria-label="View settings" title="View settings" aria-expanded={on} onClick={() => set({ viewMenu: !on })}>
-      <svg width="17" height="15" viewBox="0 0 17 15" fill="none" stroke="currentColor" strokeWidth="1.3">
+      <svg width="21" height="19" viewBox="0 0 17 15" fill="none" stroke="currentColor" strokeWidth="1.3">
         <path d="M0 2.5h9.4M13 2.5h4M0 7.5h3M6.6 7.5H17M0 12.5h7.4M11 12.5h6" /><circle cx="11.2" cy="2.5" r="1.7" /><circle cx="4.8" cy="7.5" r="1.7" /><circle cx="9.2" cy="12.5" r="1.7" />
       </svg>
     </button>
@@ -108,11 +108,11 @@ function DataColours() {
 /** The parts of the body, and what belongs to the one that is showing. */
 function Anatomy() {
   const [at, setAt] = useState<BodyName | null>(null);
-  const look = useApp((a) => a.look), pulses = PULSING.includes(look.body), strings = !["blood", "virus", "gut", "skull"].includes(look.body);
+  const look = useApp((a) => a.look), pulses = PULSING.includes(look.body), strings = !SCANNED.includes(look.body) || look.body === "liver";
   return (
     <>
       <h3 className="named">Forms<span>{BODIES[at ?? look.body]}</span></h3>
-      <div className="choices kinds" role="group" aria-label="Forms" onMouseLeave={() => setAt(null)}>
+      <div className="choices kinds shapes" role="group" aria-label="Forms" onMouseLeave={() => setAt(null)}>
         {(Object.entries(BODIES) as [BodyName, string][]).map(([k, name]) => <button key={k} title={name} aria-label={name} aria-pressed={k === look.body} onMouseEnter={() => setAt(k)} onFocus={() => setAt(k)} onBlur={() => setAt(null)} onClick={() => { setLook({ body: k, ...(["nerves", "spine", "eye", "lungs"].includes(k) && { limit: true }) }); setSight({ mix: 0 }); set({ picked: get().picked + 1 }); }}><BodyIcon of={k} /></button>)}
       </div>
       {look.body === "brain" && <><div style={{ height: 6 }} /><Toggle label="Brain stem" on={look.stem} set={(stem) => setLook({ stem })} /></>}
@@ -186,7 +186,7 @@ function Kinds({ label, of, value, set }: { label: string; of: typeof FORM_KINDS
   return (
     <>
       <h3 className="named">{label}<span>{shown && KINDS[shown].name}</span></h3>
-      <div className={`choices kinds ${of.length === 9 ? "nine" : ""}`} role="group" aria-label={label} onMouseLeave={() => setAt(null)}>
+      <div className="choices kinds" role="group" aria-label={label} onMouseLeave={() => setAt(null)}>
         {of.map(([k, name]) => <button key={k} title={`${name}: ${KINDS[k].ask}`} aria-label={name} aria-pressed={k === value} onMouseEnter={() => setAt(k)} onFocus={() => setAt(k)} onBlur={() => setAt(null)} onClick={() => set(k)}><KindIcon of={k} /></button>)}
       </div>
     </>

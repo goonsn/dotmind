@@ -1,5 +1,6 @@
 import type { UpdateState } from "../../shared/release.ts";
 import { leavePast, play } from "./past.ts";
+import { Icon, type IconName } from "./icons.tsx";
 import { Component, type ReactNode, useEffect, useState } from "react";
 import { SPACES } from "../../shared/spaces.ts";
 import type { Screen } from "../../shared/types.ts";
@@ -80,7 +81,7 @@ function TableTab() {
   return (
     <div className={`nav-table ${open ? "" : "gone"}`} onAnimationEnd={(e) => { if (!open && e.target === e.currentTarget) setThere(false); }}>
       <div>
-        <button aria-current={here ? "page" : undefined} onClick={() => go({ screen: "table" })}>Table</button>
+        <button aria-current={here ? "page" : undefined} onClick={() => go({ screen: "table" })}><Icon of="table" /><span>Table</span></button>
         <button className="x" aria-label="Close the table" title="Close the table" onClick={closeTable}><svg width="9" height="9" viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" strokeWidth="1.6" /></svg></button>
       </div>
     </div>
@@ -123,7 +124,7 @@ function Nav() {
   const more = wide || inMore;
   const page = (id: Screen, label: string, n = 0) => (
     <button key={id} aria-current={screen === id || (id === "brain" && onBrain(screen)) ? "page" : undefined} onClick={() => go({ screen: id })}>
-      {label}{n > 0 && <em>{n}</em>}
+      <Icon of={id as IconName} /><span>{label}</span>{n > 0 && <em>{n}</em>}
     </button>
   );
   return (
@@ -133,8 +134,8 @@ function Nav() {
       <div className="nav-group">{NAV.map(([id, label]) => page(id, label))}<TableTab /></div>
       <div className="nav-group">
         {page("bring-in", "Add")}
-        <button aria-expanded={more} onClick={() => setWide(!wide)}>More{!more && stale > 0 && <em>{stale}</em>}</button>
-        {more && <div className="nav-more">{MORE.map(([id, label]) => page(id, label, id === "review" ? stale : 0))}{UPDATER?.checkUpdate && <button title="Look for a new version of Dotmind" onClick={() => UPDATER!.checkUpdate!()}>Check for updates</button>}</div>}
+        <button aria-expanded={more} onClick={() => setWide(!wide)}><Icon of="more" /><span>More</span>{!more && stale > 0 && <em>{stale}</em>}</button>
+        {more && <div className="nav-more">{MORE.map(([id, label]) => page(id, label, id === "review" ? stale : 0))}{UPDATER?.checkUpdate && <button title="Look for a new version of Dotmind" onClick={() => UPDATER!.checkUpdate!()}><Icon of="update" /><span>Check for updates</span></button>}</div>}
       </div>
       <div className="nav-foot">
         <Update busy={!!imp || !!sorting} />

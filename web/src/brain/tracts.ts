@@ -28,7 +28,7 @@ export function* tracts(at: Float32Array, pairs: number[], ground?: Ground): Gen
     const a = pairs[i * 2] * 3, b = pairs[i * 2 + 1] * 3;
     for (let k = 0; k < P; k++) for (let c = 0; c < 3; c++) p[(i * P + k) * 3 + c] = at[a + c] + (at[b + c] - at[a + c]) * (k / (P - 1));
     if (!ground) continue;
-    if (i % 60 === 59) yield null;
+    if (i % 8 === 7) yield null;
     const way = ground.way(at, a, b); if (!way || way.length < 9) continue;
     // The way over the body, with the points spread evenly along it.
     const run = [at[a], at[a + 1], at[a + 2], ...way.slice(3, -3), at[b], at[b + 1], at[b + 2]], far = [0];
@@ -57,6 +57,7 @@ export function* tracts(at: Float32Array, pairs: number[], ground?: Ground): Gen
     yield null;
     const pull = cell * (ground ? 0.2 : 0.7) * 0.9 ** s;
     for (let i = 0; i < n; i++) {
+      if (i % 500 === 499) yield null;
       const e = i * P * 3, long = Math.hypot(p[e] - p[e + P * 3 - 3], p[e + 1] - p[e + P * 3 - 2], p[e + 2] - p[e + P * 3 - 1]);
       for (let k = 1; k < P - 1; k++) {
         const o = e + k * 3, x = place(p[o], 0), y = place(p[o + 1], 1), z = place(p[o + 2], 2);
