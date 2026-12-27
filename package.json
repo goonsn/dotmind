@@ -1,6 +1,6 @@
 {
   "name": "dotmind",
-  "version": "0.8.1",
+  "version": "0.9.0",
   "private": true,
   "type": "module",
   "description": "A second brain made of dots, shared by you and your AI assistants.",

@@ -51,6 +51,10 @@ The Connections page connects Claude Code with one button and gives the settings
 - **Claude** answers through Claude Code on your own plan. What it reads goes to Anthropic.
 - **Ollama models** run on your computer. Clear commands skip the model; larger models give much better answers than small ones.
 
+## Credits
+
+The skull and the liver are made from [BodyParts3D](https://lifesciencedb.jp/bp3d/), © The Database Center for Life Science licensed under [CC Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/). They were turned into dots and joined up for Dotmind.
+
 ## Working on it
 
 `npm run dev` starts the page with live reload, `npm test` runs the tests, `npm run check` checks types.

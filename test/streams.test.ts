@@ -4,7 +4,7 @@ import { cleanLook } from "../shared/look.ts";
 import { strands } from "../web/src/brain/bolts.ts";
 import { bodyOf } from "../web/src/brain/bodies.ts";
 import { KNOTS, streams } from "../web/src/brain/streams.ts";
-import { tracts } from "../web/src/brain/tracts.ts";
+import { direct, tracts } from "../web/src/brain/tracts.ts";
 
 const run = <T>(job: Generator<null, T>) => { let r = job.next(); while (!r.done) r = job.next(); return r.value as T; };
 
@@ -34,4 +34,15 @@ test("signals shoot through the stem, and now and then one goes along a connecti
   assert.ok(Math.max(...slow) < Math.min(...quick), "they set out far less often than in the stem");
   // Every place on a way of the stem lies inside the stem.
   for (let k = 0; k < s.ways.length; k += 4) if (s.ways[k + 3] === 1) { let d = 9; for (let j = 0; j < trunk.length; j += 4) d = Math.min(d, Math.hypot(s.ways[k] - trunk[j], s.ways[k + 1] - trunk[j + 1], s.ways[k + 2] - trunk[j + 2]) / trunk[j + 3]); assert.ok(d < 1.1, String(d)); }
+});
+
+test("in the brain a connection goes straight from one entry to the other", () => {
+  const body = bodyOf("brain", 300, true), pairs = Array.from({ length: 200 }, (_, i) => (i * 37) % 300), { line, from } = strands(direct(body.pos, pairs), true);
+  for (let i = 0; i < 100; i++) {
+    const a = body.pos.slice(pairs[i * 2] * 3, pairs[i * 2] * 3 + 3), b = body.pos.slice(pairs[i * 2 + 1] * 3, pairs[i * 2 + 1] * 3 + 3), far = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+    for (let k = from[i]; k < from[i + 1]; k++) {
+      const p = line.slice(k * 6 + 3, k * 6 + 6), way = Math.hypot(p[0] - a[0], p[1] - a[1], p[2] - a[2]) + Math.hypot(b[0] - p[0], b[1] - p[1], b[2] - p[2]);
+      assert.ok(way < far + 1e-4);
+    }
+  }
 });

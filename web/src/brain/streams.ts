@@ -32,12 +32,14 @@ export function within(at: ArrayLike<number>, count: number, trunk: Float32Array
 }
 
 /** `trunk` is the stem or the spine from top to bottom: a place and how wide it is there. `many` is about how many dots there may be. */
-export function streams(at: ArrayLike<number>, pairs: ArrayLike<number>, made: Bolts, rank: ArrayLike<number>, trunk: Float32Array | undefined, count: number, many: number, growing = false): Streams {
+export function streams(at: ArrayLike<number>, pairs: ArrayLike<number>, made: Bolts, rank: ArrayLike<number>, trunk: Float32Array | undefined, count: number, many: number, growing = false, straight = false, rim?: ArrayLike<number>): Streams {
   // A small record has room for little traffic: its own dots should stay the ones you see.
   if (growing) many = Math.min(many, 900 + count * 13);
   const rnd = random(41), knots: number[] = [], owners: number[] = [], long: number[] = [];
   const m = made.from.length > 1 ? made.from[1] - made.from[0] : 0;
-  const best = [...rank as ArrayLike<number> & Iterable<number>].map((_, i) => i).filter((i) => made.long[i] > 0.05).sort((a, b) => rank[a] - rank[b]).slice(0, 4000);
+  // Going straight, the way from low in the stem up into the brain leads through the air.
+  const low = new Set(straight && trunk ? within(at, count, trunk).filter((x) => x.t > 0.25).map((x) => x.e) : []);
+  const best = [...rank as ArrayLike<number> & Iterable<number>].map((_, i) => i).filter((i) => made.long[i] > 0.05 && low.has(pairs[i * 2]) === low.has(pairs[i * 2 + 1])).sort((a, b) => rank[a] - rank[b]).slice(0, 4000);
   for (const i of best) {
     for (let k = 0; k < KNOTS; k++) {
       const x = (k / (KNOTS - 1)) * m, p = Math.min(m - 1, Math.floor(x)), f = x - p, o = (made.from[i] + p) * 6;
@@ -80,7 +82,7 @@ export function streams(at: ArrayLike<number>, pairs: ArrayLike<number>, made: B
   const put = (w: number, s: number, beats: number, kind: number, from: number, share: number) => { dots.push(w, s, beats); seed.push(rnd()); ends.push(owners[w * 2], owners[w * 2 + 1]); tone.push(kind); pass.push(from, share); };
   /** Whether an entry is close by. A connection may swing outside the body, and a dot out there would look lost. */
   const near = growing && count > 24000 ? 0.028 : count > 12000 ? 0.05 : 0.09, cell = (v: number) => Math.floor(v / near) + 512, box = (x: number, y: number, z: number) => (cell(x) * 1024 + cell(y)) * 1024 + cell(z), taken = new Set<number>();
-  for (let e = 0; e < count; e++) for (let x = -1; x < 2; x++) for (let y = -1; y < 2; y++) for (let z = -1; z < 2; z++) taken.add(box(at[e * 3] + x * near * 0.5, at[e * 3 + 1] + y * near * 0.5, at[e * 3 + 2] + z * near * 0.5));
+  for (let e = 0; e < count; e++) if (!rim?.[e]) for (let x = -1; x < 2; x++) for (let y = -1; y < 2; y++) for (let z = -1; z < 2; z++) taken.add(box(at[e * 3] + x * near * 0.5, at[e * 3 + 1] + y * near * 0.5, at[e * 3 + 2] + z * near * 0.5));
   const home = (w: number, s: number) => { const x = s * (KNOTS - 1), i = Math.min(KNOTS - 2, Math.floor(x)), o = (w * KNOTS + i) * 4, q = (c: number) => knots[o + c] + (knots[o + 4 + c] - knots[o + c]) * (x - i); return taken.has(box(q(0), q(1), q(2))); };
   // Out in the body every connection is a row of fine dots, close enough to read as one. On some of them one sets out now and then and takes its time.
   const turn = Array.from({ length: plain }, (_, i) => i); for (let k = plain - 1; k > 0; k--) { const j = Math.floor(rnd() * (k + 1)); [turn[k], turn[j]] = [turn[j], turn[k]]; }
@@ -89,7 +91,10 @@ export function streams(at: ArrayLike<number>, pairs: ArrayLike<number>, made: B
   for (const w of turn) {
     if (seed.length >= one) break;
     const n = Math.max(4, Math.round(long[w] / 0.0105)), sends = rnd() < 0.45, beats = sends ? Math.round(ROUND / (7 + 13 * rnd())) : 0, from = rnd(), share = sends ? Math.min(0.8, (long[w] / (0.23 + 0.32 * rnd())) * (beats / ROUND)) : 0;
-    for (let k = 0; k < n; k++) { const s = (k + 0.35 + 0.3 * rnd()) / n; if (home(w, s)) put(w, s, beats, 0, from, share); }
+    const row = Array.from({ length: n }, (_, k) => (k + 0.35 + 0.3 * rnd()) / n);
+    // One that runs outside the body would hang in the air. The others are drawn whole, or they'd have holes.
+    if (row.filter((s) => home(w, s)).length < n * 0.92) continue;
+    for (const s of row) put(w, s, beats, 0, from, share);
     if (sends) put(w, 0, beats, 3, from, share);
   }
   // In the trunk a signal shoots through every tunnel, and again after a pause. The tunnel glows where it has been.

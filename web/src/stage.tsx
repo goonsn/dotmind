@@ -99,6 +99,8 @@ export function Stage({ awake, trip, landed }: { awake: boolean; trip: Trip; lan
     flight.fly({ from: flight.placed(), to: flight.brain.spots, ms: 1000, spread: 380, land: () => { flight.brain.away(false); landed(); } });
   }, [trip]);
   useEffect(() => { scene.current?.setLook(look); }, [look]);
+  const picked = useApp((a) => a.picked);
+  useEffect(() => { if (picked) scene.current?.stand(); }, [picked]);
 
   // An open note needs the room the menu takes in a small window. The menu folds away for it and comes back after.
   const crowded = !!entry && size.w < 1080, [asked, setAsked] = useState(false), closed = shut || (crowded && !asked);

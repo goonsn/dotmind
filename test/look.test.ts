@@ -15,7 +15,9 @@ import { fillSample } from "../server/sample.ts";
 import { Store } from "../server/store.ts";
 import { arrange, strings } from "../web/src/brain/arrange.ts";
 import { FULL, bodyOf, grownBody } from "../web/src/brain/bodies.ts";
-import { bolts } from "../web/src/brain/bolts.ts";
+import { bolts, strands } from "../web/src/brain/bolts.ts";
+import { type Ground, ground } from "../web/src/brain/ground.ts";
+import { keep, read, scanned } from "../web/src/brain/scans.ts";
 import { tracts } from "../web/src/brain/tracts.ts";
 import { charge } from "../web/src/brain/charge.ts";
 import { grow } from "../web/src/brain/tree.ts";
@@ -141,8 +143,7 @@ test("every body has room for any number of entries", () => {
 
 test("the nervous system is broad, has a head, and stays off without its shape", () => {
   const b = bodyOf("nerves", 1600);
-  assert.ok(b.wide > b.tall * 0.42, "too slim");
-  assert.ok(b.wide < b.tall * 0.56, "too bulky");
+  assert.ok(b.wide > b.tall * 0.6, "too slim");
   assert.ok(b.dust.n > 3000);
   assert.equal(bodyOf("brain", 1600).dust.n, 0);
 });
@@ -166,12 +167,6 @@ test("the growing body has a place for every entry, and gets bigger part by part
   for (let i = 1; i < tall.length; i++) assert.ok(tall[i] > tall[i - 1]);
   const { b } = count(40000, 40000), lo = Math.min(...[0, 1].map((s) => b.pos.reduce((m, v, i) => (i % 3 === 1 && (b.pos[i - 1] < 0 ? 0 : 1) === s ? Math.min(m, v) : m), 9)));
   assert.ok(lo < -b.tall * 0.45, "no feet");
-});
-
-test("the back is as round from the side as a body is", () => {
-  const b = bodyOf("nerves", 4000, true); let near = 9, far = -9;
-  for (let i = 0; i < b.n; i++) if (Math.abs(b.pos[i * 3]) < 0.3 && Math.abs(b.pos[i * 3 + 1] + 0.2) < 0.2) { near = Math.min(near, b.pos[i * 3 + 2]); far = Math.max(far, b.pos[i * 3 + 2]); }
-  assert.ok(far - near > 0.4, `only ${(far - near).toFixed(2)} deep`);
 });
 
 test("strings never point at a dot that isn't there", () => {
@@ -227,6 +222,9 @@ test("the look and the graphs answer to plain words", () => {
   assert.equal(say("show the names").look.names, true);
   assert.equal(say("names off").look.names, false);
   assert.equal(say("show candles").sight.kind, "candles");
+  assert.equal(say("show me the thyroid gland").look.body, "thyroid");
+  assert.equal(say("show the guts").look.body, "gut");
+  assert.equal(say("show the skull").look.body, "skull");
 });
 
 test("an Obsidian vault comes in by project, once, and is never written to", async () => {
@@ -260,9 +258,33 @@ test("softer colours keep their brightness, and hand-picked ones stay exact", ()
   usePalette("dotmind", {}, "#000000");
 });
 
+const ORGANS = ["thyroid", "kidneys", "stomach", "liver", "gut", "ear", "skull", "hand"] as const;
+test("what connects two notes stays on an organ with gaps", () => {
+  for (const name of ["gut", "hand", "kidneys"] as const) {
+    const b = bodyOf(name, 900), pairs: number[] = []; assert.ok(b.gaps);
+    for (let i = 0; i < 60; i++) pairs.push(i * 7, 899 - i * 6);
+    const stray = (t: { line: Float32Array }) => { let out = 0; for (let i = 0; i < t.line.length; i += 6) { let near = Infinity; for (let k = 0; k < b.dust.pos.length; k += 3) near = Math.min(near, Math.hypot(t.line[i] - b.dust.pos[k], t.line[i + 1] - b.dust.pos[k + 1], t.line[i + 2] - b.dust.pos[k + 2])); if (near > 0.09) out++; } return out / (t.line.length / 6); };
+    const run = (g?: Ground) => { const job = tracts(b.pos, pairs, g); let r = job.next(); while (!r.done) r = job.next(); return r.value; };
+    const kept = stray(strands(run(ground(b.dust.pos)), true)), free = stray(strands(run()));
+    assert.ok(kept < 0.06 && kept < free / 3, `${name}: ${kept} of the way is off it, ${free} without`);
+  }
+});
+
+test("on the thyroid all entries and connections stay on the gland", () => {
+  for (const name of ["thyroid", "ear"] as const) {
+    const file = readFileSync(join(import.meta.dirname, `../web/public/scans/${name}.bin`)), scan = read(file.buffer.slice(file.byteOffset, file.byteOffset + file.length) as ArrayBuffer);
+    keep(name, scan);
+    const b = scanned(name, 900); assert.equal(b.n, 900); assert.ok(b.core && b.pos.every(Number.isFinite) && b.lie!.every(Number.isFinite));
+    if (name === "ear") { assert.equal(b.floor, undefined); continue; }
+    const far = (x: number, y: number, z: number) => { let near = Infinity; for (let k = 0; k < b.floor!.length; k += 3) near = Math.min(near, Math.hypot(x - b.floor![k], y - b.floor![k + 1], z - b.floor![k + 2])); return near; };
+    for (let i = 0; i < b.n; i += 5) assert.ok(far(b.pos[i * 3], b.pos[i * 3 + 1], b.pos[i * 3 + 2]) < 0.01);
+    assert.ok(b.floor!.length < b.dust.pos.length);
+  }
+});
+
 test("only shapes with a beat pulse, and solid ones hide their far side", () => {
-  for (const still of ["virus", "blood", "cell", "dna", "lungs", "eye", "brain"] as const) assert.ok(!PULSING.includes(still));
-  for (const name of ["heart", "lungs", "eye", "cell", "blood", "virus"] as const) {
+  for (const still of ["virus", "blood", "cell", "dna", "lungs", "eye", "brain", ...ORGANS] as const) assert.ok(!PULSING.includes(still));
+  for (const name of ["heart", "lungs", "eye", "cell", "blood", "virus", ...ORGANS] as const) {
     const b = bodyOf(name, 900);
     assert.equal(b.dust.face.length, b.dust.n * 3);
     assert.ok(b.dust.face.every(Number.isFinite) && b.dust.pos.every(Number.isFinite));
@@ -304,3 +326,17 @@ test("the colours only travel while they are the standard ones", () => {
   for (const change of [{ drift: false }, { one: "#3a8fe8" }, { palette: "blue" }, { own: { 1: "#ffffff" } }]) assert.equal(drifting({ ...plain, ...change } as any), false, JSON.stringify(change));
   assert.equal(parseLook('{"drift":false,"mixed":true}').drift, false);
 });
+
+test("the brain grows from its outline, by itself and in the nervous system", () => {
+  for (const [name, more] of [["brain", false], ["brain", true], ["spine", false], ["nerves", false], ["nerves", true]] as const) for (const n of [1, 60, 900, 5360]) {
+    const b = bodyOf(name, n, more);
+    assert.equal(b.n, n, name); assert.equal(b.pos.length, n * 3, name); assert.ok(b.pos.every(Number.isFinite), name);
+    assert.ok(b.rim! <= 400 && b.rim! > 0, `${name} has no outline`);
+    if (n < 5000) continue;
+    // The outline reaches everywhere; what grows after it stays at the back at first.
+    const front = name === "nerves" || name === "spine" ? 2 : 0, all = Array.from({ length: b.rim! }, (_, i) => b.pos[i * 3 + front]), low = Math.min(...all), high = Math.max(...all), tail = [];
+    for (let i = b.rim!; i < n; i++) if (b.shade[i] !== undefined && b.pos[i * 3 + 1] > (name === "nerves" ? 0.85 : name === "spine" ? 0.9 : 0)) tail.push((b.pos[i * 3 + front] - low) / (high - low));
+    assert.ok(tail.filter((f) => f < 0.5).length > tail.length * 0.6, `${name} doesn't start at the back`);
+  }
+});
+

@@ -18,6 +18,9 @@ const dim = (s: string) => DIM_NAMES.find(([re]) => re.test(s.trim().replace(/^t
 const clean = (s: string) => s.trim().replace(/^["“'‘]|["”'’]$/g, "").replace(/[.?!]+$/, "").trim();
 const same = (r: Result) => r.text;
 
+/** Other words for the parts of the body. */
+const ORGANS: [BodyName, RegExp][] = [["thyroid", /^thyroid gland$/], ["kidneys", /^kidney$/], ["stomach", /^(?:belly|tummy)$/], ["gut", /^(?:guts|bowels?|intestine|colon)$/], ["ear", /^(?:ears?|cochlea)$/], ["hand", /^hands$/], ["lungs", /^lung$/]];
+
 export function understand(input: string, c: Ctx, pending?: string): Reply {
   const text = input.trim();
   const low = text.toLowerCase().replace(/[’‘]/g, "'").replace(/[.!]+$/, "");
@@ -114,7 +117,7 @@ export function understand(input: string, c: Ctx, pending?: string): Reply {
   if ((m = low.match(/^(?:show|make|turn|switch|change|use|set)\b(?: it| me| the dots| the brain)*(?: into| to)?(?: an?| the| my)? (.+?)(?: (?:theme|shape|graph|chart|view|form))?$/))) {
     const word = m[1].trim(), is = (list: Record<string, string>) => Object.entries(list).find(([k, v]) => k.toLowerCase() === word || v.toLowerCase() === word || v.toLowerCase() === word.replace(/s$/, ""))?.[0];
     if (!c.store.findFolder(word)) {
-      const body = is(BODIES), kind = is(Object.fromEntries(Object.entries(KINDS).map(([k, v]) => [k, v.name]))) ?? (/stock|candle/.test(word) ? "candles" : undefined), theme = /theme$/.test(low) || !body && !kind ? is(Object.fromEntries(Object.keys(THEMES).map((k) => [k, k]))) : undefined;
+      const body = is(BODIES) ?? ORGANS.find(([, said]) => said.test(word))?.[0], kind = is(Object.fromEntries(Object.entries(KINDS).map(([k, v]) => [k, v.name]))) ?? (/stock|candle/.test(word) ? "candles" : undefined), theme = /theme$/.test(low) || !body && !kind ? is(Object.fromEntries(Object.keys(THEMES).map((k) => [k, k]))) : undefined;
       if (theme) return one("change_look", { theme }, () => `The ${theme} theme is on.`);
       if (kind && kind !== "waves") return one("graph", { kind }, () => KINDS[kind as KindName].ask);
       if (body) return one("change_look", { shape: body }, () => `Your dots now form: ${BODIES[body as BodyName].toLowerCase()}.`);

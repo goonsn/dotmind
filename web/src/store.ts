@@ -34,7 +34,7 @@ interface App {
   server: Server | null; brain: BrainData | null; view: View; chat: Msg[]; busy: boolean; toast: Toast | null;
   found: Found | null; palette: boolean; chatOpen: boolean;
   /** Everything on record. `brain` is the part of it the window shows right now. */
-  whole: BrainData | null; look: Look; sight: Sight; space: string; spaces: SpaceMap; viewMenu: boolean; shut: boolean; tour: number; offline: boolean; asked: string;
+  whole: BrainData | null; look: Look; sight: Sight; space: string; spaces: SpaceMap; viewMenu: boolean; /** Goes up when a shape is picked, so it turns to its best side. */ picked: number; shut: boolean; tour: number; offline: boolean; asked: string;
   /** The moment the time machine stands at, while it is open. */
   past: Past | null; flying: boolean;
   /** What your AI just changed, while its window is open. */
@@ -46,7 +46,7 @@ export interface Past { t: number; playing: boolean; secs: number; film: { done:
 let app: App = {
   server: null, brain: null, view: { screen: "brain", filter: {} }, chat: [], busy: false, toast: null, found: null,
   palette: false, chatOpen: innerWidth > 1080 && !PHONE,
-  whole: null, look: parseLook(localStorage.look ?? ""), sight: parseSight(localStorage.sight ?? ""), space: localStorage.space ?? "all", spaces: {}, viewMenu: false, shut: false, tour: 0, offline: false, asked: "", past: null, flying: false, review: null, devices: null, pairing: "", more: false,
+  whole: null, look: parseLook(localStorage.look ?? ""), sight: parseSight(localStorage.sight ?? ""), space: localStorage.space ?? "all", spaces: {}, viewMenu: false, picked: 0, shut: false, tour: 0, offline: false, asked: "", past: null, flying: false, review: null, devices: null, pairing: "", more: false,
 };
 applyLook(app.look);
 const subs = new Set<() => void>();

@@ -1,3 +1,5 @@
+import type { Ground } from "./ground.ts";
+
 /** Points along each connection. */
 const P = 15;
 /** Cells along each side of the box they are gathered in. */
@@ -5,15 +7,36 @@ const N = 44;
 
 export interface Tracts { /** Both ends of every short piece, six numbers each. */ line: Float32Array; /** How far along the connection each end of a piece is. */ along: Float32Array; /** Which connection a piece belongs to. */ pieces: number }
 
+/** Connections that go straight from one entry to the other. */
+export function direct(at: Float32Array, pairs: number[]): Tracts {
+  const n = pairs.length / 2, m = P - 1, line = new Float32Array(n * m * 6), along = new Float32Array(n * m * 2);
+  for (let i = 0; i < n; i++) for (let k = 0; k < m; k++) for (let e = 0; e < 2; e++) {
+    const t = (k + e) / m, o = i * m + k; along[o * 2 + e] = t;
+    for (let c = 0; c < 3; c++) { const a = at[pairs[i * 2] * 3 + c]; line[o * 6 + e * 3 + c] = a + (at[pairs[i * 2 + 1] * 3 + c] - a) * t; }
+  }
+  return { line, along, pieces: m };
+}
+
 /**
  * Gathers connections into bundles, the way fibres run in a real brain. Each one starts straight and is drawn a little
  * at a time to where most others pass, so lines with a common way share it. One step at a time, so nothing waits for it.
+ * On a body with gaps they keep to the `ground`.
  */
-export function* tracts(at: Float32Array, pairs: number[]): Generator<null, Tracts> {
+export function* tracts(at: Float32Array, pairs: number[], ground?: Ground): Generator<null, Tracts> {
   const n = pairs.length / 2, p = new Float32Array(n * P * 3), q = new Float32Array(n * P * 3);
   for (let i = 0; i < n; i++) {
     const a = pairs[i * 2] * 3, b = pairs[i * 2 + 1] * 3;
     for (let k = 0; k < P; k++) for (let c = 0; c < 3; c++) p[(i * P + k) * 3 + c] = at[a + c] + (at[b + c] - at[a + c]) * (k / (P - 1));
+    if (!ground) continue;
+    if (i % 60 === 59) yield null;
+    const way = ground.way(at, a, b); if (!way || way.length < 9) continue;
+    // The way over the body, with the points spread evenly along it.
+    const run = [at[a], at[a + 1], at[a + 2], ...way.slice(3, -3), at[b], at[b + 1], at[b + 2]], far = [0];
+    for (let o = 3; o < run.length; o += 3) far.push(far[far.length - 1] + Math.hypot(run[o] - run[o - 3], run[o + 1] - run[o - 2], run[o + 2] - run[o - 1]));
+    for (let k = 1, s = 0; k < P - 1; k++) {
+      const want = (far[far.length - 1] * k) / (P - 1); while (s < far.length - 2 && far[s + 1] < want) s++;
+      const f = (want - far[s]) / (far[s + 1] - far[s] || 1); for (let c = 0; c < 3; c++) p[(i * P + k) * 3 + c] = run[s * 3 + c] + (run[s * 3 + 3 + c] - run[s * 3 + c]) * f;
+    }
   }
   yield null;
   let low = [Infinity, Infinity, Infinity], span = 0;
@@ -32,7 +55,7 @@ export function* tracts(at: Float32Array, pairs: number[]): Generator<null, Trac
       heat.set(tmp);
     }
     yield null;
-    const pull = cell * 0.7 * 0.9 ** s;
+    const pull = cell * (ground ? 0.2 : 0.7) * 0.9 ** s;
     for (let i = 0; i < n; i++) {
       const e = i * P * 3, long = Math.hypot(p[e] - p[e + P * 3 - 3], p[e + 1] - p[e + P * 3 - 2], p[e + 2] - p[e + P * 3 - 1]);
       for (let k = 1; k < P - 1; k++) {
@@ -54,6 +77,7 @@ export function* tracts(at: Float32Array, pairs: number[]): Generator<null, Trac
       for (let c = 0; c < 3; c++) { q[e + c] = p[e + c]; q[e + P * 3 - 3 + c] = p[e + P * 3 - 3 + c]; }
       // Smoothed after every step, so a bundle bends and never kinks.
       for (let r = 0; r < 2; r++) for (let k = 1; k < P - 1; k++) for (let c = 0; c < 3; c++) { const o = e + k * 3 + c; q[o] = q[o] * 0.5 + (q[o - 3] + q[o + 3]) * 0.25; }
+      if (ground) for (let k = 1; k < P - 1; k++) ground.back(q, e + k * 3);
     }
     p.set(q);
     yield null;

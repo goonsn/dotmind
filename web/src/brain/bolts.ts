@@ -13,14 +13,14 @@ export interface Bolts {
   long: Float32Array;
 }
 
-/** Connections left smooth. They lean towards the common ways without being squeezed into them, and bend evenly from end to end. */
-export function strands({ line, pieces }: Tracts): Bolts {
+/** Connections left smooth. They lean towards the common ways without being squeezed into them, and bend evenly from end to end. With `keep` they stay on the way they were given. */
+export function strands({ line, pieces }: Tracts, keep = false): Bolts {
   const n = line.length / 6 / pieces, fine = 2, m = pieces * fine, all = n * m, out = new Float32Array(all * 6), along = new Float32Array(all * 2), of = new Uint32Array(all), from = new Uint32Array(n + 1), long = new Float32Array(n);
   const p = new Float32Array((m + 1) * 3), q = new Float32Array((m + 1) * 3);
   for (let i = 0; i < n; i++) {
     const o = i * pieces * 6, end = o + (pieces - 1) * 6 + 3;
-    for (let k = 0; k <= m; k++) { const t = k / m, s = Math.min(pieces - 1, Math.floor(k / fine)), f = k / fine - s; for (let c = 0; c < 3; c++) { const a = line[o + s * 6 + c], b = line[o + s * 6 + 3 + c], straight = line[o + c] + (line[end + c] - line[o + c]) * t; p[k * 3 + c] = straight + (a + (b - a) * f - straight) * 0.62; } }
-    for (let r = 0; r < 26; r++) { for (let k = 3; k < m * 3; k++) q[k] = p[k] * 0.5 + (p[k - 3] + p[k + 3]) * 0.25; for (let k = 3; k < m * 3; k++) p[k] = q[k]; }
+    for (let k = 0; k <= m; k++) { const t = k / m, s = Math.min(pieces - 1, Math.floor(k / fine)), f = k / fine - s; for (let c = 0; c < 3; c++) { const a = line[o + s * 6 + c], b = line[o + s * 6 + 3 + c], straight = line[o + c] + (line[end + c] - line[o + c]) * t; p[k * 3 + c] = keep ? a + (b - a) * f : straight + (a + (b - a) * f - straight) * 0.62; } }
+    for (let r = 0; r < (keep ? 3 : 26); r++) { for (let k = 3; k < m * 3; k++) q[k] = p[k] * 0.5 + (p[k - 3] + p[k + 3]) * 0.25; for (let k = 3; k < m * 3; k++) p[k] = q[k]; }
     for (let k = 0; k < m; k++) {
       const w = i * m + k; for (let c = 0; c < 6; c++) out[w * 6 + c] = p[k * 3 + c];
       along[w * 2] = k / m; along[w * 2 + 1] = (k + 1) / m; of[w] = i;

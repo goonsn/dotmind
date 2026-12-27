@@ -3,6 +3,7 @@ import { PALETTES, type PaletteName, blend, luminance } from "./palette.ts";
 /** What the dots are arranged into. */
 export const BODIES = {
   brain: "Brain", spine: "Brain and spine", nerves: "Nervous system", grown: "Growing body", heart: "Heart", lungs: "Lungs", eye: "Eye",
+  thyroid: "Thyroid", kidneys: "Kidneys", stomach: "Stomach", liver: "Liver", gut: "Intestines", ear: "Inner ear", skull: "Skull", hand: "Hand",
   neuron: "Nerve cell", net: "Nerve network", cell: "Cell", dna: "DNA", blood: "Blood cells", virus: "Virus",
 } as const;
 export type BodyName = keyof typeof BODIES;

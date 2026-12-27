@@ -1,6 +1,8 @@
 import { CatmullRomCurve3, IcosahedronGeometry, Vector3 } from "three";
 import type { BodyName } from "../../../shared/look.ts";
-import { brainCloud, noise, random } from "./shape.ts";
+import { brainCloud, growingBrain, noise, random } from "./shape.ts";
+import { ear, gut, hand, kidneys, liver, skullForm, stomach, thyroid } from "./organs.ts";
+import { SCANNED, ready, scanned } from "./scans.ts";
 
 type V = [number, number, number];
 /** Thin fibres, cut into straight pieces. `m` holds the distance the pulse has travelled at both ends, then both widths. */
@@ -18,11 +20,19 @@ export interface Body {
   trunk?: Float32Array;
   /** Where the folders' patches are measured, if that isn't where the dots are drawn. */
   lay: Float32Array | null;
+  /** On a shape made from a real one: the way the skin faces under each dot, and how much light gets there. */
+  lie?: Float32Array;
   /** The axis the shape is mirrored on, so both halves get the same colours. -1 for none. */
   mirror: number;
+  /** It has gaps, so what connects its dots runs over it and not straight through. */
+  gaps?: boolean;
+  /** The specks they may run over, if that isn't all of them. */
+  floor?: Float32Array;
   tall: number; wide: number; deep: number;
   /** In the body that grows: 0 is a place in the brain, 1 in the stem, the cord or its nerves, 2 in the bones. */
   zone?: Uint8Array;
+  /** In a brain with room to grow the places come in the order they are taken, and this many of them draw its outline. */
+  rim?: number;
   /** How many of the first specks only show while no lines are drawn. */
   spare?: number;
 }
@@ -194,14 +204,14 @@ function finish(c: { pos: Float32Array; shade: Float32Array; gap: number }, stra
 // ---- the brain, alone or with what hangs from it ----
 
 function plain(n: number): Body {
-  const c = brainCloud(n);
+  const c = growingBrain(n);
   const along = Float32Array.from({ length: n }, (_, i) => Math.hypot(c.pos[i * 3] + 0.62, c.pos[i * 3 + 1] + 0.6, c.pos[i * 3 + 2] * 0.8));
   return { ...c, along, reach: 2.1, strands: NONE, dust: { n: 0, pos: new Float32Array(), speck: new Float32Array(), face: new Float32Array(), kind: new Float32Array() }, lay: null, mirror: 2, tall: 1.92 * 0.86 * 0.74, wide: 1.9, deep: 1 };
 }
 
 /** The brain with the stem it normally sits on. */
 function stemmed(n: number): Body {
-  const inStem = Math.round(n * 0.075), top = brainCloud(n - inStem);
+  const inStem = Math.round(n * 0.075), top = growingBrain(n - inStem);
   const mid = new Line(bent([[-0.14, -0.2, 0], [-0.23, -0.42, 0], [-0.3, -0.66, 0], [-0.34, -0.98, 0]], 40), 0, 0, 0);
   const wide = (t: number) => lerp(0.135, 0.068, t) + 0.045 * Math.exp(-(((t - 0.38) / 0.15) ** 2));
   const stem = scatter(inStem, 31, (r) => {
@@ -211,7 +221,7 @@ function stemmed(n: number): Body {
   const pos = new Float32Array(n * 3), shade = new Float32Array(n);
   pos.set(top.pos); pos.set(stem.pos, top.n * 3); shade.set(top.shade); shade.set(stem.shade, top.n);
   const start: V = [-0.62, -0.6, 0], lay = pos.slice();
-  return finish({ pos, shade, gap: top.gap }, NONE, (p) => len(sub(p, start)), 2, lay, undefined, undefined, trunkOf(mid, wide));
+  return { ...finish({ pos, shade, gap: top.gap }, NONE, (p) => len(sub(p, start)), 2, lay, undefined, undefined, trunkOf(mid, wide)), rim: top.rim };
 }
 
 // ---- the trunk of the body, round on all sides ----
@@ -231,20 +241,6 @@ function torso(y: number, a: number, k = 1): V {
   const reach = c > 0 ? lerp(0.13, 0.28, low) : lerp(0.12, 0.27, low) - 0.03 * soft((-0.5 - y) / 0.4);
   return [x * k, y, lerp(0.02, 0.08, low) - (deep * reach - relief * Math.min(1, Math.abs(c) * 2) + 0.01 * noise(x * 3, y * 3, c * 2)) * k];
 }
-/** The nervous system's own build: sloping shoulders much narrower than the skeleton's, sides that run in gently, and a shorter neck. So the brain is what you see first. */
-const SLIM = [[0.84, 0.15], [0.62, 0.158], [0.5, 0.19], [0.42, 0.265], [0.34, 0.385], [0.26, 0.49], [0.16, 0.575], [0.04, 0.625], [-0.1, 0.64], [-0.28, 0.62], [-0.5, 0.575], [-0.72, 0.53], [-0.95, 0.495], [-1.2, 0.48], [-1.5, 0.49], [-1.95, 0.5]];
-const trim = ([x, y, z]: V): V => {
-  const low = soft((0.62 - y) / 0.5), up = y > 0.3 ? soft((0.84 - y) / 0.54) : soft((y + 1.3) / 1.6);
-  return [(x * half(y, SLIM)) / half(y), y + 0.13 * up, z * lerp(1, 0.8, low)];
-};
-/** Which way the skin of that build faces there. */
-function outward(y: number, a: number): V {
-  const at = (y: number, a: number) => trim(torso(y, a)), e = 0.012, u = sub(at(y + e, a), at(y - e, a)), v = sub(at(y, a + e), at(y, a - e));
-  const f = unit([u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]), p = at(y, a);
-  return f[0] * p[0] + f[2] * (p[2] - 0.07) < 0 ? [-f[0], -f[1], -f[2]] : f;
-}
-/** It thins out at the waist, so nothing looks cut off. */
-const kept = (y: number, a: number, r: Rnd) => { const s = Math.sin(a), c = Math.cos(a), foot = -1.22 + 0.12 * s * s + 0.13 * noise(s * 5, c * 4, 1) + 0.1 * noise(s * 16, c * 12, 7); return y > foot && r() < (y - foot) / 0.3 + 0.12 && r() < (0.86 - y) / 0.3 + 0.1; };
 
 // ---- bones ----
 
@@ -461,7 +457,7 @@ export function grownBody(chats: number, notes: number): Body {
 /** The brain from behind, a loose column of dots with small wings at every joint, and faint strings to the shoulders and round the ribs. */
 function column(n: number, wires: boolean, skinned = false): Body {
   const rnd = random(9), w = new Wires();
-  const K = wires ? 0.5 : 0.52, FOOT = wires ? -1.34 : -0.98, HEAD: V = [0, (wires ? 0.74 : 0.77) + K * 0.62, 0.03];
+  const K = wires ? 0.37 : 0.52, FOOT = wires ? -1.34 : -0.98, HEAD: V = [0, 0.77 + K * 0.62, 0.03];
   const START = 0.5;
   const mid = new Line(bent([[0, 0.92, -0.02], [0, 0.6, -0.05], [0, 0.3, -0.07], [0, -0.1, -0.12], [0, -0.5, -0.12], [0, -0.9, -0.07], [0, FOOT, -0.09]], 120), 0, 0, START);
   const wide = (t: number) => (wires ? 0.056 : 0.05) * (1 - 0.35 * t) * (t > 0.7 ? 1 - 0.62 * Math.min(1, (t - 0.7) / 0.12) : 1) + 0.03 * Math.exp(-t * 26);
@@ -501,7 +497,7 @@ function column(n: number, wires: boolean, skinned = false): Body {
       const j = (k: number) => (rnd() - 0.5) * k;
       // Broad across the shoulders and the ribs, a little fuller at the neck.
       const broad = (y: number) => 1.28 + 0.5 * Math.max(0, Math.min(1, (0.5 - y) / 0.3));
-      const side = (pts: number[][]) => pts.map((p, i): V => [(p[0] * broad(p[1]) + (i ? j(0.014) : 0)) * s, p[1] + (i ? j(0.012) : 0), p[2] * 1.35]).map((p) => trim(p as V));
+      const side = (pts: number[][]) => pts.map((p, i): V => [(p[0] * broad(p[1]) + (i ? j(0.014) : 0)) * s, p[1] + (i ? j(0.012) : 0), p[2] * 1.35]);
       // Down both sides of the neck and out over the shoulder, where they fade.
       string(side([[0.13, 0.8, 0.02], [0.115, 0.62, 0], [0.12, 0.44, -0.02], [0.22, 0.29, -0.05], [0.4, 0.16, -0.05], [0.55, 0.06, -0.01], [0.6, -0.06, 0.02]]), 0.42, 0.95);
       string(side([[0.085, 0.79, 0.04], [0.08, 0.6, 0.02], [0.1, 0.42, 0], [0.19, 0.26, -0.04], [0.33, 0.13, -0.07], [0.45, 0, -0.06], [0.5, -0.16, -0.03]]), 0.44, 0.9);
@@ -536,7 +532,7 @@ function column(n: number, wires: boolean, skinned = false): Body {
   }
 
   // The brain faces away from you here and keeps the patches it has on its own. A few entries run on down the column.
-  const down = Math.round(n * 0.09), over = skinned ? Math.round(n * 0.52) : 0, top = brainCloud(n - down - over);
+  const down = Math.round(n * 0.09), over = skinned ? Math.min(Math.round(n * 0.52), n - down - 1) : 0, top = growingBrain(n - down - over);
   const pos = new Float32Array(n * 3), lay = new Float32Array(n * 3), shade = new Float32Array(n).fill(0.9), at = new Float32Array(down), reach: [number, number][] = [];
   lay.set(top.pos); shade.set(top.shade);
   // From behind it is one round head: the cleft on top is filled in and the sides are full.
@@ -557,8 +553,22 @@ function column(n: number, wires: boolean, skinned = false): Body {
     lay.set([top.pos[from], top.pos[from + 1], top.pos[from + 2]], (top.n + i) * 3);
   }
   if (skinned) {
-    // Notes over the whole trunk, from the neck to the waist: most on its skin, the rest further in, so it has depth from every side.
-    const offer = (r: Rnd): V | null => { const a = (r() * 2 - 1) * Math.PI, y = lerp(-1.4, 0.82, r()); return kept(y, a, r) ? trim(torso(y, a, r() < 0.76 ? 1 : lerp(0.45, 0.95, Math.sqrt(r())))) : null; };
+    // The back itself, from the neck to the waist. It lies just over the nerves and fills the space between them.
+    const EDGE = [[0.6, 0.15], [0.45, 0.2], [0.34, 0.34], [0.24, 0.58], [0.14, 0.82], [0.02, 0.98], [-0.12, 1.04], [-0.26, 1.0], [-0.42, 0.88], [-0.6, 0.79], [-0.8, 0.72], [-1.0, 0.66], [-1.2, 0.64], [-1.42, 0.67]];
+    const half = (y: number) => { const i = Math.max(1, EDGE.findIndex((e) => e[0] <= y)), [a, b] = [EDGE[i - 1], EDGE[i]], t = (a[0] - y) / (a[0] - b[0]); return lerp(a[1], b[1], t * t * (3 - 2 * t)); };
+    const bump = (x: number, y: number, cx: number, cy: number, w: number, h: number) => Math.exp(-(((Math.abs(x) - cx) / w) ** 2) - ((y - cy) / h) ** 2);
+    /** How deep the back lies: a groove down the middle with a long muscle on each side, shoulder blades, and sides that curve away. */
+    const deep = (x: number, y: number) => {
+      const s = Math.min(1, Math.abs(x) / half(y)), low = Math.max(0, Math.min(1, (0.45 - y) / 0.35));
+      return -0.1 - 0.09 * low + (0.1 + 0.19 * low) * s ** 2.6 + 0.05 * low * Math.exp(-((x / 0.07) ** 2)) - 0.03 * low * bump(x, y, 0.15, -0.65, 0.09, 0.6) - 0.055 * bump(x, y, 0.46, -0.2, 0.17, 0.24) + 0.03 * bump(x, y, 0.3, -0.42, 0.07, 0.2) + 0.012 * noise(x * 3, y * 3, 4);
+    };
+    const offer = (r: Rnd): V | null => {
+      const y = lerp(-1.4, 0.56, r()), x = (r() * 2 - 1) * 1.06, w = half(y) * (1 + 0.03 * noise(y * 6, Math.sign(x) * 5, 2));
+      // It thins out at the waist and towards the sides, so nothing looks cut off.
+      const foot = -1.24 + 0.16 * (x / w) ** 2 + 0.13 * noise(x * 7, 3, 1) + 0.1 * noise(x * 23, 7, 1);
+      if (Math.abs(x) > w || y < foot || r() > (y - foot) / 0.3 + 0.15 || r() > (1 - Math.abs(x) / w) / 0.07 + 0.25) return null;
+      return [x, y, deep(x, y)];
+    };
     const from: V = [0, 0.6, -0.1], far = (p: V) => START + len(sub(p, from)) * 0.8;
     const c = scatter(over, 71, (r) => { const p = offer(r); return p && { p, s: 1 }; }, 2);
     for (let i = 0; i < over; i++) {
@@ -567,15 +577,14 @@ function column(n: number, wires: boolean, skinned = false): Body {
       // Laid flat over the brain's own patches, so every project keeps one stretch of the back.
       lay.set([p[0] * 0.8, 0.16 + (p[1] + 0.42) * 0.5, 0.42], k * 3);
     }
-    // Fine specks in the colour of the notes beside them. Those that face away stay hidden, and the light brings out the shape.
-    const ways: [number, number][] = [];
-    scatter(16000, 72, (r) => { const a = (r() * 2 - 1) * Math.PI, y = lerp(-1.4, 0.82, r()); if (!kept(y, a, r)) return null; const p = trim(torso(y, a)); return { p, s: ways.push([y, a]) - 1 }; }, 0.9).shade.forEach((k) => {
-      const [y, a] = ways[k], p = trim(torso(y, a)), f = outward(y, a), lit = Math.max(0, f[0] * -0.22 + f[1] * 0.42 + Math.abs(f[2]) * 0.86), low = Math.max(0, Math.min(1, (y + 1.3) / 0.5));
-      dust.push([...p, far(p), 0.55 + 0.35 * rnd(), (0.22 + 0.9 * lit ** 3 * (0.7 + 0.6 * rnd())) * (0.3 + 0.7 * low), ...f, 1]);
-    });
+    // Fine specks in the colour of the notes beside them, lit from one side to bring out the shape.
+    for (const q of scatter(13000, 72, (r) => { const p = offer(r); return p && { p, s: 1 }; }, 0.8).pos.reduce<V[]>((l, v, i) => { if (i % 3) l[l.length - 1].push(v); else l.push([v] as unknown as V); return l; }, [])) {
+      const e = 0.012, f = unit([(deep(q[0] + e, q[1]) - deep(q[0] - e, q[1])) / (2 * e), (deep(q[0], q[1] + e) - deep(q[0], q[1] - e)) / (2 * e), -1]), lit = Math.max(0, f[0] * -0.16 + f[1] * 0.42 - f[2] * 0.88), low = Math.max(0, Math.min(1, (q[1] + 1.3) / 0.5));
+      dust.push([q[0], q[1], q[2], far(q), 0.55 + 0.35 * rnd(), (0.2 + 0.95 * lit ** 3 * (0.7 + 0.6 * rnd())) * (0.3 + 0.7 * low), 0, 0, 0, 1]);
+    }
   }
   const body = finish({ pos, shade, gap: top.gap * K * 1.5 }, w.done(), (p) => len(sub(p, crown)) * 0.8, 0, lay, dust, undefined, trunkOf(mid, (t) => wide(t) * 1.15));
-  body.spare = spare;
+  body.spare = spare; body.rim = top.rim;
   body.along.set(at, top.n);
   for (const [k, d] of reach) body.along[k] = d;
   return body;
@@ -1191,12 +1200,12 @@ const nearby = new WeakMap<Body, Int32Array | null>();
 /** The spot closest to each speck that takes a project's colour, or null if this body has none. */
 export function nearest(b: Body): Int32Array | null {
   if (nearby.has(b)) return nearby.get(b)!;
-  const { n, pos, kind } = b.dust, out = kind.some((k) => k > 0.5) ? new Int32Array(n).fill(-1) : null;
+  const { n, pos, kind } = b.dust, out = kind.some((k) => k % 2 > 0.5) ? new Int32Array(n).fill(-1) : null;
   if (out) {
     const cell = Math.max(0.06, b.gap * 1.5), at = (v: number) => Math.floor(v / cell) + 64, grid = new Map<number, number[]>(), key = (x: number, y: number, z: number) => (x * 128 + y) * 128 + z;
     for (let i = 0; i < b.n; i++) { const k = key(at(b.pos[i * 3]), at(b.pos[i * 3 + 1]), at(b.pos[i * 3 + 2])), l = grid.get(k); if (l) l.push(i); else grid.set(k, [i]); }
     for (let j = 0; j < n; j++) {
-      if (kind[j] < 0.5) continue;
+      if (kind[j] % 2 < 0.5) continue;
       const x = pos[j * 3], y = pos[j * 3 + 1], z = pos[j * 3 + 2];
       let low = Infinity;
       for (let r = 1; r < 12 && low === Infinity; r++) for (let a = -r; a <= r; a++) for (let c = -r; c <= r; c++) for (let d = -r; d <= r; d++) for (const i of grid.get(key(at(x) + a, at(y) + c, at(z) + d)) ?? []) {
@@ -1209,7 +1218,7 @@ export function nearest(b: Body): Int32Array | null {
   return out;
 }
 
-const MAKE: Record<BodyName, (n: number) => Body> = { brain: plain, spine: (n) => column(n, false), nerves: (n) => column(n, true), grown: (n) => grownBody(Math.round(n * 0.6), Math.round(n * 0.4)), heart, lungs, eye, neuron, net, cell, dna, blood, virus };
+const MAKE: Record<BodyName, (n: number) => Body> = { brain: plain, spine: (n) => column(n, false), nerves: (n) => column(n, true), grown: (n) => grownBody(Math.round(n * 0.6), Math.round(n * 0.4)), heart, lungs, eye, thyroid, kidneys, stomach, liver, gut, ear, skull: skullForm, hand, neuron, net, cell, dna, blood, virus };
 const cache = new Map<string, Body>();
 /** `more` is what a shape can have on top: the stem under the brain, or the whole back over the nervous system. */
 export function bodyOf(name: BodyName, n: number, more = false): Body {
@@ -1217,9 +1226,12 @@ export function bodyOf(name: BodyName, n: number, more = false): Body {
   const key = `${name}:${n}:${more}`;
   let b = cache.get(key);
   if (!b) {
-    b = !more ? MAKE[name](n) : name === "brain" ? stemmed(n) : column(n, true, true);
+    b = SCANNED.includes(name) && ready(name) ? scanned(name, n) : !more ? MAKE[name](n) : name === "brain" ? stemmed(n) : column(n, true, true);
     cache.set(key, b);
     if (cache.size > 8) cache.delete(cache.keys().next().value!);
   }
   return b;
 }
+
+// The organs in their own file are made with the same tools.
+export { type Rnd, type Solid, type V, Line, Wires, add, ball, bent, cross, finish, len, lerp, mixV, onSkin, orb, random, scatter, skin, slope, smin, soft, speck, sprinkle, sub, tube, unit };

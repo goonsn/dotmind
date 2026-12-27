@@ -1,7 +1,8 @@
-import { KindIcon } from "./kind-icons.tsx";
+import { BodyIcon, KindIcon } from "./kind-icons.tsx";
 import { useMemo, useState } from "react";
 import { calledIn, groupNames, homeOf } from "../../shared/groups.ts";
 import { BODIES, PULSING, type BodyName, type DotForm, FORMS, type Look, ONES, RANGES, THEMES, inkOn, LINKS, type LinkStyle } from "../../shared/look.ts";
+import { REAL } from "./brain/scans.ts";
 import { PALETTES, luminance, type PaletteName, colorOf, soften, stripOf } from "../../shared/palette.ts";
 import { DIMS, KINDS, type KindName, type Order, type Sight, type Tint, kindOf } from "../../shared/sight.ts";
 import type { Dim } from "../../shared/types.ts";
@@ -59,7 +60,7 @@ export function ViewMenu() {
             <h3>Motion</h3>
             <Toggle label="Turning" on={look.turning} set={(turning) => setLook({ turning })} />
             {look.turning && <Slide label="Rotation speed" value={look.spin} range={RANGES.spin} set={(spin) => setLook({ spin })} />}
-            <Toggle label="Limit rotation" on={look.limit} set={(limit) => setLook({ limit })} />
+            {!(look.body === "nerves" && sight.mix <= 0.5) && <Toggle label="Limit rotation" on={look.limit} set={(limit) => setLook({ limit })} />}
           </>
         )}
         <button className="link" style={{ marginTop: 12 }} aria-expanded={more} onClick={fold}>{more ? "Fewer options" : "More options"}</button>
@@ -106,14 +107,18 @@ function DataColours() {
 
 /** The parts of the body, and what belongs to the one that is showing. */
 function Anatomy() {
-  const look = useApp((a) => a.look), pulses = PULSING.includes(look.body), strings = !["blood", "virus"].includes(look.body);
+  const [at, setAt] = useState<BodyName | null>(null);
+  const look = useApp((a) => a.look), pulses = PULSING.includes(look.body), strings = !["blood", "virus", "gut", "skull"].includes(look.body);
   return (
     <>
-      <h3>Forms</h3>
-      <Choices label="Forms" value={look.body} of={Object.entries(BODIES) as [BodyName, string][]} set={(body) => { setLook({ body, ...(["nerves", "spine", "eye", "lungs"].includes(body) && { limit: true }) }); setSight({ mix: 0 }); }} />
+      <h3 className="named">Forms<span>{BODIES[at ?? look.body]}</span></h3>
+      <div className="choices kinds" role="group" aria-label="Forms" onMouseLeave={() => setAt(null)}>
+        {(Object.entries(BODIES) as [BodyName, string][]).map(([k, name]) => <button key={k} title={name} aria-label={name} aria-pressed={k === look.body} onMouseEnter={() => setAt(k)} onFocus={() => setAt(k)} onBlur={() => setAt(null)} onClick={() => { setLook({ body: k, ...(["nerves", "spine", "eye", "lungs"].includes(k) && { limit: true }) }); setSight({ mix: 0 }); set({ picked: get().picked + 1 }); }}><BodyIcon of={k} /></button>)}
+      </div>
       {look.body === "brain" && <><div style={{ height: 6 }} /><Toggle label="Brain stem" on={look.stem} set={(stem) => setLook({ stem })} /></>}
       {look.body === "nerves" && <><div style={{ height: 6 }} /><Toggle label="Notes all over the back" on={look.back} set={(back) => setLook({ back })} /></>}
       {look.body === "grown" && <p className="small">Chats fill the brain. Notes and files fill the stem and the spine. When one is full, a skeleton starts to grow around them.</p>}
+      {REAL.includes(look.body) && <p className="small" style={{ marginTop: 10 }}>Made from BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International.</p>}
       {look.body !== "brain" && (
         <>
           <h3>{pulses ? "Nerves" : "Detail"}</h3>
