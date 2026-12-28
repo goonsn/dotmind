@@ -9,28 +9,23 @@ import { BONES } from "./anatomy.ts";
 type V = [number, number, number];
 export const JOINTS = 15, STILL = 255, HEAD = 14;
 /** The middle of the ball in the file of the eye and how large it is. Its iris ends at `IRIS` from the axis, and the pupil at `HOLE`. */
-const BALL = [0.00224, 0, 0.62525, 0.872] as const, IRIS = 0.492, HOLE = 0.186, SHELL = 0.83, RIM = 0.54;
+const BALL = [0.00224, 0, 0.62525, 0.872] as const, IRIS = 0.492, HOLE = 0.186, SHELL = 0.83;
 
 /** A bone travels as a zone below −9: −10 for the first. In the connections it is 100 and up. */
 export const zoneOf = (bone: number) => (bone === STILL ? -2 : -10 - bone);
 export const POSED = /* glsl */ `
-  uniform mat4 uJoint[${JOINTS}]; uniform vec4 uBall; uniform vec2 uLid;
-  // The pupil opens and closes, and the skin round the iris closes over it like a lid.
+  uniform mat4 uJoint[${JOINTS}]; uniform vec4 uBall; uniform float uPupil;
+  // The pupil opens and closes.
   vec3 eyed(vec3 p) {
     vec3 d = p - uBall.xyz, q = p; float r = length(d.xy), l = length(d);
     if (uBall.w > 0. && d.z > 0.) {
-      if (l < ${SHELL}) { if (r < ${IRIS}) { float w = r < ${HOLE} ? r * uLid.y : mix(${HOLE} * uLid.y, ${IRIS}, (r - ${HOLE}) / ${(IRIS - HOLE).toFixed(4)}); q.xy = uBall.xy + d.xy * w / max(r, .0001); } }
-      else if (uLid.x > 0.) {
-        // The two halves pass each other a little, so nothing shows between them.
-        float x = abs(d.x), up = d.y < 0. ? -1. : 1., top = sqrt(max(l * l - x * x, .0001)), edge = sqrt(max(${(RIM * RIM).toFixed(4)} - x * x, 0.)), h = min(abs(d.y), top), t = clamp((h - edge) / max(top - edge, .0001), 0., 1.), meet = -.17 * (1. - smoothstep(.3, .86, x)) - up * .01;
-        float y = mix(d.y, mix(meet, up * top, t), uLid.x * (1. - smoothstep(.8, .9, x))); q.y = uBall.y + y; q.z = uBall.z + sqrt(max(l * l - x * x - y * y, 0.));
-      }
+      if (l < ${SHELL}) { if (r < ${IRIS}) { float w = r < ${HOLE} ? r * uPupil : mix(${HOLE} * uPupil, ${IRIS}, (r - ${HOLE}) / ${(IRIS - HOLE).toFixed(4)}); q.xy = uBall.xy + d.xy * w / max(r, .0001); } }
     }
     return q;
   }
   vec3 posed(int j, vec3 p) { return (uJoint[j] * vec4(eyed(p), 1.)).xyz; }
-  vec3 poised(int j, vec3 v, vec3 p) { vec3 n = v; if (uLid.x > 0. && uBall.w > 0. && length(p - uBall.xyz) >= ${SHELL}) { vec3 q = eyed(p); if (distance(p, q) > .001) n = normalize(q - uBall.xyz); } return mat3(uJoint[j]) * n; }`;
-export const limbUni = () => ({ uJoint: { value: Array.from({ length: JOINTS }, () => new THREE.Matrix4()) }, uBall: { value: new THREE.Vector4() }, uLid: { value: new THREE.Vector2(0, 1) } });
+  vec3 poised(int j, vec3 v) { return mat3(uJoint[j]) * v; }`;
+export const limbUni = () => ({ uJoint: { value: Array.from({ length: JOINTS }, () => new THREE.Matrix4()) }, uBall: { value: new THREE.Vector4() }, uPupil: { value: 1 } });
 
 const at = (x: number, y: number, z: number): V => [(x - BONES.at[0]) / BONES.scale[0], (y - BONES.at[1]) / BONES.scale[1], (z - BONES.at[2]) / BONES.scale[2]];
 /** The joints of the left side in millimetres, and where you take hold of it. */
@@ -110,7 +105,7 @@ export class Limbs {
 
   // ---- the eye ----
 
-  private gaze = new THREE.Quaternion(); private blinkAt = 0; private pupil = 1; private wide = 0;
+  private gaze = new THREE.Quaternion(); private pupil = 1; private wide = 0;
   /** `to` is where it looks, as a direction in its own space, `light` how bright the page is, from 0 to 1. */
   eye(dt: number, now: number, to: THREE.Vector3 | null, alive: boolean, light: number) {
     const ahead = new THREE.Vector3(0, 0, 1), dir = (to ?? ahead).clone().normalize(), off = ahead.angleTo(dir), most = 0.6;
@@ -121,11 +116,8 @@ export class Limbs {
     this.uni.uJoint.value[0].makeRotationFromQuaternion(this.gaze).setPosition(mid.clone().sub(mid.clone().applyQuaternion(this.gaze)));
     // Small in the light and wide in the dark. It overshoots a little, as a real one does.
     const size = alive ? 1.62 - 1.02 * light : 1; this.wide += ((size - this.pupil) * 30 - this.wide * 7) * dt; this.pupil = clamp(this.pupil + this.wide * dt, 0.45, 1.9);
-    if (!this.blinkAt) this.blinkAt = now + 2600;
-    const t = now - this.blinkAt; if (t > 300) this.blinkAt = now + (Math.random() < 0.14 ? 130 : 2600 + 4800 * Math.random());
-    this.uni.uLid.value.set(alive ? lid(t) : 0, this.pupil);
+    this.uni.uPupil.value = this.pupil;
   }
-  blink(now: number) { if (now < this.blinkAt) this.blinkAt = now; }
 
   // ---- the skeleton ----
 
@@ -150,16 +142,14 @@ export class Limbs {
     this.limbs.find((_, i) => this.mine(i, bone))!.reach(to, bone % 7 === 2 || bone % 7 === 6);
   }
   /** Everything back to how it stands, at once. */
-  still() { this.held = -1; this.moving = false; for (const l of this.limbs) l.rest(); this.nod.set(0, 0, 0); this.nodding.set(0, 0, 0); for (const m of this.uni.uJoint.value) m.identity(); this.gaze.identity(); this.uni.uBall.value.w = 0; this.uni.uLid.value.set(0, 1); this.pupil = 1; this.wide = 0; this.blinkAt = 0; }
+  still() { this.held = -1; this.moving = false; for (const l of this.limbs) l.rest(); this.nod.set(0, 0, 0); this.nodding.set(0, 0, 0); for (const m of this.uni.uJoint.value) m.identity(); this.gaze.identity(); this.uni.uBall.value.w = 0; this.uni.uPupil.value = 1; this.pupil = 1; this.wide = 0; }
   spot(i: number) { return this.of(HOLDS[i].bone, HOLDS[i].at); }
-  /** Where a point of a bone is now. The pupil is part of it, a lid isn't: nobody points at anything during a blink. */
+  /** Where a point of a bone is now. The pupil is part of it. */
   of(bone: number, p: V): THREE.Vector3 {
-    const v = new THREE.Vector3(...p), b = this.uni.uBall.value, q = this.uni.uLid.value.y;
+    const v = new THREE.Vector3(...p), b = this.uni.uBall.value, q = this.uni.uPupil.value;
     if (b.w > 0 && bone === 0 && p[2] > b.z) { const x = p[0] - b.x, y = p[1] - b.y, r = Math.hypot(x, y); if (r < IRIS && r > 1e-4 && Math.hypot(x, y, p[2] - b.z) < SHELL) { const w = (r < HOLE ? r * q : HOLE * q + ((IRIS - HOLE * q) * (r - HOLE)) / (IRIS - HOLE)) / r; v.x = b.x + x * w; v.y = b.y + y * w; } }
     return v.applyMatrix4(this.uni.uJoint.value[bone]);
   }
 }
-/** How far a lid is closed this long after a blink began. It falls faster than it rises. */
-export const lid = (ms: number) => { const s = (x: number) => { const t = clamp(x, 0, 1); return t * t * (3 - 2 * t); }; return ms <= 0 || ms >= 300 ? 0 : ms < 95 ? s(ms / 95) : ms < 125 ? 1 : 1 - s((ms - 125) / 175); };
 /** How bright a colour looks, from 0 to 1. */
 export const brightness = ([r, g, b]: readonly number[]) => clamp(0.3 * r + 0.59 * g + 0.11 * b, 0, 1);

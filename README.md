@@ -27,7 +27,7 @@ There is an Android app with everything in it, and all your notes are on the pho
 The button with three sliders, top right on the Brain page, opens View: what shows, how it turns, and the switch for **dotsight**. Everything else is in dotsight, and changes while you watch.
 
 - **Form**: slide to Anatomy to pick a shape (brain, nervous system, heart, lungs, eye, cells, DNA and more), or to dotsight for the same dots as 30 graphs
-- **An eye that looks at your mouse**, or at your finger on a phone, and blinks. Its pupil is wide on a dark page and small on a light one. All of it can be turned off in dotsight, under the forms
+- **An eye that looks at your mouse**, or at your finger on a phone. Its pupil is wide on a dark page and small on a light one. All of it can be turned off in dotsight, under the forms
 - **A skeleton you can pull on**: grab one of the points on its hands, feet, elbows, knees or head, and it swings back when you let go
 - **A heart that keeps your pace**: it beats faster on days you wrote a lot
 - **Sound effects** for the exploded view, opening an organ and leaving it, the way down to the cells, dots that change places and the lightning, with a switch and a volume

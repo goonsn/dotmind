@@ -14,7 +14,12 @@ permissions:
   contents: write
 jobs:
   build:
-    runs-on: macos-latest
+    # Both kinds of Mac build the same files. The Intel ones usually have a shorter queue, but can't open the app for Apple chips.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -25,19 +30,20 @@ jobs:
       - run: npm run dist:mac
         env: { CSC_IDENTITY_AUTO_DISCOVERY: "false" }
       - name: Open the app that was built
+        if: runner.arch == 'ARM64'
         run: node app/try-mac.mjs release/mac-arm64/Dotmind.app
       - name: Open the one for Macs with an Intel chip
         run: node app/try-mac.mjs release/mac/Dotmind.app window-intel.png
       - uses: actions/upload-artifact@v4
         with:
-          name: mac
+          name: mac-${{ matrix.os }}
           path: |
             release/Dotmind-mac-*.dmg
             release/Dotmind-mac-*.zip
             release/latest-mac-*.json
             release/window*.png
       - name: Add the files to the release
-        if: inputs.release != ''
+        if: inputs.release != '' && matrix.os == 'macos-latest'
         run: gh release upload "$TAG" release/Dotmind-mac-*.dmg release/Dotmind-mac-*.zip release/latest-mac-*.json --clobber
         env:
           GH_TOKEN: ${{ github.token }}

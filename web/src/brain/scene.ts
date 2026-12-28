@@ -1769,7 +1769,7 @@ export class BrainScene {
     // The cells already have the colours of the organ you come back to.
     if (dir < 0) this.owns = ink;
     const fine = part ? c.yield() : null, u = this.uni, held = <T,>(v: T) => ({ value: v }), size = part ? c.stands.s : 1, m = part ? c.stands.m : [0, 0, 0];
-    const own = { ...u, uShow: held(u.uShow.value), uPour: held(1), uKin: held(-1), uLess: held(0), uFromS: held(1), uFromO: held(new THREE.Vector3()), uFromR: held(new THREE.Matrix3()), uHotPart: held(-9), uPart: held(part ? u.uPart.value : -9), uPartOn: held(part ? 1 : 0), uDetail: held(fine ? 1 : 0), uSelf: held(fine ? 1 : 0), uLift: held(u.uLift.value), uTwBy: held(u.uTwBy.value), uArmOn: held(part ? 1 : 0), uSwing: held(u.uSwing.value.clone()), uSome: held(2), uJoint: held(u.uJoint.value.map((m) => m.clone())), uBall: held(u.uBall.value.clone()), uLid: held(u.uLid.value.clone()) };
+    const own = { ...u, uShow: held(u.uShow.value), uPour: held(1), uKin: held(-1), uLess: held(0), uFromS: held(1), uFromO: held(new THREE.Vector3()), uFromR: held(new THREE.Matrix3()), uHotPart: held(-9), uPart: held(part ? u.uPart.value : -9), uPartOn: held(part ? 1 : 0), uDetail: held(fine ? 1 : 0), uSelf: held(fine ? 1 : 0), uLift: held(u.uLift.value), uTwBy: held(u.uTwBy.value), uArmOn: held(part ? 1 : 0), uSwing: held(u.uSwing.value.clone()), uSome: held(2), uJoint: held(u.uJoint.value.map((m) => m.clone())), uBall: held(u.uBall.value.clone()), uPupil: held(u.uPupil.value) };
     const points = new THREE.Points(fine?.geometry ?? this.dust.geometry, new THREE.ShaderMaterial({ uniforms: own, vertexShader: DUST, fragmentShader: DUST_FILL, transparent: true, depthWrite: false })), hold = new THREE.Group();
     const skin = this.dust.geometry.getAttribute("own"), paint = skin ? (skin.array as Uint8Array) : null, zones = this.dust.geometry.getAttribute("zone");
     if (!fine) this.dust.geometry = new THREE.BufferGeometry();
@@ -2282,7 +2282,6 @@ export class BrainScene {
   /** Takes hold of a point under the pointer. The bone keeps its distance from you while it is dragged. */
   private take(e: PointerEvent) {
     const box = this.canvas.getBoundingClientRect(), x = e.clientX - box.left, y = e.clientY - box.top;
-    if (this.look.body === "eye" && this.look.blink && this.joints && !this.calm) { const p = new THREE.Vector3(0, 0, 0.62), q = new THREE.Vector3(0, 0.6, 0.62); for (const v of [p, q]) v.applyMatrix4(this.rig.matrixWorld).project(this.cam); if (Math.hypot((p.x * 0.5 + 0.5) * this.size.w - x, (0.5 - p.y * 0.5) * this.size.h - y) < Math.abs(q.y - p.y) * 0.5 * this.size.h) this.limbs.blink(performance.now()); }
     if (!this.gripping()) return false;
     const i = this.gripAt(x, y); if (i < 0) return false;
     this.limbs.held = i; this.hold = { z: this.limbs.spot(i).applyMatrix4(this.rig.matrixWorld).applyMatrix4(this.cam.matrixWorldInverse).z, dx: this.grabs[i].x - x, dy: this.grabs[i].y - y };
@@ -2308,7 +2307,7 @@ export class BrainScene {
       if (g) { const box = this.canvas.getBoundingClientRect(), p = new THREE.Vector3(0, 0, 0.62).applyMatrix4(this.rig.matrixWorld).project(this.cam); to.set(g.x - box.left - (p.x * 0.5 + 0.5) * this.size.w, (0.5 - p.y * 0.5) * this.size.h - (g.y - box.top), this.size.h * 0.5); }
       to.applyQuaternion(back);
     }
-    this.limbs.eye(dt, now, to, l.blink && !this.calm && u.uMix.value < 0.02 && u.uMove.value > 0.97, brightness(u.uPage.value.toArray()));
+    this.limbs.eye(dt, now, to, l.pupil && !this.calm && u.uMix.value < 0.02 && u.uMove.value > 0.97, brightness(u.uPage.value.toArray()));
   }
   /** How much faster the heart beats on the day that is showing. */
   private rushed = 1; private daily: { of: ArrayLike<number>; many: Map<number, number>; usual: number } | null = null;
