@@ -22,7 +22,8 @@ import { hubs, KNOTS, rankOf, ranks, ROUND, type Streams, within } from "./strea
 import { type Field, shared, tied, type Tied, type Ties, type Want } from "./work.ts";
 import { PHONE } from "../device.ts";
 import { PUMP, pumped } from "./pump.ts";
-import { BURST, CARRIED, OPENED } from "./burst.ts";
+import { BURST, CARRIED, FUSE, OPENED } from "./burst.ts";
+import { SOUNDS, sounds } from "../sounds.ts";
 import { Thud } from "./thud.ts";
 import { turned } from "./hue.ts";
 import { Veil } from "./veil.ts";
@@ -744,7 +745,7 @@ export class BrainScene {
   setAwake(on: boolean) {
     cancelAnimationFrame(this.raf);
     this.raf = 0;
-    if (on) { this.last = performance.now(); this.resize(); this.raf = requestAnimationFrame(this.frame); } else this.thud.hear(0, 0, 1, 9);
+    if (on) { this.last = performance.now(); this.resize(); this.raf = requestAnimationFrame(this.frame); } else { this.thud.hear(0, 0, 1, 9); this.heard = null; sounds.letGo(); }
   }
 
   setLook(raw: Look) {
@@ -829,18 +830,18 @@ export class BrainScene {
     if (shown <= 0.01) return;
     this.called.style.opacity = String(Math.round(shown * 100) / 100);
     // A part that is dimmed keeps a faint name. One with nothing in it yet has none.
-    if (now - this.countedAt > 120) { this.countedAt = now; const ts = this.data!.ts; for (const p of this.parts) { let born = 0, lit = 0; for (const i of p.own) if (ts[i] <= this.until) { born++; if (this.lit[i] >= 0.5) lit++; } p.on = !born ? 0 : lit ? 1 : 0.22; } }
+    if (this.data && now - this.countedAt > 120) { this.countedAt = now; const ts = this.data.ts; for (const p of this.parts) { let born = 0, lit = 0; for (const i of p.own) if (ts[i] <= this.until) { born++; if (this.lit[i] >= 0.5) lit++; } p.on = !born ? 0 : lit ? 1 : 0.22; } }
     // Close up the edge of a part is out of the window, so its name moves to the middle of it.
-    const { w, h } = this.size, e = this.eased, v = new THREE.Vector3(), close = ease(Math.max(0, Math.min(1, (this.zoom - 1.25) / 1.1))), c = new THREE.Vector3().applyMatrix4(this.rig.matrixWorld).project(this.cam), cx = (c.x * 0.5 + 0.5) * w, cy = (0.5 - c.y * 0.5) * h, taken: number[][] = [];
+    const { w, h } = this.size, e = this.eased, v = new THREE.Vector3(), close = ease(Math.max(0, Math.min(1, (this.zoom - 1.25) / 1.1))), c = new THREE.Vector3().applyMatrix4(this.rig.matrixWorld).project(this.cam), cx = (c.x * 0.5 + 0.5) * w, cy = (0.5 - c.y * 0.5) * h, taken: number[][] = [], top = PHONE || w < 700 ? 74 : 56;
     // Among big dots a name needs its own ground to stay readable.
     const boxed = this.zoom > 1.5; if (this.called.classList.contains("close") !== boxed) { this.called.classList.toggle("close", boxed); for (const p of this.parts) p.w = 0; }
     for (const p of this.parts) {
       if (!p.w) { p.w = p.el.offsetWidth; p.h = p.el.offsetHeight; }
       v.copy(p.at).lerp(p.mid, close).addScaledVector(p.pull, this.uni.uSplit.value).applyMatrix4(this.rig.matrixWorld).project(this.cam);
       const x = (v.x * 0.5 + 0.5) * w, y = (0.5 - v.y * 0.5) * h, lean = (d: number, over: number) => 0.5 - 0.5 * (1 - close) * Math.max(-1, Math.min(1, d / over));
-      const x0 = Math.max(Math.max(8, e.l + 2), Math.min(w - Math.max(8, e.r + 2) - p.w, x - lean(x - cx, w * 0.12) * p.w)), y0 = Math.max(56, Math.min(h - 104 - p.h, y - lean(y - cy, h * 0.1) * p.h));
+      const x0 = Math.max(Math.max(8, e.l + 2), Math.min(w - Math.max(8, e.r + 2) - p.w, x - lean(x - cx, w * 0.12) * p.w)), y0 = Math.max(top, Math.min(h - 104 - p.h, y - lean(y - cy, h * 0.1) * p.h));
       // Names make way for each other, and stay where they went until their own place is well clear again.
-      const fits = (d: number, room: number) => !taken.some((q) => x0 < q[2] + 6 && x0 + p.w + 6 > q[0] && y0 + d < q[3] + room && y0 + d + p.h + room > q[1]);
+      const fits = (d: number, room: number) => y0 + d >= top && !taken.some((q) => x0 < q[2] + 6 && x0 + p.w + 6 > q[0] && y0 + d < q[3] + room && y0 + d + p.h + room > q[1]);
       let to: number | null = p.on === 0 ? 0 : fits(0, p.to ? 7 : 1) ? 0 : fits(p.to, 1) ? p.to : null;
       for (let s = 1; to === null && s < 7; s++) { if (fits(s * (p.h + 2), 1)) to = s * (p.h + 2); else if (fits(-s * (p.h + 2), 1)) to = -s * (p.h + 2); }
       if (to !== null && p.on) taken.push([x0, y0 + to, x0 + p.w, y0 + to + p.h]);
@@ -1090,7 +1091,7 @@ export class BrainScene {
     this.closer.want = grown ? { chats, notes: count - chats, whole } : null;
     this.tellBurst(); this.closer.label(body.parts ?? [], many); { const open = this.openKey; if (!into || this.calm) this.closer.goal = null; if (open && partOf(body, open)) { if (into && this.calm) this.closer.jump(into, body, this.dye, 0.01); this.setPart(open); if (into) this.closer.go(into, body, this.dye); this.enter(partOf(body, open)!, true); } else if (this.closer.part && !partOf(body, this.closer.part.key)) this.closer.drop(0.01); }
     this.uni.uBare.value = count ? Math.max(0, 0.55 - count / 500) : 1;
-    this.uni.uMove.value = moved && !this.calm ? 0 : 1; this.flown = came ? 1.9 : 1.3;
+    this.uni.uMove.value = moved && !this.calm ? 0 : 1; this.flown = came ? 1.9 : 1.3; if (came) this.patter(1.9);
     if (this.unstood) { this.unstood = false; if (this.dive) { const yaw = this.closer.face ?? this.front0(), pitch = into ? 0.04 : 0.1; this.yaw = yaw; this.pitch = pitch; this.sweep(yaw, pitch); } else this.stand(); }
     this.sizes();
     // The arrangement usually changes along with the record, so it is made once, after both are known.
@@ -1199,13 +1200,17 @@ export class BrainScene {
     if (fresh) this.stand();
   }
   private apart = 0; private due = false; private took = 0.016; private passOf: BrainData | null = null;
-  setMix(v: number) { const was = this.mixGoal > 0.5; this.mixGoal = v; if ((this.due || !this.layout) && v > 0) this.arrange(true, true); if (was !== v > 0.5) { this.back = true; this.stand(); } }
+  setMix(v: number) { const was = this.mixGoal > 0.5; if (was !== v > 0.5) this.patter(1); this.mixGoal = v; if ((this.due || !this.layout) && v > 0) this.arrange(true, true); if (was !== v > 0.5) { this.back = true; this.stand(); } }
   /** Turns to the side a drawing or a body is best seen from. */
   stand() {
     this.unfaced = !!this.awaited && this.mixGoal > 0.5;
     this.faced = null; this.spin = this.tilt = this.swing = this.rest = 0;
     this.goal = this.mixGoal > 0.5 ? (this.layout?.face ?? null) : [this.front0(), 0.1];
   }
+  /** The dots can be heard as they take their places, but not when they are first put there. */
+  private patter(secs: number) { if (this.raf && !this.calm && !this.reel && !this.flight && !this.homing && this.data?.ids.length && this.uni.uGrow.value >= 1) this.heard = { secs, wait: 1 }; }
+  /** It starts when they do. Working out another shape can take a moment, and so can its first frame. */
+  private heard: { secs: number; wait: number } | null = null;
   private front0() { const b = this.look.body; return b === "nerves" || b === "spine" ? Math.PI : b === "grown" ? (this.closer?.burst.on ? OPENED.front : this.look.whole || this.body?.parts?.length ? 0.3 : 2.55) : b === "lungs" ? 0.04 : b === "eye" ? 0.2 : b === "ear" || b === "heart" || b === "foot" ? 0 : b === "skull" ? 0.2 : b === "skeleton" ? 0.3 : b === "gallbladder" ? -0.6 : b === "hand" || b === "gut" || b === "liver" || b === "stomach" || b === "kidneys" || b === "thyroid" || b === "airways" ? 0.14 : 0.42; }
   /** Whether what is shown now are the cells of an organ in the whole body. */
   within = false; private was = false;
@@ -1276,8 +1281,9 @@ export class BrainScene {
     // The same graph with newer entries or in a new space: the old specks melt into the new ones, and nothing goes dark.
     const key = JSON.stringify([s.kind, s.mode, s.first, s.firstOrder, s.then, s.thenOrder, s.counts, s.scatter, s.flat, s.unsorted, s.keep, s.merge]);
     this.quiet = !!old && !this.calm && key === this.drew && this.mixGoal > 0.5 && (this.quiet || this.uni.uSwap.value >= 1);
-    this.drew = key;
+    const other = key !== this.drew; this.drew = key;
     const move = glide && !!old && !this.calm;
+    if (move && other && this.mixGoal > 0.5) this.patter(1.1);
     this.uni.uSwap.value = move ? 0 : 1;
     this.layout = a;
     // At the start the choice of form can come before the entries do. Then this is the first moment its best side is known.
@@ -1718,7 +1724,7 @@ export class BrainScene {
     const d: Dive = { points, inner, glow: inner ? (inner.material as THREE.ShaderMaterial).uniforms.uOn.value : 0, hold, own, dir, size, show: Math.max(0.6, u.uShow.value), trip, deep, m: m as V, aim, turn, near: new THREE.Group(), stops: [], wide: (into ? WIDTH[into.key] : part && WIDTH[part.key]) || 0.2 };
     this.dive = d; this.outside.add(hold); this.scene.add(d.near); this.strewn = laid; const secs = trip.stops.length ? lasts(deep) : trip.secs;
     if (into) c.jump(into, to, this.dye, secs); else c.drop(secs);
-    c.since(half);
+    c.since(half); if (this.raf) sounds.play(dir > 0 ? "down" : "up", { secs, from: half * SOUNDS.down.lasts });
     if (dir < 0 && this.body) this.sow(d, small, this.body, paint, from);
     // From here on they are counted in how what comes is turned.
     return new Map([...here].map(([id, p]) => { v.set(...p).applyQuaternion(turn); return [id, [v.x, v.y, v.z] as RGB]; }));
@@ -1807,6 +1813,7 @@ export class BrainScene {
   /** Takes the whole body apart, so every organ can be seen, or puts it together again. */
   explode(on = !this.closer.burst.on) {
     if (this.closer.burst.on === on || !this.body?.parts?.length || this.flight) return;
+    if (!this.calm && this.raf) sounds.play(on ? "apart" : "together", { from: on && this.closer.burst.apart ? FUSE : 0 });
     this.over = this.aim = null; this.tie(null); this.closer.explode(on); this.tellBurst(); if (this.closer.goal) return;
     if (this.mixGoal < 0.5 && !this.flight && !this.calm) this.sweep(this.front0(), 0.1); else { this.faced = null; if (this.mixGoal < 0.5) this.goal = [this.front0(), 0.1]; }
   }
@@ -2340,7 +2347,7 @@ export class BrainScene {
   }
   private unhand() {
     const g = this.grip; if (!g) return;
-    clearTimeout(g.timer); this.grip = null; g.el.classList.remove("live"); for (const x of [this.labels, this.called, this.marks]) x.classList.remove("charged", "held");
+    clearTimeout(g.timer); this.grip = null; if (g.on && !g.rest) sounds.letGo(); g.el.classList.remove("live"); for (const x of [this.labels, this.called, this.marks]) x.classList.remove("charged", "held");
     if (g.on && !(g.el.parentElement === this.labels && g.el.matches(":hover") && !this.touch)) this.hint(null);
   }
   /** Lightning from the name to every one of its dots. */
@@ -2362,6 +2369,7 @@ export class BrainScene {
     for (let i = 0; i < n; i++) for (let c = 0; c < 3; c++) { a[i * 3 + c] = line[i * 6 + c]; b[i * 3 + c] = line[i * 6 + 3 + c]; }
     geo.setAttribute("a", new THREE.InstancedBufferAttribute(a, 3)); geo.setAttribute("b", new THREE.InstancedBufferAttribute(b, 3)); geo.setAttribute("run", new THREE.InstancedBufferAttribute(run, 4)); geo.setAttribute("sway", new THREE.InstancedBufferAttribute(sway, 3)); geo.instanceCount = n; this.charged.material.uniforms.uFlat.value = flat ? 0 : 1;
     this.charged.geometry.dispose(); this.charged.geometry = geo;
+    if (!g.rest && !this.calm) sounds.play("crackle");
     this.spark = { met, ids: [...met.keys()], t: 0, wave: -1, next: 0 }; this.charged.material.uniforms.uOn.value = 1;
   }
   private crackle(dt: number, now: number) {
@@ -2428,6 +2436,7 @@ export class BrainScene {
     this.last = now;
     const u = this.uni, l = this.look;
     u.uTime.value = this.calm ? 0 : now / 1000;
+    if (this.heard && this.heard.wait-- <= 0) { sounds.play("dots", { secs: this.heard.secs }); this.heard = null; }
     if (u.uGrow.value < 1) u.uGrow.value = Math.min(1, u.uGrow.value + dt / this.grows);
     if (u.uMove.value < 1 && !this.dive) u.uMove.value = Math.min(1, u.uMove.value + dt / this.flown);
     if (u.uPour.value < 1) { u.uPour.value = Math.min(1, u.uPour.value + dt / 1.9); if (u.uPour.value === 1) this.dry(); }

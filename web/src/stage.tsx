@@ -13,6 +13,7 @@ import { Cockpit, FlyButton } from "./fly.tsx";
 import { ahead, onPast, studio } from "./past.ts";
 import { PastHeading, Studio, TimeMachine } from "./time-machine.tsx";
 import * as flight from "./flight.ts";
+import { sounds } from "./sounds.ts";
 import { api, count, detect, fail, filterBy, folderOf, get, go, importVault, isFiltered, matcher, num, onLit, open, set, useApp, useGroups } from "./store.ts";
 import { PeekTip, WayTip, useSize } from "./ui.tsx";
 import { Answer, SightPanel, SlidersButton, Tour, ViewMenu } from "./view-menu.tsx";
@@ -124,9 +125,10 @@ export function Stage({ awake, trip, landed }: { awake: boolean; trip: Trip; lan
   useEffect(() => {
     if (trip !== "back") return;
     flight.brain.back(1.3);
-    flight.fly({ from: flight.placed(), to: flight.brain.spots, ms: 1000, spread: 380, home: true, land: () => { flight.brain.away(false); landed(); } });
+    flight.fly({ from: flight.placed(), to: flight.brain.spots, ms: 1000, spread: 380, home: true, heard: true, land: () => { flight.brain.away(false); landed(); } });
   }, [trip]);
   useEffect(() => { scene.current?.setLook(look); }, [look]);
+  useEffect(() => { sounds.setLoud(look.sounds ? look.soundLoud : 0); }, [look.sounds, look.soundLoud]);
   const picked = useApp((a) => a.picked);
   useEffect(() => { if (picked) scene.current?.stand(); }, [picked]);
 

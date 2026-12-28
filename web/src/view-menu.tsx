@@ -65,6 +65,9 @@ export function ViewMenu() {
             <Toggle label="Turning" on={look.turning} set={(turning) => setLook({ turning })} />
             {look.turning && <Slide label="Rotation speed" value={look.spin} range={RANGES.spin} set={(spin) => setLook({ spin })} />}
             {!(look.body === "nerves" && sight.mix <= 0.5) && <Toggle label="Limit rotation" on={look.limit} set={(limit) => setLook({ limit })} />}
+            <h3>Sound</h3>
+            <Toggle label="Sound effects" on={look.sounds} set={(sounds) => setLook({ sounds })} />
+            <Drop open={look.sounds}><Knob label="Volume" k="soundLoud" /></Drop>
           </>
         )}
         <button className="link" style={{ marginTop: 12 }} aria-expanded={more} onClick={fold}>{more ? "Fewer options" : "More options"}</button>

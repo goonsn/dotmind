@@ -25,6 +25,7 @@ There is an Android app with everything in it, and all your notes are on the pho
 The button with three sliders, top right on the Brain page, opens View: what shows, how it turns, and the switch for **dotsight**. Everything else is in dotsight, and changes while you watch.
 
 - **Form**: slide to Anatomy to pick a shape (brain, nervous system, heart, lungs, eye, cells, DNA and more), or to dotsight for the same dots as 30 graphs
+- **Sound effects** for the exploded view, the way down to the cells, dots that change places and the lightning, with a switch and a volume
 - **2D / 3D**: every graph can be drawn flat, with thin outlines, or as a solid thing to walk around
 - **Growing body**: a shape that starts as a few dots and builds itself as entries come in. AI chats fill the brain, notes and files the spinal cord and nerves, and after that a skeleton grows, bone by bone, with its organs. Press E, or the Exploded view button, to take the whole body apart and see every organ. Click a part to zoom in on the notes it holds, and look closer to see its cells
 - **Hold a name** on the brain or a graph, and lightning runs from it to every entry it stands for
@@ -57,7 +58,7 @@ The skull, the skeleton, the hand, the foot, the heart, the liver, the gallbladd
 
 The two hands for dragging on a light page are those of [Chromium](https://www.chromium.org/), © The Chromium Authors, under its [BSD licence](https://chromium.googlesource.com/chromium/src/+/main/LICENSE), with black and white swapped.
 
-The heartbeat is cut from “Intense Cinematic Heartbeat Sound Effect” by LensPulse, from [Pixabay](https://pixabay.com/service/license-summary/).
+The heartbeat is cut from “Intense Cinematic Heartbeat Sound Effect” by LensPulse, from [Pixabay](https://pixabay.com/service/license-summary/). The other sounds are made from noise and sine waves by `scans/sounds.py`.
 
 ## Working on it
 

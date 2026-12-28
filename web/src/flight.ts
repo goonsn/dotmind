@@ -1,3 +1,5 @@
+import { sounds } from "./sounds.ts";
+
 /** The dots in the air between the brain and a table. They are the same dots, so each one is only ever in one place. */
 export interface Spot { x: number; y: number; r: number; c: string }
 export type Spots = Map<number, Spot>;
@@ -37,9 +39,10 @@ const ease = (u: number) => (u < 0.5 ? 4 * u * u * u : 1 - (2 - 2 * u) ** 3 / 2)
 const chance = (id: number) => { const v = Math.sin(id * 12.9898) * 43758.5453; return v - Math.floor(v); };
 
 /** Sends the dots from one place to another. `to` is asked again every frame, so they can land on something that moves. */
-export function fly(o: { from: Spots; to: () => Spots; ms: number; spread: number; wait?: (id: number) => number; fade?: number; home?: boolean; land: () => void }) {
+export function fly(o: { from: Spots; to: () => Spots; ms: number; spread: number; wait?: (id: number) => number; fade?: number; home?: boolean; heard?: boolean; land: () => void }) {
   if (!sky) { o.land(); return; }
   cancelAnimationFrame(raf);
+  if (o.heard && o.from.size) sounds.play("dots", { secs: (o.ms + o.spread) / 1000 });
   const el = sky, g = el.getContext("2d")!, began = performance.now(), start = new Map(o.from);
   let landed = 0;
   const frame = (now: number) => {

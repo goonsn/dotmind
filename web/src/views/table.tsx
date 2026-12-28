@@ -68,6 +68,8 @@ export function TableView({ arriving, landed }: { arriving: boolean; landed: () 
     })));
     return all;
   };
+  // A new entry only slips in. Another table can be heard.
+  const what = JSON.stringify([spec, filter]), asked = useRef(what);
   const ready = size.w > 0 && room.h > 0 && H > 0;
   const key = JSON.stringify([spec, filter, brain.ids.length, folders.length]), was = useRef(arriving ? "" : key), goal = useRef<flight.Spots>(new Map());
   // While the dots are in the air the table draws only its lines.
@@ -84,11 +86,12 @@ export function TableView({ arriving, landed }: { arriving: boolean; landed: () 
     if (first) { flight.brain.away(true); since.current = performance.now(); }
     air.current = true;
     flight.fly({
-      from, to: () => goal.current, ms: first ? 1150 : 760, spread: first ? 800 : 260, fade: spec.form === "dots" ? 0 : 260,
+      from, to: () => goal.current, ms: first ? 1150 : 760, spread: first ? 800 : 260, heard: first || asked.current !== what, fade: spec.form === "dots" ? 0 : 260,
       // The top rows fill first.
       wait: (id) => Math.min(1, top[row.get(id) ?? 0] / tall) * 0.7 + (Math.abs(Math.sin(id * 78.233)) * 0.3),
       land: () => { air.current = false; shown.current = spec.form === "dots" ? -1e9 : performance.now(); again.current(); if (first) landed(); },
     });
+    asked.current = what;
   }, [ready, key, W, H, room.h]);
   // On leaving, the dots start from where they were last seen, wherever the table was scrolled to.
   useLayoutEffect(() => () => { if (!air.current) flight.settle(here.current()); }, []);

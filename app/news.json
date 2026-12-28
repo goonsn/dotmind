@@ -1,4 +1,10 @@
 {
+  "1.7.1": [
+    "The exploded view has sound: a crisp crack as the body bursts apart, and a thump when it comes back together",
+    "Softer sounds go with zooming into cells and back, dots changing places, and the lightning of a name you hold",
+    "Turn the sounds off or set how loud they are under Sound, in the view settings",
+    "On the phone, project names no longer cover the title"
+  ],
   "1.7.0": [
     "Zooming into cells is one smooth trip, in and back out: an organ's own dots turn into its cells",
     "In the exploded view every organ keeps its true size next to the others",

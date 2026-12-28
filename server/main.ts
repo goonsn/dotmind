@@ -259,7 +259,7 @@ setInterval(() => main.tick(), 60_000).unref();
 
 // ---- http ----
 
-const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".webmanifest": "application/manifest+json", ".png": "image/png" };
+const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".webmanifest": "application/manifest+json", ".png": "image/png", ".ogg": "audio/ogg" };
 
 function body(req: IncomingMessage, max = 1_200_000_000): Promise<Buffer> {
   return new Promise((ok, no) => {

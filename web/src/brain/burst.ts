@@ -47,7 +47,7 @@ export const CARRIED = /* glsl */ `${BURST}
 const TURNS: Record<string, number> = { arms: 0, legs: 0.05, spine: 0.1, ribs: 0.14, skull: 0.4, brain: 0.5, lefthand: 0.5, righthand: 0.5, leftfoot: 0.45, rightfoot: 0.45 };
 const AXES: readonly V[] = PARTS.map((_, z) => { const a = z * 2.4, up = Math.sin(z * 1.7) * 0.6, r = Math.sqrt(1 - up * up); return [r * Math.cos(a), up, r * Math.sin(a)]; });
 /** How long everything draws together before it goes off, in seconds, and how far. */
-const FUSE = 0.2, PULL = 0.1;
+export const FUSE = 0.2; const PULL = 0.1;
 
 /**
  * Takes the body apart and puts it together again. It draws in for a moment, goes off, shoots a little past its place and swings back.
@@ -70,6 +70,8 @@ export class Burst {
   private out = PARTS.map(() => 0); private pace = PARTS.map(() => 0); private rush = PARTS.map(() => 0);
   /** Since it was last asked to go apart or together. */
   private since = 9; private was = false; private left = false;
+  /** Whether it is partly out already. Then it goes off without a run-up. */
+  get apart() { return this.out[0] > 0.05; }
   get moving() { return this.clock !== (this.on ? 1 : 0); }
   /** How far the picture has made room for it. */
   get room() { return soft(this.clock); }
@@ -93,7 +95,7 @@ export class Burst {
   step(dt: number, calm: boolean, parts: boolean, open: number) {
     const go = (v: number, to: number, secs: number) => (calm ? to : to > v ? Math.min(to, v + dt / secs) : Math.max(to, v - dt / secs)), to = this.on ? 1 : 0;
     // Asked again before it was done, it needs no run-up.
-    if (this.on !== this.was) { this.was = this.on; this.since = 0; this.left = this.out[0] > 0.05; }
+    if (this.on !== this.was) { this.was = this.on; this.since = 0; this.left = this.apart; }
     if (calm) this.rest(); else if (this.moving || this.since < 3) { const n = Math.max(1, Math.ceil(Math.min(dt, 3) * 240)); for (let i = 0; i < n; i++) this.tick(Math.min(dt, 3) / n); }
     const still = this.out.every((k, z) => Math.abs(k - to) < 0.002 && Math.abs(this.pace[z]) < 0.03), next = go(this.clock, to, 1.3);
     // In one piece only once the last part has come to rest.

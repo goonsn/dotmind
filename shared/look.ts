@@ -43,6 +43,8 @@ export interface Look {
   heartbeat: boolean; heartRate: number;
   /** It can be heard too. */
   heartSound: boolean; heartLoud: number;
+  /** What moves can be heard too: the exploded view, the way down to the cells, dots that change places. */
+  sounds: boolean; soundLoud: number;
   pulse: boolean; pulseSpeed: number; pulseEvery: number; nerveWidth: number; nerveFaint: number; nerveColor: string; pulseColor: string;
   dotSize: number; dotForm: DotForm; glow: number; depth: number; spare: number;
   spin: number; breathe: number;
@@ -61,14 +63,14 @@ export const PLAIN: Look = {
   body: "brain", stem: true, back: true, whole: false,
   links: true, linkStyle: "dots", linkFaint: 0.3, linkMany: 0.5, ties: true, tags: true, names: false, mixed: true, drift: true, shift: 1.6,
   turning: true, limit: false, nerveStyle: "dots",
-  heartbeat: true, heartRate: 62, heartSound: true, heartLoud: 0.6, pulse: true, pulseSpeed: 1, pulseEvery: 3.4, nerveWidth: 1, nerveFaint: 0.3, nerveColor: "", pulseColor: "",
+  heartbeat: true, heartRate: 62, heartSound: true, heartLoud: 0.6, sounds: true, soundLoud: 0.6, pulse: true, pulseSpeed: 1, pulseEvery: 3.4, nerveWidth: 1, nerveFaint: 0.3, nerveColor: "", pulseColor: "",
   dotSize: 1, dotForm: "round", glow: 1, depth: 1, spare: 1,
   spin: 1, breathe: 1,
   page: "#000000", menu: "#000000", chat: "#000000", text: "", lines: "", mark: "#ff4b4b",
   palette: "dotmind", one: "", oneAll: true, vivid: 1, own: {},
 };
 export const RANGES = {
-  heartRate: [35, 150], heartLoud: [0.05, 1], pulseSpeed: [0.2, 3], pulseEvery: [1, 8], nerveWidth: [0.4, 3], nerveFaint: [0, 1], linkFaint: [0.05, 1], linkMany: [0.1, 1], dotSize: [0.3, 3], glow: [0, 2], depth: [0, 1.6],
+  heartRate: [35, 150], heartLoud: [0.05, 1], soundLoud: [0.05, 1], pulseSpeed: [0.2, 3], pulseEvery: [1, 8], nerveWidth: [0.4, 3], nerveFaint: [0, 1], linkFaint: [0.05, 1], linkMany: [0.1, 1], dotSize: [0.3, 3], glow: [0, 2], depth: [0, 1.6],
   spare: [0, 2], spin: [0.1, 4], shift: [0.3, 6], breathe: [0, 3], vivid: [0, 1],
 } as const;
 
@@ -107,7 +109,7 @@ export function cleanLook(raw: any, base: Look = PLAIN): Look {
   if (Object.hasOwn(LINKS, raw.linkStyle)) out.linkStyle = raw.linkStyle;
   if (Object.hasOwn(PALETTES, raw.palette)) out.palette = raw.palette;
   if (raw.nerveStyle === "dots" || raw.nerveStyle === "lines") out.nerveStyle = raw.nerveStyle;
-  for (const k of ["pulse", "heartbeat", "heartSound", "stem", "back", "whole", "links", "turning", "limit", "ties", "tags", "names", "mixed", "drift", "oneAll"]) if (typeof raw[k] === "boolean") out[k] = raw[k];
+  for (const k of ["pulse", "heartbeat", "heartSound", "sounds", "stem", "back", "whole", "links", "turning", "limit", "ties", "tags", "names", "mixed", "drift", "oneAll"]) if (typeof raw[k] === "boolean") out[k] = raw[k];
   for (const [k, [lo, hi]] of Object.entries(RANGES)) if (Number.isFinite(raw[k])) out[k] = Math.max(lo, Math.min(hi, raw[k]));
   for (const k of ["page", "menu", "chat", "mark"]) if (HEX.test(raw[k])) out[k] = raw[k].toLowerCase();
   for (const k of ["text", "lines", "nerveColor", "pulseColor", "one"]) if (raw[k] === "" || HEX.test(raw[k])) out[k] = raw[k].toLowerCase();
