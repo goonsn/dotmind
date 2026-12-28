@@ -62,6 +62,14 @@ test("planets, shells, clusters and folders hold every entry, flat or not, and p
     assert.ok(kind in KINDS); const a = arrange(data, folders as never, cleanSight({ on: true, mix: 1, kind, flat } as never), null, { w: 2.4, h: 1.6, px: 0.0025 });
     assert.equal(a.on.reduce((s, v) => s + v, 0), n, `${kind} ${flat ? "flat" : "deep"} leaves someone out`); assert.ok(a.pos.every(Number.isFinite));
     if (flat) for (let i = 0; i < n; i++) assert.ok(Math.abs(a.pos[i * 3 + 2]) < 0.05, "flat is flat");
+    if (kind === "clusters") {
+      // One row for each project, one column for each month, and no ball reaches into the next.
+      const balls = new Map<string, number[]>(); for (let i = 0; i < n; i++) { const t = new Date(now - ((i * 7919) % 400) * day), key = `${folder[i]} ${t.getFullYear()} ${t.getMonth()}`; balls.set(key, [...(balls.get(key) ?? []), i]); }
+      const at = [...balls].map(([key, own]) => { const span = (k: number) => { const v = own.map((i) => a.pos[i * 3 + k]); return [Math.min(...v), Math.max(...v)]; }; return { row: key.split(" ")[0], month: key.slice(key.indexOf(" ")), x: span(0), y: span(1) }; }), apart = (p: number[], q: number[]) => p[1] < q[0] || q[1] < p[0];
+      at.forEach((p, i) => at.slice(i + 1).forEach((q) => { if (p.month !== q.month) assert.ok(apart(p.x, q.x), `${flat ? "flat" : "deep"}: two months share a column`); if (p.row !== q.row) assert.ok(apart(p.y, q.y), `${flat ? "flat" : "deep"}: two projects share a row`); }));
+      assert.equal(new Set(a.labels.filter((l) => l.a === -1).map((l) => Math.round(l.y * 1000))).size, 9, "every project has a row with its name");
+      if (flat) assert.equal(a.lines.length, 0, "nothing is drawn round the balls");
+    }
     if (kind !== "spheres" || !flat) continue;
     // Every disc by its middle and its reach.
     const discs = folders.map((f) => { const own = folder.flatMap((v, i) => (v === f.id ? [i] : [])), x = own.reduce((s, i) => s + a.pos[i * 3], 0) / own.length, y = own.reduce((s, i) => s + a.pos[i * 3 + 1], 0) / own.length; return { x, y, r: Math.max(...own.map((i) => Math.hypot(a.pos[i * 3] - x, a.pos[i * 3 + 1] - y))) }; });

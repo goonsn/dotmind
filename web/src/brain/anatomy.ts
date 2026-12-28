@@ -1,8 +1,8 @@
-import type { BodyName } from "../../../shared/look.ts";
+import type { ScanName } from "./scans.ts";
 
 type V = [number, number, number];
 /** Where a model lies in the real body. The table was measured from the same scan the models come from, in millimetres. */
-export interface Place { file: BodyName; scale: V; at: V; turn?: [V, V, V] }
+export interface Place { file: ScanName; scale: V; at: V; turn?: [V, V, V] }
 export interface PartSpec {
   key: string; name: string;
   /** How many entries it holds once it is full, and how much of a record it gets when all of the body is there at once. */
@@ -19,7 +19,7 @@ export const BONES: Place = { file: "skeleton", scale: all(696.632612), at: [0.2
 /** Every part of the grown body. The number of a part is its place in this list. */
 export const PARTS: readonly PartSpec[] = [
   { key: "brain", name: "Brain", room: 10000, share: 0 },
-  { key: "spine", name: "Spine", room: 10000, share: 0 },
+  { key: "spine", name: "Spine", room: 10000, share: 0, model: { file: "backbone", scale: all(332.65), at: [-0.694, 1132.13, 54.7] } },
   { key: "ribs", name: "Ribs", room: 4000, share: 3 },
   { key: "arms", name: "Arms", room: 2200, share: 1.6 },
   { key: "legs", name: "Legs", room: 3400, share: 2.6 },

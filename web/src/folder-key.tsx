@@ -1,3 +1,4 @@
+import { type Cast, useCast } from "./cast.ts";
 import { useMemo, useState } from "react";
 import { COLORS, colorOf } from "../../shared/palette.ts";
 import { passes } from "../../shared/table.ts";
@@ -42,7 +43,8 @@ function EditBig({ name, from, holds, close }: { name: string; from: string; hol
 }
 
 /** In a small window the list folds into one line, so it does not lie on the brain. */
-export function FolderKey({ onOver, fold = false }: { onOver?: (id: number | null) => void; fold?: boolean }) {
+export function FolderKey({ onOver, cast, fold = false }: { onOver?: (id: number | null) => void; cast?: Cast; fold?: boolean }) {
+  const bolt = useCast(cast);
   const [unfolded, setUnfolded] = useState(false);
   const folders = useApp((a) => a.server!.folders);
   const big = useGroups(), own = useApp((a) => a.brain)!, brain = big?.brain ?? own;
@@ -77,7 +79,7 @@ export function FolderKey({ onOver, fold = false }: { onOver?: (id: number | nul
       <ul className={all ? "all" : ""}>
         {shown.map((f) => (
           <li key={f.id} className={picked.length && !picked.includes(f.id) ? "off" : ""}>
-            <button aria-pressed={picked.includes(f.id)} onMouseEnter={() => onOver?.(f.id)} onFocus={() => onOver?.(null)} onClick={(e) => { onOver?.(null); pick(f.id, e.ctrlKey || e.metaKey || e.shiftKey); }}>
+            <button {...bolt((i) => brain.folder[i] === f.id)} aria-pressed={picked.includes(f.id)} onMouseEnter={() => onOver?.(f.id)} onFocus={() => onOver?.(null)} onClick={(e) => { onOver?.(null); pick(f.id, e.ctrlKey || e.metaKey || e.shiftKey); }}>
               <Dot color={f.color} size={9} /><span className="name">{f.name}</span><span className="n">{num(counts.get(f.id) ?? 0)}</span>
             </button>
             {f.id > 0 && <button className="more" aria-label={`Change ${f.name}`} onClick={() => setEdit(f.id)}><svg width="14" height="4"><g fill="currentColor"><circle cx="2" cy="2" r="1.3" /><circle cx="7" cy="2" r="1.3" /><circle cx="12" cy="2" r="1.3" /></g></svg></button>}

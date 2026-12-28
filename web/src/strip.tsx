@@ -7,8 +7,8 @@ import { Tip, useSize } from "./ui.tsx";
 const WEEK = 7 * 86400000;
 
 /** Every week of the record as one bar. Drag across it to set the period for all views. */
-export function PeriodStrip({ moving = false }: { moving?: boolean }) {
-  const past = useApp((a) => (moving ? a.past : null)), head = useRef<HTMLElement>(null), place = useRef<(t: number) => number>(() => 0);
+export function PeriodStrip() {
+  const past = useApp((a) => a.past), head = useRef<HTMLElement>(null), place = useRef<(t: number) => number>(() => 0);
   useEffect(() => onPast((t) => { if (head.current && t !== null) head.current.style.transform = `translateX(${place.current(t).toFixed(1)}px)`; }), []);
   const brain = useApp((a) => a.brain)!;
   const filter = useApp((a) => a.view.filter);
@@ -32,7 +32,7 @@ export function PeriodStrip({ moving = false }: { moving?: boolean }) {
   }, [brain, filter]);
   if (!weeks.length) return null;
 
-  const H = 44;
+  const H = 22;
   const max = Math.max(...weeks.map((x) => x.n));
   const step = w / weeks.length;
   const bar = Math.max(1, Math.floor(step) - 1);
@@ -59,14 +59,14 @@ export function PeriodStrip({ moving = false }: { moving?: boolean }) {
     const prev = i ? new Date(weeks[i - 1].t + 3 * 86400000) : null;
     if (prev && prev.getMonth() === d.getMonth()) return [];
     const px = i * step;
-    if (px - lastX < 34 || px > w - 26) return [];
+    if (px - lastX < 36 || px > w - (d.getMonth() === 0 || !prev ? 32 : 20)) return [];
     lastX = px;
     return [{ x: px, name: d.getMonth() === 0 || !prev ? `${d.toLocaleString("en", { month: "short" })} ${String(d.getFullYear()).slice(2)}` : d.toLocaleString("en", { month: "short" }) }];
   });
   return (
     <div className={`strip ${past ? "past" : ""}`} ref={box}>
       {past && <i className="playhead" ref={head} style={{ transform: `translateX(${place.current(past.t).toFixed(1)}px)` }} />}
-      <svg width={w} height={H + 18} role="slider" aria-label="Period" aria-valuemin={0} aria-valuemax={weeks.length - 1} aria-valuenow={sel?.[0] ?? 0} aria-valuetext={p?.label ?? "All of it"} tabIndex={0}
+      <svg width={w} height={H + 15} role="slider" aria-label="Period" aria-valuemin={0} aria-valuemax={weeks.length - 1} aria-valuenow={sel?.[0] ?? 0} aria-valuetext={p?.label ?? "All of it"} tabIndex={0}
         onKeyDown={(e) => {
           const move = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
           if (!move) return;
@@ -79,10 +79,10 @@ export function PeriodStrip({ moving = false }: { moving?: boolean }) {
         onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); if (past) { seek(e); return; } const i = index(e); live.current = [i, i]; setDrag([i, i]); }}
         onPointerMove={(e) => { if (past) { if (e.buttons & 1) seek(e); return; } const i = index(e); setTip({ i, x: e.clientX, y: e.clientY }); if (live.current) { live.current = [live.current[0], i]; setDrag([...live.current]); } }}
         onPointerUp={finish} onPointerLeave={() => setTip(null)}>
-        <rect width={w} height={H + 18} fill="transparent" />
+        <rect width={w} height={H + 15} fill="transparent" />
         {sel && <rect x={sel[0] * step} y={0} width={(sel[1] - sel[0] + 1) * step} height={H} className="brush" />}
         {weeks.map((x, i) => {
-          const h = (n: number) => (n ? Math.max(2, Math.round((n / max) * (H - 6))) : 0);
+          const h = (n: number) => (n ? Math.max(2, Math.round((n / max) * (H - 2))) : 0);
           const inside = past ? x.t <= past.t : !sel || (i >= sel[0] && i <= sel[1]);
           return (
             <g key={x.t} transform={`translate(${Math.round(i * step)} 0)`}>
@@ -92,7 +92,7 @@ export function PeriodStrip({ moving = false }: { moving?: boolean }) {
             </g>
           );
         })}
-        {months.map((m) => <text key={m.x} x={Math.round(m.x)} y={H + 14}>{m.name}</text>)}
+        {months.map((m) => <text key={m.x} x={Math.round(m.x)} y={H + 12}>{m.name}</text>)}
       </svg>
       {tip && weeks[tip.i] && <Tip x={tip.x} y={tip.y - 78}><div className="tip-head">{drag && drag[0] !== drag[1] ? label(Math.min(...drag), Math.max(...drag)) : `Week of ${day(weeks[tip.i].t)}`}</div><div className="tip-foot">{count(drag ? weeks.slice(Math.min(...drag), Math.max(...drag) + 1).reduce((n, x) => n + x.lit, 0) : weeks[tip.i].lit)}</div></Tip>}
     </div>

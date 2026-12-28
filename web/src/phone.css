@@ -39,8 +39,7 @@
 .phone .sliders { right: 16px; top: 14px; width: 44px; height: 44px; }
 .phone .sliders.find { right: 68px; }
 .phone .fly-in, .phone .chat-tab { display: none; }
-.phone .stage .key { left: 0; right: 0; bottom: 92px; width: auto; padding: 0; border: 0; background: none; }
-.phone .stage::after { height: 80px; }
+.phone .stage .key { left: 0; right: 0; bottom: 62px; width: auto; padding: 0; border: 0; background: none; }
 .phone .key h2 { display: none; }
 .phone .key ul { display: flex; gap: 8px; overflow-x: auto; max-height: none; padding: 0 16px; scrollbar-width: none; }
 .phone .key ul::-webkit-scrollbar { display: none; }
@@ -49,11 +48,13 @@
 .phone .key li:has([aria-pressed="true"]) { border-color: var(--ink); }
 .phone .key .n { color: var(--ink2); font-size: 13px; }
 /* The scale of a dive stands clear of the projects. */
-.phone .ruler { bottom: 150px; }
+.phone .ruler { bottom: 120px; }
 .phone .key .more, .phone .key > .quiet { display: none !important; }
-.phone .play { left: 16px; bottom: 28px; width: 44px; height: 44px; }
-.phone .stage .strip { left: 72px; right: 16px; bottom: 10px; }
-.phone .time-bar { left: 16px; right: 16px; bottom: 142px; flex-wrap: wrap; }
+/* The button looks as small as the strip, but a finger has 44 pixels to hit. */
+.phone .play { right: 238px; bottom: 23px; width: 28px; height: 28px; }
+.phone .play::before { content: ""; position: absolute; inset: -8px; }
+.phone .stage .strip { right: 16px; bottom: 10px; width: 214px; }
+.phone .time-bar { left: 16px; right: 16px; bottom: 112px; flex-wrap: wrap; }
 .phone .ball-names span { font-size: 12px; }
 
 /* Menus come up from below, so the brain stays in sight over them. */

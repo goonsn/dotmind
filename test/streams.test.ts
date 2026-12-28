@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { Store } from "../server/store.ts";
+import { topics } from "../server/topics.ts";
 import { cleanLook } from "../shared/look.ts";
 import { strands } from "../web/src/brain/bolts.ts";
 import { bodyOf } from "../web/src/brain/bodies.ts";
-import { KNOTS, streams } from "../web/src/brain/streams.ts";
+import { KNOTS, hubs, streams } from "../web/src/brain/streams.ts";
 import { direct, tracts } from "../web/src/brain/tracts.ts";
 
 const run = <T>(job: Generator<null, T>) => { let r = job.next(); while (!r.done) r = job.next(); return r.value as T; };
@@ -45,4 +47,28 @@ test("in the brain a connection goes straight from one entry to the other", () =
       assert.ok(way < far + 1e-4);
     }
   }
+});
+
+test("a name that comes up in several conversations becomes a topic, a word that only opens a sentence does not", async () => {
+  const s = new Store(":memory:"), on: number[] = [];
+  const say = (k: number, text: string) => s.add({ source: "written", speaker: "me", ts: 1.7e12 + k * 1e6, text })!.id;
+  for (let k = 0; k < 6; k++) on.push(say(k, `we drove out to Lisbon again, day ${k}`));
+  for (let k = 0; k < 200; k++) say(10 + k, `Because number ${k} was left out of it.`);
+  const found = await topics(s), lisbon = found.find((t) => t[0] === "Lisbon");
+  assert.deepEqual(lisbon?.[1], on); assert.ok(!found.some((t) => t[0] === "Because"));
+  assert.deepEqual(await topics(new Store(":memory:")), []);
+});
+
+test("every topic hangs on one of its own entries, away from the others, and its strands start there", () => {
+  const body = bodyOf("brain", 900, true), sets = Array.from({ length: 12 }, (_, k) => Array.from({ length: 40 }, (_, i) => (i * 71 + k * 13) % 900));
+  const at = hubs(body.pos, sets);
+  assert.ok(at.every((h, k) => sets[k].includes(h))); assert.ok(new Set(at).size > 9);
+  assert.deepEqual(hubs(body.pos, [[]]), [-1]);
+  const fans = sets.flatMap((s, k) => s.filter((e) => e !== at[k]).flatMap((e) => [at[k], e])), made = strands(run(tracts(body.pos, fans)));
+  const s = streams(body.pos, fans, made, made.long.map((_, i) => i), body.trunk, 900, 4000, false, true, undefined, fans.length / 2);
+  assert.ok(s.ways.every(Number.isFinite) && s.dots.every(Number.isFinite) && s.dots.length > 0);
+});
+
+test("the name tags can be switched off, and stay off", () => {
+  assert.equal(cleanLook({}).tags, true); assert.equal(cleanLook({ tags: false }).tags, false);
 });

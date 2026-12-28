@@ -81,18 +81,19 @@ test("every graph can also be drawn flat", () => {
   }
 });
 
-test("lightning from a name gets to every one of its dots", () => {
+test("lightning from a name goes to dots all over the list, and every other one lights up along with them", () => {
   const pos = Array.from({ length: 9000 }, (_, i) => Math.sin(i * 12.9898) * (i % 3 === 2 ? 0 : 1)), at = (n: number) => Array.from({ length: n }, (_, i) => i);
   for (const n of [1, 2, 3, 50, 3000]) {
-    const c = charge([-1.2, 0, 0], at(n), pos, true), ends = new Set<string>();
+    const c = charge([[-1.2, 0, 0], [1.2, 0, 0]], at(n), pos, true), ends = new Set<string>();
     assert.equal(c.met.size, n); assert.equal(c.line.length / 6, c.run.length / 4);
     assert.ok(c.line.every(Number.isFinite) && c.run.every((v, k) => k % 4 > 1 || (v >= 0 && v <= 1)));
     for (let k = 0; k < c.line.length; k += 6) ends.add([...c.line.slice(k + 3, k + 5)].map((v) => v.toFixed(4)).join());
-    if (n <= 1000) for (const i of at(n)) assert.ok(ends.has([pos[i * 3], pos[i * 3 + 1]].map((v) => Math.fround(v).toFixed(4)).join()), `${n}: dot ${i} was missed`);
+    assert.ok(ends.size >= Math.min(n, 24), `${n}: only ${ends.size} pieces`);
+    if (n <= 24) for (const i of at(n)) assert.ok(ends.has([pos[i * 3], pos[i * 3 + 1]].map((v) => Math.fround(v).toFixed(4)).join()), `${n}: dot ${i} was missed`);
   }
-  // Dots that all lie on one spot can't be shared out, and must not go round forever.
-  assert.equal(charge([0, 0, 0], at(500), new Float32Array(1500).fill(0.4), false).met.size, 500);
-  assert.equal(charge([0, 0, 0], [], pos, true).met.size, 0);
+  // Dots that all lie on one spot, and none at all.
+  assert.equal(charge([[0, 0, 0]], at(500), new Float32Array(1500).fill(0.4), false).met.size, 500);
+  assert.equal(charge([[0, 0, 0]], [], pos, true).met.size, 0);
 });
 
 test("graphs cope with nothing, and with a single entry", () => {

@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { BRAIN, PARTS, RIBS, SKULL, SPINE, spin } from "./anatomy.ts";
+import { BRAIN, HEART, PARTS, RIBS, SKULL, SPINE, spin } from "./anatomy.ts";
 import type { Body, V } from "./bodies.ts";
 import type { BodyName } from "../../../shared/look.ts";
 import type { Part } from "./grown.ts";
@@ -13,10 +13,10 @@ export const CLOSER = /* glsl */ `
   float mine() { return step(abs(zone - uPart), .5); }
   vec3 spun(vec3 v) { float c = cos(uTwBy), s = sin(uTwBy); return v * c + cross(uTwDir, v) * s + uTwDir * dot(uTwDir, v) * (1. - c); }
   vec3 twist(vec3 p) { return mine() > .5 && uTwBy != 0. ? spun(p - uTwAt) + uTwAt : p; }`;
-export const closerUni = () => ({ uPart: { value: -9 }, uPartOn: { value: 0 }, uDetail: { value: 0 }, uLift: { value: 1 }, uHotPart: { value: -9 }, uTwBy: { value: 0 }, uTwAt: { value: new THREE.Vector3() }, uTwDir: { value: new THREE.Vector3(0, 1, 0) }, uSelf: { value: 0 } });
+export const closerUni = () => ({ uPart: { value: -9 }, uPartOn: { value: 0 }, uDetail: { value: 0 }, uLift: { value: 1 }, uHotPart: { value: -9 }, uTwBy: { value: 0 }, uTwAt: { value: new THREE.Vector3() }, uTwDir: { value: new THREE.Vector3(0, 1, 0) }, uSelf: { value: 0 }, /** Where the opened part ends at the top. */ uTop: { value: 9 } });
 
 /** The side each part is best looked at from. */
-const FACE: Record<string, number> = { brain: 0.42, spine: Math.PI, ribs: 0.3, arms: 0.14, legs: 0.2, lefthand: 0, righthand: 0, leftfoot: 0.35, rightfoot: -0.35, skull: 0.2, heart: 0, lungs: 0.04 };
+const FACE: Record<string, number> = { brain: 0.42, spine: Math.PI - 0.55, ribs: 0.3, arms: 0.14, legs: 0.2, lefthand: 0, righthand: 0, leftfoot: 0.35, rightfoot: -0.35, skull: 0.2, heart: 0, lungs: 0.04 };
 /** On which side of the body a name stands while it faces you: the right one is its own left. */
 const RIGHT = new Set(["brain", "spine", "ribs", "arms", "heart", "stomach", "gut", "lefthand", "leftfoot"]);
 /** Small parts, and the ones others lie over, are easier to hit. */
@@ -42,11 +42,11 @@ export class Closer {
   near = 0; turn = 0; hot: number | null = null;
   private detail: THREE.Points; private core: THREE.Mesh; private names = document.createElement("div"); private svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"); private tags: Tag[] = []; private shown = 0;
   private uni: ReturnType<typeof closerUni>; private pick: (p: Part) => void;
-  constructor(rig: THREE.Object3D, uniforms: Record<string, { value: unknown }>, uni: ReturnType<typeof closerUni>, shader: { vertexShader: string; fragmentShader: string }, beside: HTMLElement, pick: (p: Part) => void) {
+  constructor(rig: THREE.Object3D, uniforms: Record<string, { value: unknown }>, uni: ReturnType<typeof closerUni>, shader: { vertexShader: string; fragmentShader: string }, inside: THREE.ShaderMaterialParameters, beside: HTMLElement, pick: (p: Part) => void) {
     this.pick = pick;
     this.uni = uni;
     this.detail = new THREE.Points(new THREE.BufferGeometry(), new THREE.ShaderMaterial({ ...shader, uniforms: { ...uniforms, uSelf: { value: 1 } }, transparent: true, depthWrite: false }));
-    this.core = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ colorWrite: false, polygonOffset: true, polygonOffsetFactor: 1.5, polygonOffsetUnits: 4 }));
+    this.core = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.ShaderMaterial({ ...inside, uniforms: uniforms as Record<string, THREE.IUniform> }));
     this.detail.renderOrder = 1; this.core.renderOrder = -1;
     for (const o of [this.detail, this.core]) { o.frustumCulled = false; o.visible = false; rig.add(o); }
     this.names.className = "organs"; this.names.append(this.svg); beside.after(this.names);
@@ -126,7 +126,7 @@ export class Closer {
     const { made, near } = it, g = this.detail.geometry, set = (name: string, a: Float32Array | Uint8Array, k: number, full = false) => g.setAttribute(name, new THREE.BufferAttribute(a, k, full));
     set("position", made.pos, 3); set("speck", made.speck, 3); set("face", made.face, 3); set("kind", made.kind, 1); set("zone", new Float32Array(made.n).fill(-5), 1);
     set("own", paint(near), 3, true); this.detail.userData.on = true; this.late = this.near > 0.15 && this.near < 1 ? 0 : 1;
-    if (made.core) { this.core.geometry.setAttribute("position", new THREE.BufferAttribute(made.core, 3)); this.core.userData.on = true; }
+    if (made.core) { this.core.geometry.setAttribute("position", new THREE.BufferAttribute(made.core, 3)); this.core.geometry.setAttribute("beats", new THREE.BufferAttribute(new Float32Array(made.core.length / 3).fill(part.zone === HEART ? 1 : 0), 1)); this.core.userData.on = true; }
   }
   /** Is in a part at once, coming back from what it is made of. */
   jump(part: Part, body: Body, paint: (near: Int32Array) => Uint8Array, secs: number) { this.goal = part; this.body = body; this.paint = paint; this.open(part, body, paint); this.near = 1; this.turn = part.twist ? 1 : 0; this.late = 1; const s = this.scale; this.now.s = s; this.now.m = [part.mid[0] * s, part.mid[1] * s, part.mid[2] * s]; this.start(part, secs); this.even = true; }
@@ -164,6 +164,7 @@ export class Closer {
       if (!inside && this.near === 0 && (!p.twist || this.turn === 0)) { this.part = null; if (this.goal && this.paint) this.open(this.goal, this.body!, this.paint); }
     }
     const now = this.part, k = this.near, by = now?.twist ? now.twist.by * ease(this.turn) : 0;
+    u.uTop.value = now && now.zone !== BRAIN ? now.mid[1] + now.tall / 2 : 9;
     u.uPartOn.value = now ? Math.max(ease(k / 0.6), now.twist ? 0.72 * ease(this.turn * 1.6) : 0) : 0;
     u.uDetail.value = now && this.detail.userData.on ? ease((k - 0.15) / 0.5) * ease(this.late = Math.min(1, this.late + dt * 3)) : 0; u.uTwBy.value = by; if (!now) u.uPart.value = -9;
     u.uHotPart.value = !now && this.hot !== null ? this.hot : -9;

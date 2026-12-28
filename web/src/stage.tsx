@@ -5,6 +5,7 @@ import { BODIES, type BodyName } from "../../shared/look.ts";
 import type { BrainData } from "../../shared/types.ts";
 import { SMALLER } from "./brain/closer.ts";
 import { SPACES } from "../../shared/spaces.ts";
+import type { Cast } from "./cast.ts";
 import { FolderKey } from "./folder-key.tsx";
 import { HERE, PHONE } from "./device.ts";
 import { SearchButton } from "./phone.tsx";
@@ -65,7 +66,7 @@ export type Trip = "out" | "back" | null;
 /** Stays in place under the other pages, so coming back to the brain is instant. `awake` is whether it can be seen. */
 export function Stage({ awake, trip, landed }: { awake: boolean; trip: Trip; landed: () => void }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const labels = useRef<HTMLDivElement>(null), called = useRef<HTMLDivElement>(null);
+  const labels = useRef<HTMLDivElement>(null), called = useRef<HTMLDivElement>(null), marks = useRef<HTMLDivElement>(null);
   const scene = useRef<BrainScene | null>(null);
   const [box, size] = useSize<HTMLElement>();
   // What is saved during a flight comes in after it, so nothing shifts around the person inside.
@@ -87,7 +88,7 @@ export function Stage({ awake, trip, landed }: { awake: boolean; trip: Trip; lan
   useEffect(() => {
     let s: BrainScene;
     try {
-      s = new BrainScene(canvas.current!, labels.current!, called.current!, get().look, {
+      s = new BrainScene(canvas.current!, labels.current!, called.current!, marks.current!, get().look, {
         hover: (id, x, y, aim) => {
           const box = canvas.current!.getBoundingClientRect();
           setHover((h) => (id === null ? (h ? null : h) : h && h.id === id && h.aim === aim && Math.abs(h.x - x - box.left) < 1 && Math.abs(h.y - y - box.top) < 1 ? h : { id, x: x + box.left, y: y + box.top, aim }));
@@ -95,6 +96,7 @@ export function Stage({ awake, trip, landed }: { awake: boolean; trip: Trip; lan
         pick: (id) => open(id ?? undefined),
         told: setTold,
         air: (a) => air.current?.(a),
+        topic: (label, ids) => filterBy({ ids, label }),
         part: (key, label, ids) => { const f = get().view.filter; if (f.part !== key || f.ids?.length !== ids.length || f.ids.some((id, i) => id !== ids[i])) filterBy({ ids, label, part: key }); },
         way: (w, x, y) => {
           const box = canvas.current!.getBoundingClientRect(), ids = get().brain!.ids;
@@ -126,7 +128,7 @@ export function Stage({ awake, trip, landed }: { awake: boolean; trip: Trip; lan
   const crowded = !!entry && size.w < 1080, [asked, setAsked] = useState(false), closed = shut || (crowded && !asked);
   useEffect(() => { if (!crowded) setAsked(false); }, [crowded]);
   const panel = sight.on && !closed, wide = size.w > 560, fold = !PHONE && size.w < (menu ? 1000 : 700);
-  useEffect(() => { scene.current?.setEdges(PHONE ? { l: 14, r: 14, t: filter.part ? 138 : 78, b: entry ? size.h * 0.6 + 8 : menu || panel ? size.h * 0.56 + 8 : chat ? size.h * 0.67 : 136 } : flying ? { l: 0, r: entry && size.w > 760 ? 400 : 0, t: 0, b: 0 } : { l: !wide ? 24 : panel ? 304 : crowded || fold ? 24 : 258, r: entry && size.w > 760 ? 412 : menu && wide ? 306 : 42, t: 62, b: 96, wall: panel }); }, [flying, panel, wide, fold, menu, crowded, !entry, size.w > 760, chat, size.h, PHONE && !!filter.part]);
+  useEffect(() => { scene.current?.setEdges(PHONE ? { l: 14, r: 14, t: filter.part ? 138 : 78, b: entry ? size.h * 0.6 + 8 : menu || panel ? size.h * 0.56 + 8 : chat ? size.h * 0.67 : 108 } : flying ? { l: 0, r: entry && size.w > 760 ? 400 : 0, t: 0, b: 0 } : { l: !wide ? 24 : panel ? 304 : crowded || fold ? 24 : 258, r: entry && size.w > 760 ? 412 : menu && wide ? 306 : 42, t: 62, b: 62, wall: panel }); }, [flying, panel, wide, fold, menu, crowded, !entry, size.w > 760, chat, size.h, PHONE && !!filter.part]);
 
   // Colours and counts matter to the layout, names only to labels.
   const big = useHeld(useGroups(), flying), full = big?.brain ?? brain, sets = big?.folders ?? folders;
@@ -160,7 +162,7 @@ export function Stage({ awake, trip, landed }: { awake: boolean; trip: Trip; lan
   useEffect(() => {
     if (!look.links && !flying) return;
     let live = true;
-    api<number[]>("ties").then((pairs) => { if (live) scene.current?.setTies(pairs); }).catch(() => { if (live) scene.current?.setTies(null); });
+    Promise.all([api<number[]>("ties").catch(() => null), api<[string, number[]][]>("topics").catch(() => [])]).then(([pairs, topics]) => { if (live) { scene.current?.setTopics(topics); scene.current?.setTies(pairs); } });
     return () => { live = false; };
   }, [look.links || flying, brain]);
   // Resting on a dot shows what it is connected to. Passing over one doesn't, so the picture stays calm under a moving hand.
@@ -176,6 +178,7 @@ export function Stage({ awake, trip, landed }: { awake: boolean; trip: Trip; lan
     return () => { live = false; clearTimeout(t); };
   }, [rest, known]);
   const onOver = useCallback((id: number | null) => setOver(id), []), step = useCallback((by: number) => scene.current?.next(by), []);
+  const cast = useCallback<Cast>((el, of, wait) => scene.current?.cast(el, of, wait), []);
   const flip = useCallback(() => (crowded && !shut ? setAsked((a) => !a) : set({ shut: !shut })), [crowded, shut]);
   const answering = sight.on && closed && !crowded && goal > 0.5, answer = useMemo(() => answering && <Answer {...told} />, [answering, told]);
 
@@ -185,14 +188,15 @@ export function Stage({ awake, trip, landed }: { awake: boolean; trip: Trip; lan
       <canvas ref={canvas} />
       <div className="ball-names" ref={labels} />
       <div className="ball-names parts" ref={called} />
+      <div className="ball-names marks" ref={marks} />
       {broken && <p className="center soft">This window can't draw in 3D. The other views still work.</p>}
       {!empty && <Film />}
       {empty ? <Welcome /> : flying ? <Cockpit hear={air} scene={() => scene.current} /> : filming ? null : (
         <>
           {past ? <Past /> : <Head back={!!close || !!small} step={step}>{answer}</Head>}
           {!brain.ids.length && <p className="center soft boxed"><span>No projects in this space yet. Choose them at the bottom of the menu.</span></p>}
-          <div className="under" inert={panel || crowded}><Key onOver={onOver} fold={fold} /></div>
-          {sight.on && <Panel told={told} onOver={setSome} shut={closed} flip={flip} />}
+          <div className="under" inert={panel || crowded}><Key onOver={onOver} cast={cast} fold={fold} /></div>
+          {sight.on && <Panel told={told} onOver={setSome} cast={cast} shut={closed} flip={flip} />}
           <Machine />
         </>
       )}

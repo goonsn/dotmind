@@ -5,6 +5,7 @@ import { cleanSight, parseSight } from "../shared/sight.ts";
 import type { View } from "../shared/types.ts";
 import { ACTION, type Ctx, type Result, SAVING } from "./actions.ts";
 import { alike } from "./alike.ts";
+import { type Topic, topics } from "./topics.ts";
 import { fromBase64 } from "../shared/channel.ts";
 import { noteLinks, takeFile } from "./importers.ts";
 import { type Reply, act, understand } from "./intent.ts";
@@ -137,6 +138,14 @@ export function core(o: Options) {
     return tied.pairs;
   }
 
+  let named: { of: unknown; list: Promise<Topic[]> } | null = null;
+  /** The names that come up again and again, each with the entries it is in. */
+  function allTopics(): Promise<Topic[]> {
+    const of = store(), now = of.brain();
+    if (named?.of !== now) named = { of: now, list: topics(of) };
+    return named.list;
+  }
+
   const routes: Record<string, Route> = {
     "GET /api/brain": () => store().brain(),
     "GET /api/entry": (a) => {
@@ -148,6 +157,7 @@ export function core(o: Options) {
     },
     "GET /api/kin": (a) => kin(Number(a.id)),
     "GET /api/ties": () => allTies(),
+    "GET /api/topics": () => allTopics(),
     "GET /api/peek": (a) => { const e = store().entry(Number(a.id)); return e ? { ...e, text: e.text.slice(0, 260) } : null; },
     "GET /api/list": (a) => list(JSON.parse(a.filter ?? "{}"), +a.offset || 0),
     "GET /api/find": (a) => ({ entries: store().search(a.q ?? "", {}, 12).map(short), notes: store().notes().filter((n) => n.title.toLowerCase().includes((a.q ?? "").toLowerCase())).slice(0, 4) }),

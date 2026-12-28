@@ -16,7 +16,7 @@ export interface Streams {
   dots: Float32Array; seed: Float32Array;
   /** The entries at both ends of the dot's way. */
   ends: Float32Array;
-  /** 0 for a dot of a connection, 1 for a bit of a tunnel, 2 for the signal in it, 3 for a dot on its way along a connection. A quarter more and it has the colour of an entry, where the rest of the trunk is grey. */
+  /** 0 for a dot of a connection, 1 for a bit of a tunnel, 2 for the signal in it, 3 for a dot on its way along a connection, -1 for a dot of a topic's strand. A quarter more and it has the colour of an entry, where the rest of the trunk is grey. */
   tone: Float32Array;
   /** When the signal sets out, as a part of the time between two of them, and how much of that time it needs to get through. */
   pass: Float32Array;
@@ -40,15 +40,35 @@ export function within(at: ArrayLike<number>, count: number, trunk: Float32Array
   return out;
 }
 
-/** `trunk` is the stem or the spine from top to bottom: a place and how wide it is there. `many` is about how many dots there may be. */
-export function streams(at: ArrayLike<number>, pairs: ArrayLike<number>, made: Bolts, rank: ArrayLike<number>, trunk: Float32Array | undefined, count: number, many: number, growing = false, straight = false, rim?: ArrayLike<number>): Streams {
+/** The entry every topic hangs on: one that says a lot about it, on the outside, and well away from the others. -1 where there is none. */
+export function hubs(at: ArrayLike<number>, topics: number[][]): number[] {
+  const out: number[] = [];
+  let x = 0, y = 0, z = 0, n = 0; for (const t of topics) for (const e of t) { x += at[e * 3]; y += at[e * 3 + 1]; z += at[e * 3 + 2]; n++; }
+  const mid = [x / Math.max(1, n), y / Math.max(1, n), z / Math.max(1, n)];
+  for (const t of topics) {
+    let best = -1, top = -Infinity;
+    // Half of them are enough to choose from, and the same ones every time.
+    for (const e of t.slice(0, Math.max(5, Math.ceil(t.length * 0.5)))) {
+      const p = [at[e * 3], at[e * 3 + 1], at[e * 3 + 2]]; let near = 0.45;
+      for (const h of out) if (h >= 0) near = Math.min(near, Math.hypot(at[h * 3] - p[0], at[h * 3 + 1] - p[1], at[h * 3 + 2] - p[2]));
+      const v = near * 1.6 + 0.6 * Math.hypot(p[0] - mid[0], p[1] - mid[1], p[2] - mid[2]);
+      if (v > top) { top = v; best = e; }
+    }
+    out.push(best);
+  }
+  return out;
+}
+
+/** `trunk` is the stem or the spine from top to bottom: a place and how wide it is there. `many` is about how many dots there may be. The last `fans` pairs run from the middle of a topic to one of its entries. */
+export function streams(at: ArrayLike<number>, pairs: ArrayLike<number>, made: Bolts, rank: ArrayLike<number>, trunk: Float32Array | undefined, count: number, many: number, growing = false, straight = false, rim?: ArrayLike<number>, fans = 0): Streams {
   // A small record has room for little traffic: its own dots should stay the ones you see.
   if (growing) many = Math.min(many, 900 + count * 13);
   const rnd = random(41), knots: number[] = [], owners: number[] = [], long: number[] = [];
   const m = made.from.length > 1 ? made.from[1] - made.from[0] : 0;
   // Going straight, the way from low in the stem up into the brain leads through the air.
   const low = new Set(straight && trunk ? within(at, count, trunk).filter((x) => x.t > 0.25).map((x) => x.e) : []);
-  const best = [...rank as ArrayLike<number> & Iterable<number>].map((_, i) => i).filter((i) => made.long[i] > 0.05 && low.has(pairs[i * 2]) === low.has(pairs[i * 2 + 1])).sort((a, b) => rank[a] - rank[b]).slice(0, 4000);
+  const first = rank.length - fans, best = [...rank as ArrayLike<number> & Iterable<number>].map((_, i) => i).filter((i) => i < first && made.long[i] > 0.05 && low.has(pairs[i * 2]) === low.has(pairs[i * 2 + 1])).sort((a, b) => rank[a] - rank[b]).slice(0, 4000);
+  const loose = best.length; for (let i = first; i < rank.length; i++) if (made.long[i] > 0.05 && low.has(pairs[i * 2]) === low.has(pairs[i * 2 + 1])) best.push(i);
   for (const i of best) {
     for (let k = 0; k < KNOTS; k++) {
       const x = (k / (KNOTS - 1)) * m, p = Math.min(m - 1, Math.floor(x)), f = x - p, o = (made.from[i] + p) * 6;
@@ -94,7 +114,19 @@ export function streams(at: ArrayLike<number>, pairs: ArrayLike<number>, made: B
   for (let e = 0; e < count; e++) if (!rim?.[e]) for (let x = -1; x < 2; x++) for (let y = -1; y < 2; y++) for (let z = -1; z < 2; z++) taken.add(box(at[e * 3] + x * near * 0.5, at[e * 3 + 1] + y * near * 0.5, at[e * 3 + 2] + z * near * 0.5));
   const home = (w: number, s: number) => { const x = s * (KNOTS - 1), i = Math.min(KNOTS - 2, Math.floor(x)), o = (w * KNOTS + i) * 4, q = (c: number) => knots[o + c] + (knots[o + 4 + c] - knots[o + c]) * (x - i); return taken.has(box(q(0), q(1), q(2))); };
   // Out in the body every connection is a row of fine dots, close enough to read as one. On some of them one sets out now and then and takes its time.
-  const turn = Array.from({ length: plain }, (_, i) => i); for (let k = plain - 1; k > 0; k--) { const j = Math.floor(rnd() * (k + 1)); [turn[k], turn[j]] = [turn[j], turn[k]]; }
+  // The strands of the topics come first, a few of each at a time. Their dots keep an even distance, so you see every one of them.
+  const fan = Array.from({ length: plain - loose }, (_, i) => loose + i);
+  if (fan.length) {
+    const seen = new Map<number, number>(), nth = new Map(fan.map((w) => { const h = owners[w * 2], k = seen.get(h) ?? 0; seen.set(h, k + 1); return [w, k]; }));
+    fan.sort((a, b) => nth.get(a)! - nth.get(b)! || a - b);
+    for (const w of fan) {
+      if (seed.length >= one * 0.86) break;
+      const n = Math.max(4, Math.round(long[w] / 0.0165)), sends = rnd() < 0.3, beats = sends ? Math.round(ROUND / (8 + 14 * rnd())) : 0, from = rnd(), share = sends ? Math.min(0.8, (long[w] / (0.23 + 0.32 * rnd())) * (beats / ROUND)) : 0;
+      for (let k = 0; k < n; k++) put(w, (k + 0.5 + 0.24 * (rnd() - 0.5)) / n, beats, -1, from, share);
+      if (sends) put(w, 0, beats, 3, from, share);
+    }
+  }
+  const turn = Array.from({ length: loose }, (_, i) => i); for (let k = loose - 1; k > 0; k--) { const j = Math.floor(rnd() * (k + 1)); [turn[k], turn[j]] = [turn[j], turn[k]]; }
   // Long ones first, they show how things hang together. Short ones only fill in.
   turn.sort((a, b) => (long[a] < 0.3 ? 1 : 0) - (long[b] < 0.3 ? 1 : 0));
   for (const w of turn) {

@@ -37,7 +37,7 @@ export const PALETTES = {
   aurora: ramp("#5b2be0", "#b44dff", "#3fa9ff", "#2ff0a0", "#d8ff9e"),
   sunset: ramp("#5a2a9c", "#c2357a", "#ff5a4e", "#ff9f3d", "#ffe08a"),
   candy: ramp("#ff3d8b", "#ff8ad1", "#c79bff", "#7fb8ff", "#ffe48a"),
-  neon: ramp("#ff00c8", "#ff2f5b", "#ffe600", "#19ff6a", "#00e5ff", "#8a3dff"),
+  neon: ramp("#ff4f8b", "#ff8a3d", "#ffd23a", "#4fe08a", "#1fe0cf", "#36b4ff", "#9b6bff"),
   ice: ramp("#5a6cff", "#8fb4ff", "#c4e6ff", "#ffffff"),
   mono: ramp("#5c5c5c", "#9a9a9a", "#ffffff"),
 };

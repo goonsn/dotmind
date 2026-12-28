@@ -92,11 +92,20 @@ def skeleton(turn=REST):
         a,b=wrist(s); k=turn*(-1 if s=="right" else 1)
         parts+=[(f"{s} hand",around(grab([f"{s} hand"]+carpals(s)),a,b,k),7000,1.35,5+i,None),(f"{s} radius",around(grab([f"{s} radius"]),a,b,k),2600,1.3,7+i,None),(f"{s} foot",grab([f"{s} foot"]),6000,1.3,9+i,None)]
     return fit(parts,2.)
+# The middle of the canal in the spine: height and depth in millimetres, measured like the table in anatomy.ts.
+CANAL=[(1481,66),(1471,66),(1452,62),(1421,67),(1392,69),(1362,59),(1346,54),(1325,47),(1300,54),(1275,53),(1247,52),(1218,46),(1190,34),(1164,34),(1133,40),(1108,47),(964,60),(934,50),(905,42),(882,26),(858,12)]
+def backbone():
+    """The spine from the first vertebra to the tailbone, with its discs and the cord inside. The set only has the top of the cord, so that is drawn along the canal."""
+    every=ids(["vertebral column","sacrum"]); solid_=set(ids(["sacrum"]+[f"{n} {k} vertebra" for k in ("cervical","thoracic","lumbar") for n in "first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth".split()]+["atlas","axis"])); discs=[x for x in every if x not in solid_]; bones=grab([x for x in every if x in solid_])
+    way=curve([(-.7,y,z) for y,z in CANAL],420); end=1128; cord=way[way[:,1]>end]; tail=way[way[:,1]<=end+6]; r=6*(1-.55*ease(end+70,end,cord[:,1])); ms=[pipe(cord,r,20)]
+    for i in range(7):
+        a=i*2.4; s=np.linspace(0,1,len(tail))[:,None]; ms.append(pipe(tail+np.stack([np.cos(a+s[:,0]*1.5),0*s[:,0],np.sin(a+s[:,0]*1.5)],1)*(1.2+2.6*s),1.1,8))
+    return fit([("bones",bones,60000,1.4,0,None),("discs",grab(discs),9000,1.2,1,None),("cord",[outward(m) for m in ms],8000,1.5,1,None)],2.)
 def foot():
     side="right"; bones=grab(["right foot"]); leg=grab(["right tibia","right fibula"]); y=top(bones); return spin(fit([("bones",bones,46000,1.4,0,None),("leg",below(leg,y+75),9000,1.1,1,None)]),-.95,1)
 def airways():
     return fit([("tree",grab(["tracheobronchial tree"]),46000,1.6,0,None)])
-SHAPES=dict(foot=foot,heart=heart,kidneys=kidneys,stomach=stomach,gut=gut,hand=hand,skeleton=skeleton,airways=airways)
+SHAPES=dict(foot=foot,heart=heart,kidneys=kidneys,stomach=stomach,gut=gut,hand=hand,skeleton=skeleton,backbone=backbone,airways=airways)
 def quick(k):
     """A fast look at the parts, before the slow part."""
     from PIL import Image

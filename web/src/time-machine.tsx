@@ -19,9 +19,9 @@ export function TimeMachine() {
         </div>
       )}
       <button className="play" aria-label={playing ? "Pause" : "Play your brain from the start"} title={playing ? "Pause" : "Time machine: watch your brain grow"} onClick={play}>
-        <svg width="14" height="14" viewBox="0 0 14 14" fill="currentColor">{playing ? <path d="M2.5 1.5h3v11h-3zM8.5 1.5h3v11h-3z" /> : <path d="M3 1.2v11.6L12.4 7z" />}</svg>
+        <svg width="10" height="10" viewBox="0 0 14 14" fill="currentColor">{playing ? <path d="M2.5 1.5h3v11h-3zM8.5 1.5h3v11h-3z" /> : <path d="M3 1.2v11.6L12.4 7z" />}</svg>
       </button>
-      <PeriodStrip moving />
+      <PeriodStrip />
     </>
   );
 }

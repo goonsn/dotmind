@@ -1,7 +1,6 @@
-import type { BodyName } from "../../../shared/look.ts";
 import { ARMS, BONES, BRAIN, BRAIN_AT, BRAIN_SIZE, canalAt, LAYER_PART, LEGS, LEFT_FOOT, LEFT_HAND, PARTS, type Place, RIBS, RIGHT_FOOT, RIGHT_HAND, SKULL, SPINE, toBody, toReal, turnBy, TWIST, type Twist, twisted } from "./anatomy.ts";
 import { add, ball, bent, type Body, keepWith, len, lerp, Line, mixV, scatter, soft, sub, trunkOf, type V, Wires } from "./bodies.ts";
-import { inks, scanOf } from "./scans.ts";
+import { inks, type ScanName, scanOf } from "./scans.ts";
 import { brainCloud, noise, random } from "./shape.ts";
 
 /** One part of the body, for a closer look: its middle and size as it will be seen. */
@@ -38,9 +37,9 @@ export function shares(chats: number, notes: number, whole: boolean) {
   return { n, till };
 }
 /** The models a body needs before it can be drawn. */
-export const grownNeeds = (chats: number, notes: number, whole: boolean): BodyName[] => {
+export const grownNeeds = (chats: number, notes: number, whole: boolean): ScanName[] => {
   const { n } = shares(chats, notes, whole); if (!n.some((k, z) => k && z > SPINE)) return [];
-  return ["skeleton", ...PARTS.flatMap((p, z) => (z > SKULL && n[z] ? [p.model!.file] : []))];
+  return ["skeleton", PARTS[SPINE].model!.file, ...PARTS.flatMap((p, z) => (z > SKULL && n[z] ? [p.model!.file] : []))];
 };
 
 // ---- specks, ready to be put in ----
@@ -58,18 +57,22 @@ const orderOf = (z: number, p: V) => {
   return Math.max(0, Math.min(1, t + rough));
 };
 
+/** The spine has a model of its own. Of the one in the skeleton only the stretch the ribs hang on stays, as part of the rib cage. 0 is a rib, 1 stays, 2 goes. */
+const spinal = (z: number, p: V) => (z !== RIBS || Math.abs(p[0]) > (p[1] < 1118 ? 66 : 36) || Math.abs(p[2] - canalAt(p[1])) > 66 ? 0 : p[1] > 1118 && p[1] < 1372 ? 1 : 2);
 function layBones(): Specks[] {
   if (bones) return bones;
   const s = scanOf("skeleton"); if (!s) throw new Error("skeleton isn't here yet");
   const step = Math.max(1, Math.ceil(s.n / PHONE_SPECKS)), many = PARTS.map(() => 0), rnd = random(17), { tint, bright } = inks("skeleton");
-  for (let i = 0; i < s.n; i += step) many[LAYER_PART[s.layer[i]]]++;
+  const real = (i: number) => toReal(BONES, [s.pos[i * 3], s.pos[i * 3 + 1], s.pos[i * 3 + 2]]);
+  for (let i = 0; i < s.n; i += step) { const z = LAYER_PART[s.layer[i]]; if (spinal(z, real(i)) < 2) many[z]++; }
   const out = PARTS.map((_, z) => blank(z > SPINE && z <= SKULL ? many[z] : 0)), at = PARTS.map(() => 0);
   // The model's hiding surface doesn't know its bones, so every piece of it goes with the speck that lies closest.
   const cell = 0.025, near = new Map<number, number[]>(), key = (x: number, y: number, z: number) => (Math.floor(x / cell) + 64) * 65536 + (Math.floor(y / cell) + 64) * 256 + Math.floor(z / cell) + 64;
   for (let i = 0; i < s.n; i += step) {
-    const z = LAYER_PART[s.layer[i]], o = out[z], j = at[z]++, mm = toReal(BONES, [s.pos[i * 3], s.pos[i * 3 + 1], s.pos[i * 3 + 2]]);
+    const z = LAYER_PART[s.layer[i]], mm = real(i), back = spinal(z, mm); if (back === 2) continue;
+    const o = out[z], j = at[z]++;
     o.pos.set(toBody(mm, z === SKULL), j * 3); o.face.set([s.face[i * 3], s.face[i * 3 + 1], s.face[i * 3 + 2]], j * 3);
-    o.speck.set([0, 0.55 + 0.35 * rnd(), s.tone[i] * bright(i)], j * 3); o.kind[j] = rnd() < 0.3 + 0.7 * tint(i) ? 3 : 2; o.order[j] = orderOf(z, mm); o.share[j] = 0.12 + s.tone[i];
+    o.speck.set([0, 0.55 + 0.35 * rnd(), s.tone[i] * bright(i) * (back ? 0.5 : 1)], j * 3); o.kind[j] = rnd() < 0.3 + 0.7 * tint(i) ? 3 : 2; o.order[j] = orderOf(z, mm); o.share[j] = back ? 0 : 0.12 + s.tone[i];
     if (s.layer[i] === 7 || s.layer[i] === 8) { o.own[j] = 0; o.share[j] *= 0.4; }
     // A hand's entries lie where they are still in sight when it is open, not up on the forearm.
     if ((z === LEFT_HAND || z === RIGHT_HAND) && mm[1] > 893) o.share[j] = 0;
@@ -82,8 +85,8 @@ function layBones(): Specks[] {
     for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let d = -1; d <= 1; d++) for (const i of near.get(key(m[0] + a * cell, m[1] + b * cell, m[2] + d * cell)) ?? []) { const far = (s.pos[i * 3] - m[0]) ** 2 + (s.pos[i * 3 + 1] - m[1]) ** 2 + (s.pos[i * 3 + 2] - m[2]) ** 2; if (far < low) { low = far; best = i; } }
     if (best < 0) continue;
     const z = LAYER_PART[s.layer[best]];
-    // The spinal cord and the brain hold most of the notes. What would hide them is left out.
-    if (z === RIBS && Math.abs(mm[0]) < 36 && Math.abs(mm[2] - canalAt(mm[1])) < 62) continue;
+    // The spine brings its own, and the brain holds many of the notes. What would hide them is left out.
+    if (spinal(z, mm)) continue;
     if (z === SKULL && mm[1] > 1556) continue;
     for (let k = 0; k < 3; k++) cores[z].push(...toBody(toReal(BONES, [c[t + k * 3], c[t + k * 3 + 1], c[t + k * 3 + 2]]), z === SKULL));
     when[z].push(orderOf(z, mm));
@@ -95,8 +98,8 @@ const FEW = Math.min(8000, PHONE_SPECKS / 12);
 function layOrgan(z: number): Specks {
   const known = organs.get(z); if (known) return known;
   const m = PARTS[z].model!, s = scanOf(m.file); if (!s) throw new Error(`${m.file} isn't here yet`);
-  const { room, tint, bright } = inks(m.file), rnd = random(40 + z), pick: number[] = [], thin = m.file === "thyroid";
-  for (let tries = 0; pick.length < FEW && tries < FEW * 40; tries++) { const i = Math.floor(rnd() * s.n); if (!thin || s.layer[i] === 0) pick.push(i); }
+  const { room, tint, bright } = inks(m.file), rnd = random(40 + z), pick: number[] = [], thin = m.file === "thyroid", few = z === SPINE ? FEW * 2 : FEW;
+  for (let tries = 0; pick.length < few && tries < few * 40; tries++) { const i = Math.floor(rnd() * s.n); if (!thin || s.layer[i] === 0) pick.push(i); }
   const o = blank(pick.length); let top = -Infinity, low = Infinity;
   pick.forEach((i, j) => {
     const p = toBody(toReal(m, [s.pos[i * 3], s.pos[i * 3 + 1], s.pos[i * 3 + 2]])); top = Math.max(top, p[1]); low = Math.min(low, p[1]);
@@ -145,6 +148,8 @@ export function grownBody(chats: number, notes: number, whole = false): Body {
   // Every ten times as many make about the same step, so it already shows with a few and never runs out of room. A skull is made to measure.
   const cap = many[SKULL] ? soft(till[SKULL] * 1.5) : 0, size = lerp(lerp(0.6, 1.06, Math.min(1, Math.log1p(inBrain / 120) / Math.log1p(FULL.brain / 120))), 1, cap), K = lerp(0.37 * size, BRAIN_SIZE, cap);
   const long = whole ? 1 : Math.max(lerp(0.12, 1, Math.min(1, Math.log1p(inCord / 60) / Math.log1p(FULL.cord / 60))), inBack ? lerp(0.45, 1, Math.min(1, inBack / 3000)) : 0), full = whole ? 0.8 : Math.sqrt(inCord / FULL.cord);
+  // As soon as there are bones the spine gets its own, from the neck down, and the notes move from the cord and the nerves onto them.
+  const laid = whole ? 1 : Math.min(1, Math.ceil(inBack / 75) / 20), onBone = Math.round(inCord * laid), inSoft = inCord - onBone; till[SPINE] = laid;
   const HEAD = mixV([0, 0.77 + K * 0.62, 0.02], BRAIN_AT, cap);
   const canal = [1440, 1400, 1346, 1300, 1247, 1190, 1133, 1060, 964, 900, 850].map((y) => toBody([0, y, canalAt(y)]));
   const mid = new Line(bent([[0, 0.92, -0.01], [0, 0.72, -0.026], ...canal], 120), 0, 0, START);
@@ -173,12 +178,12 @@ export function grownBody(chats: number, notes: number, whole = false): Body {
     if (left > 0.16) for (const f of left > 0.4 ? [0.42, 0.72] : [0.55]) { const s = l.at(f), g = (at: number) => at * (0.55 + 0.9 * rnd()); branch(s.p, -s.d, a - (turn * left) * (1 - f), y + down * left * (1 - f), g(turn) * (rnd() < 0.3 ? -0.4 : 1), g(down) + 0.35 * (rnd() - 0.3), left * (0.4 + 0.2 * rnd()), thick * 0.62); }
   };
   for (let t = 0.13, step = 0.062; t < long - 0.03; t += step * (0.8 + 0.4 * rnd())) for (const s of [-1, 1]) {
-    const o = mid.at(t), neck = 1 - soft((t - 0.16) / 0.2), last = soft((t - 0.72) / 0.2), grow = Math.min(1, 0.05 + full * (0.7 + 0.5 * rnd())) * Math.min(1, (long - t) / 0.16 + 0.25);
-    branch([o.p[0] + s * wide(t) * 0.6, o.p[1] + (rnd() - 0.5) * 0.03, o.p[2]], o.d, s * 0.12, o.p[1], s * lerp(lerp(1.9, 0.7, last), 1.7, neck), lerp(lerp(0.42, 0.6, last), 0.75, neck), 0.62 * grow * (1 - 0.35 * last), 0.007);
+    const o = mid.at(t), neck = 1 - soft((t - 0.16) / 0.2), last = soft((t - 0.72) / 0.2), grow = Math.min(1, 0.05 + full * (0.7 + 0.5 * rnd())) * Math.min(1, (long - t) / 0.16 + 0.25) * (1 - laid);
+    if (grow > 0.02) branch([o.p[0] + s * wide(t) * 0.6, o.p[1] + (rnd() - 0.5) * 0.03, o.p[2]], o.d, s * 0.12, o.p[1], s * lerp(lerp(1.9, 0.7, last), 1.7, neck), lerp(lerp(0.42, 0.6, last), 0.75, neck), 0.62 * grow * (1 - 0.35 * last), 0.007);
   }
-  const strands = w.all.length, out = Math.round(inCord * (roots.length ? (whole ? 0.45 : 0.62) * soft((inCord - 150) / (whole ? 600 : 4000)) : 0)), all = roots.reduce((x, r) => x + r.many, 0);
+  const strands = w.all.length, out = Math.round(inSoft * (roots.length ? 0.62 * soft((inCord - 150) / 4000) : 0)), all = roots.reduce((x, r) => x + r.many, 0);
   // The cord itself, evenly filled from the stem down.
-  const cord = scatter(inCord - out, 31, (r) => {
+  const cord = scatter(inSoft - out, 31, (r) => {
     const t = r() * long, s = mid.at(t), a = r() * Math.PI * 2, R = wide(t), q = r() < 0.6 ? 1 : Math.sqrt(r());
     return r() * 0.085 > R ? null : { p: [s.p[0] + R * q * Math.cos(a), s.p[1], s.p[2] + R * q * Math.sin(a) * 0.9], s: t };
   }, 0.7);
@@ -191,10 +196,10 @@ export function grownBody(chats: number, notes: number, whole = false): Body {
 
   // The bones and the organs, each as far as it has grown.
   const from: V = [0, 0.6, -0.05], built: { z: number; s: Specks; till: number; keep: Int32Array }[] = [];
-  for (let z = RIBS; z < PARTS.length; z++) {
-    if (!many[z]) continue;
-    const s = z <= SKULL ? layBones()[z] : layOrgan(z), got = strew(z, s, many[z], till[z]), keep: number[] = [];
-    for (let k = 0; k < many[z]; k++) { const j = got.from[k]; lie.set([s.face[j * 3], s.face[j * 3 + 1], s.face[j * 3 + 2], Math.max(0.15, s.speck[j * 3 + 2])], i * 4); const p: V = [got.at[k * 3], got.at[k * 3 + 1], got.at[k * 3 + 2]]; put(p, z, START + len(sub(p, from)) * 0.8); }
+  for (let z = SPINE; z < PARTS.length; z++) {
+    const own = z === SPINE ? onBone : many[z]; if (!own) continue;
+    const s = z > SPINE && z <= SKULL ? layBones()[z] : layOrgan(z), got = strew(z, s, own, till[z]), keep: number[] = [];
+    for (let k = 0; k < own; k++) { const j = got.from[k]; lie.set([s.face[j * 3], s.face[j * 3 + 1], s.face[j * 3 + 2], Math.max(0.15, s.speck[j * 3 + 2])], i * 4); const p: V = [got.at[k * 3], got.at[k * 3 + 1], got.at[k * 3 + 2]]; put(p, z, START + len(sub(p, from)) * 0.8); }
     for (let j = 0; j < s.n; j++) if (s.order[j] <= till[z]) keep.push(j);
     built.push({ z, s, till: till[z], keep: Int32Array.from(keep) });
   }

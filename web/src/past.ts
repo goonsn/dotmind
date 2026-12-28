@@ -74,6 +74,7 @@ export async function film() {
       const kind = w.kind.split(" ")[0], big = kind === "big";
       c.save(); c.globalAlpha = w.seen; c.font = `${big || !kind || w.dot ? 600 : 500} ${big ? 34 : kind && !w.dot ? 12 : 13}px ${font}`;
       c.translate(w.x, w.y); if (w.turn) { c.rotate((w.turn * Math.PI) / 180); c.translate(-w.ax * w.w, 0); } else c.translate(0, w.h / 2);
+      // Only the part of a name that nothing stands in front of.
       if (kind === "box") { c.fillStyle = bg; c.fillRect(0, -w.h / 2, w.w, w.h); c.strokeStyle = w.color; c.lineWidth = 1; c.strokeRect(0.5, -w.h / 2 + 0.5, w.w - 1, w.h - 1); }
       else { c.lineJoin = "round"; c.lineWidth = 4; c.strokeStyle = bg; c.strokeText(w.text, w.dot ? 13 : 0, 1); }
       if (w.dot) { c.fillStyle = w.dot; c.beginPath(); c.arc(4, 0, 3.5, 0, 7); c.fill(); }

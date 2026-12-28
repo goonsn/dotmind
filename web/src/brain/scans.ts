@@ -9,10 +9,11 @@ import { type Body, type Rnd, type Strands, type V, random, scatter } from "./bo
 export interface Scan { n: number; nerves: number; pos: Float32Array; face: Float32Array; tone: Float32Array; along: Float32Array; layer: Uint8Array; core?: Float32Array; strands: Strands; tall: number; round: number; reach: number }
 
 /** Shapes that come from a file. The first ones are made from the real body, the others are our own models. */
-export const REAL: readonly BodyName[] = ["skull", "liver", "heart", "kidneys", "stomach", "gut", "hand", "foot", "skeleton", "airways"], SCANNED: readonly BodyName[] = [...REAL, "thyroid", "ear", "lungs", "eye", "neuron", "net", "cell", "dna", "blood", "virus"];
-const kept = new Map<BodyName, Scan>(), coming = new Map<BodyName, Promise<void>>();
+export type ScanName = BodyName | "backbone";
+export const REAL: readonly BodyName[] = ["skull", "liver", "heart", "kidneys", "stomach", "gut", "hand", "foot", "skeleton", "airways"], SCANNED: readonly ScanName[] = [...REAL, "backbone", "thyroid", "ear", "lungs", "eye", "neuron", "net", "cell", "dna", "blood", "virus"];
+const kept = new Map<ScanName, Scan>(), coming = new Map<ScanName, Promise<void>>();
 
-export const ready = (name: BodyName) => !SCANNED.includes(name) || kept.has(name);
+export const ready = (name: ScanName) => !SCANNED.includes(name) || kept.has(name);
 
 export function read(file: ArrayBuffer): Scan {
   const [n, nerves, cv, ct, w] = new Uint32Array(file, 0, 6);
@@ -37,11 +38,11 @@ export function read(file: ArrayBuffer): Scan {
   return { n, nerves, pos, face, tone, along, layer, core, strands, tall: high - low, round, reach };
 }
 
-export const scanOf = (name: BodyName) => kept.get(name);
-export const keep = (name: BodyName, scan: Scan) => void kept.set(name, scan);
+export const scanOf = (name: ScanName) => kept.get(name);
+export const keep = (name: ScanName, scan: Scan) => void kept.set(name, scan);
 
 /** Gets a shape's file once. If that fails, the next try starts over. */
-export function fetchScan(name: BodyName): Promise<void> {
+export function fetchScan(name: ScanName): Promise<void> {
   let job = coming.get(name);
   if (!job) {
     job = fetch(`/scans/${name}.bin`).then((r) => { if (!r.ok) throw new Error(`The shape "${name}" could not be read.`); return r.arrayBuffer(); }).then((b) => keep(name, read(b)));
@@ -52,11 +53,11 @@ export function fetchScan(name: BodyName): Promise<void> {
 }
 
 /** Per layer: how much of it entries may lie on, and which part of its specks takes the colour of the notes nearby. */
-const LAYERS: Partial<Record<BodyName, { room: number[]; tint: number[] }>> = {
+const LAYERS: Partial<Record<ScanName, { room: number[]; tint: number[] }>> = {
   skull: { room: [1, 1, 1], tint: [0.62, 0.62, 0.62] }, liver: { room: [0.25, 1, 1], tint: [0.35, 0.8, 0.8] }, thyroid: { room: [1, 0, 0.12], tint: [0.8, 0.06, 0.4] },
   heart: { room: [1, 0.55, 0], tint: [0.78, 0.6, 0.4] }, kidneys: { room: [1, 0.35, 0], tint: [0.8, 0.45, 0.4] }, stomach: { room: [1, 0.7, 0], tint: [0.8, 0.7, 0.4] }, gut: { room: [1, 1, 0], tint: [0.8, 0.8, 0.4] },
   hand: { room: [1, 0.5, 0], tint: [0.66, 0.4, 0.4] }, foot: { room: [1, 0.5, 0], tint: [0.66, 0.4, 0.4] }, skeleton: { room: [1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1], tint: Array(11).fill(0.66) },
-  lungs: { room: [0.75, 1, 0], tint: [0.7, 0.85, 0.4] }, eye: { room: [1, 0.35, 0], tint: [0.66, 0.4, 0.4] }, neuron: { room: [1, 0.5, 0], tint: [0.75, 0.75, 0.4] }, net: { room: [1, 0.5, 0], tint: [0.75, 0.75, 0.4] },
+  backbone: { room: [1, 0.6, 0], tint: [0.66, 0.5, 0.4] }, lungs: { room: [0.75, 1, 0], tint: [0.7, 0.85, 0.4] }, eye: { room: [1, 0.35, 0], tint: [0.66, 0.4, 0.4] }, neuron: { room: [1, 0.5, 0], tint: [0.75, 0.75, 0.4] }, net: { room: [1, 0.5, 0], tint: [0.75, 0.75, 0.4] },
   cell: { room: [1, 0.3, 0], tint: [0.8, 0.6, 0.4] }, dna: { room: [1, 0.8, 0], tint: [0.8, 0.8, 0.4] }, blood: { room: [1, 0.2, 0], tint: [0.75, 0.5, 0.4] }, virus: { room: [1, 0.7, 0], tint: [0.8, 0.7, 0.4] },
 };
 /** Shapes without a left and a right half that match. */
@@ -67,9 +68,9 @@ const BRIGHTER: Partial<Record<BodyName, number[]>> = { blood: [1.9, 1.8, 1.2], 
 const room = (name: BodyName, s: Scan) => { const by = LAYERS[name]?.room ?? [1, 0.8, 0.12]; return (i: number) => (name === "liver" ? 0.2 : 0.12) * by[s.layer[i]] + s.tone[i] * by[s.layer[i]]; };
 
 /** What a speck looks like: how likely an entry lies there, how likely it takes the colour of the notes nearby, and how bright its layer is. */
-export function inks(name: BodyName) {
-  const s = kept.get(name)!, tint = LAYERS[name]?.tint ?? [0.8, 0.75, 0.4], more = BRIGHTER[name];
-  return { room: room(name, s), tint: (i: number) => tint[s.layer[i]], bright: (i: number) => (name === "liver" && s.layer[i] === 0 ? 0.4 : 1) * (more?.[s.layer[i]] ?? 1) };
+export function inks(name: ScanName) {
+  const s = kept.get(name)!, tint = LAYERS[name]?.tint ?? [0.8, 0.75, 0.4], more = BRIGHTER[name as BodyName];
+  return { room: room(name as BodyName, s), tint: (i: number) => tint[s.layer[i]], bright: (i: number) => (name === "liver" && s.layer[i] === 0 ? 0.4 : 1) * (more?.[s.layer[i]] ?? 1) };
 }
 
 /** Entries lie evenly between the specks, on the surface as well as on what is inside. */

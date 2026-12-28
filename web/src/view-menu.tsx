@@ -1,3 +1,4 @@
+import { type Cast, useCast } from "./cast.ts";
 import { BodyIcon, KindIcon } from "./kind-icons.tsx";
 import { useMemo, useRef, useState } from "react";
 import { calledIn, groupNames, homeOf } from "../../shared/groups.ts";
@@ -44,7 +45,8 @@ export function ViewMenu() {
         <Toggle label="Show every connection" on={look.links} set={(links) => setLook({ links })} />
         {look.links && (sight.mix > 0.5 && (sight.kind === "wheel" || !kindOf(sight.kind).form)
           ? <p className="small soft">{sight.kind === "wheel" ? "The wheel already draws its own connections. You see these in the brain and the other forms." : "You see these in the brain and the forms, not on a chart."}</p>
-          : <><Choices three label="Drawn as" value={look.linkStyle} of={Object.entries(LINKS) as [LinkStyle, string][]} set={(linkStyle) => setLook({ linkStyle })} /><Knob label="Brightness" k="linkFaint" /></>)}
+          : <><Choices three label="Drawn as" value={look.linkStyle} of={Object.entries(LINKS) as [LinkStyle, string][]} set={(linkStyle) => setLook({ linkStyle })} /><Knob label="Brightness" k="linkFaint" />{look.linkStyle === "dots" && <Knob label="How many" k="linkMany" />}</>)}
+        {look.links && sight.mix < 0.5 && look.body === "brain" && !look.names && <Toggle label="Name tags" on={look.tags} set={(tags) => setLook({ tags })} />}
         <Toggle label={PHONE ? "Show when touching" : "Show when hovering"} on={look.ties} set={(ties) => setLook({ ties })} />
         <DataColours />
         <h3>Projects</h3>
@@ -195,9 +197,9 @@ function Kinds({ label, of, value, set }: { label: string; of: typeof FORM_KINDS
   );
 }
 
-export function SightPanel({ told, onOver, shut, flip }: { told: { ask: string; answer: string }; onOver: (of: Set<number> | null) => void; shut: boolean; flip: () => void }) {
+export function SightPanel({ told, onOver, cast, shut, flip }: { cast: Cast; told: { ask: string; answer: string }; onOver: (of: Set<number> | null) => void; shut: boolean; flip: () => void }) {
   const s = useApp((a) => a.sight), plain = useApp((a) => a.brain)!, all = useApp((a) => a.server!.folders), big = useGroups(), brain = big?.brain ?? plain, folders = big?.folders ?? all, filter = useApp((a) => a.view.filter), look = useApp((a) => a.look);
-  const kind = kindOf(s.kind);
+  const kind = kindOf(s.kind), bolt = useCast(cast);
   const ids = useMemo(() => { const m = matcher(plain, filter); return plain.ids.map((_, i) => i).filter((i) => !m || m(i)); }, [plain, filter]);
   const axes = useMemo(() => axesOf(brain, ids, s), [brain, ids, s]);
   const key = useMemo(() => tinting(brain, folders, s.tint), [brain, folders, s.tint, look.palette, look.one, look.own, look.vivid]);
@@ -255,7 +257,7 @@ export function SightPanel({ told, onOver, shut, flip }: { told: { ask: string; 
           <div className="legend">
             {key.keys.slice(0, 24).map((k, i) => {
               const f = s.tint === "folder" ? folders.find((x) => x.name === k.label) : undefined;
-              return <button key={k.label} onMouseEnter={() => onOver(new Set(brain.ids.map((_, e) => e).filter((e) => key.of[e] === i)))} onMouseLeave={() => onOver(null)} onClick={() => { onOver(null); if (!f) return;
+              return <button key={k.label} {...bolt((e) => key.of[e] === i)} onMouseEnter={() => onOver(new Set(brain.ids.map((_, e) => e).filter((e) => key.of[e] === i)))} onMouseLeave={() => onOver(null)} onClick={() => { onOver(null); if (!f) return;
                 const ids = big?.of.get(f.id) ?? [f.id], on = String(get().view.filter.folders) === String(ids);
                 filterBy({ ...filter, folders: on ? undefined : ids, label: on || !big ? undefined : f.name }); }}><Dot color={k.color} /><span className="name">{k.label}</span></button>;
             })}

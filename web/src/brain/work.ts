@@ -46,10 +46,10 @@ export function* close(part: Part, body: Body): Generator<void, Close | null> {
 }
 
 /** All connections between entries, and what they need to be drawn. `run` is only there when they are drawn as dots. */
-export interface Ties { at: Float32Array; pairs: number[]; sharp: boolean; plain: boolean; under: Float32Array | null; run: { folder: ArrayLike<number>; trunk?: Float32Array; many: number; growing: boolean; straight: boolean; rim?: Uint8Array; count: number } | null }
+export interface Ties { at: Float32Array; pairs: number[]; sharp: boolean; plain: boolean; under: Float32Array | null; run: { folder: ArrayLike<number>; trunk?: Float32Array; many: number; growing: boolean; straight: boolean; rim?: Uint8Array; count: number; fans?: number } | null }
 export interface Tied { bolts: Bolts | null; run: Streams | null; }
 export function* tied({ at, pairs, sharp, plain, under, run }: Ties): Generator<null, Tied> {
   const t = plain ? direct(at, pairs) : yield* tracts(at, pairs, under ? ground(under) : undefined), b = sharp ? yield* bolts(t) : strands(t, plain || !!under);
   if (!run) return { bolts: b, run: null };
-  yield null; return { bolts: null, run: streams(at, pairs, b, ranks(pairs, b.long, run.folder), run.trunk, run.count, run.many, run.growing, run.straight, run.rim) };
+  yield null; return { bolts: null, run: streams(at, pairs, b, ranks(pairs, b.long, run.folder), run.trunk, run.count, run.many, run.growing, run.straight, run.rim, run.fans) };
 }

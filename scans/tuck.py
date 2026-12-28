@@ -5,7 +5,7 @@ and left out where there is nothing under it.   python scans/tuck.py web/public/
 import sys,os
 import numpy as np
 from scipy.spatial import cKDTree
-DEEP={"skeleton":.0055,"skull":.008,"hand":.008,"foot":.008}
+DEEP={"backbone":.007,"skeleton":.0055,"skull":.008,"hand":.008,"foot":.008}
 def load(name):
     b=open(name,"rb").read(); n,nerves,cv,ct,w,sp=np.frombuffer(b,"<u4",6); at=24; got=[]
     for kind,many,by in [("<i2",n*3,3),("<i2",n,1),("<i2",cv*3,3),("<u2",ct*3,3),("<i2",w*6,6),("<i2",w*2,2),("<i2",w*2,2),("i1",n*3,3),("u1",n,1),("u1",n,1)]:

@@ -296,6 +296,14 @@ export class Board {
     ids.forEach((i, k) => { const q = in0 * Math.sqrt((k + 0.5) / n), a = k * 2.39996323 + x * 9; this.put(i, x + q * Math.cos(a), y + q * Math.sin(a)); });
     this.trail((t) => [x + r * Math.sin(t * TAU), y + r * Math.cos(t * TAU), 0], Math.max(24, Math.min(96, Math.round((r / this.px) * 0.8))), 0.6, this.wear(ids));
   }
+  /** A loose heap of dots without an edge. The more there are, the wider it gets, and every heap is as dense as the next. */
+  heap(ids: number[], [x, y]: At, r: number) {
+    const n = ids.length, gap = r * Math.sqrt(Math.PI / n); if (!n) return;
+    this.room(Math.PI * r * r, n); this.full = 1;
+    ids.forEach((i, k) => { const q = r * Math.sqrt((k + 0.5) / n), a = k * 2.39996323 + x * 9 + y * 5; this.put(i, x + q * Math.cos(a) + (this.rnd() - 0.5) * gap * 0.5, y + q * Math.sin(a) + (this.rnd() - 0.5) * gap * 0.5); });
+  }
+  /** How much of the room between them flat dots take up. */
+  full = 0.6;
   /** The colour of a group, by its entries. */
   wear: (ids: number[]) => Ink = () => "ink";
   /** Presses everything onto the page. Seen from above, what lay at the back is at the top. */
@@ -317,7 +325,7 @@ export class Board {
     const half = sum(g.map((x) => x[1])) * 0.35;
     let seen = 0, gap = 0.02;
     for (const [s, n] of g) { gap = s; if ((seen += n) >= half) break; }
-    if (this.flat) return Math.max(this.px * 3.3, Math.min(this.px * 5.6, gap * 0.6));
+    if (this.flat) return Math.max(this.px * 3.3, Math.min(this.px * 5.6, gap * this.full));
     return Math.max(this.px * 2, Math.min(this.px * 6.5, gap * 0.5));
   }
 }
@@ -507,7 +515,9 @@ function split(d: BrainData, folders: Folder[], ids: number[], dim: Dim, order: 
 export function axesOf(d: BrainData, ids: number[], s: Sight): { first: Dim | null; then: Dim | null; firstOrder: Order; thenOrder: Order } {
   const k = kindOf(s.kind);
   // Big groups go with big stretches of time.
-  const wide: Partial<Record<Dim, Dim>> = s.mode === "groups" ? { day: "week", week: "month" } : {}, time = timeDim(d, ids);
+  const wide: Partial<Record<Dim, Dim>> = s.mode === "groups" ? { day: "week", week: "month" } : {}, near = timeDim(d, ids);
+  // A row of balls is only calm with a dozen or so of them.
+  const time = s.kind === "clusters" && near === "week" && new Set(ids.map((i) => weekStart(d.ts[i]))).size > 14 ? "month" : near;
   const real = (chosen: Dim | "", own?: [string, Dim | "time"]) => (!own ? null : chosen || (own[1] === "time" ? wide[time] ?? time : own[1]));
   return { first: real(s.first, k.first), then: real(s.then, k.then), firstOrder: s.firstOrder || (k.order?.[0] ?? "date"), thenOrder: s.thenOrder || (k.order?.[1] ?? "count") };
 }
@@ -534,10 +544,10 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
   if (!all.length) return done("Nothing matches what you have picked.");
 
   const ax = axesOf(d, all, s);
-  const LINED: KindName[] = ["grid", "stream", "waves", "columns", "ranks", "horizon", "lanes", "sparkline"];
+  const LINED: KindName[] = ["grid", "stream", "waves", "columns", "ranks", "horizon", "lanes", "sparkline", "clusters"];
   const holes = LINED.includes(s.kind);
   const A = ax.first ? split(d, folders, all, ax.first, ax.firstOrder, kind.all ? 40 : s.keep, s.kind === "grid" ? false : holes, s.merge) : [];
-  const B = ax.then ? split(d, folders, all, ax.then, ax.thenOrder, s.kind === "clusters" ? 0 : s.keep, holes, s.merge) : [];
+  const B = ax.then ? split(d, folders, all, ax.then, ax.thenOrder, s.keep, holes, s.merge) : [];
   const inA = new Int32Array(d.ids.length).fill(-1), inB = new Int32Array(d.ids.length).fill(-1);
   A.forEach((g, k) => { for (const i of g.ids) inA[i] = k; });
   B.forEach((g, k) => { for (const i of g.ids) inB[i] = k; });
@@ -558,9 +568,9 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
   const hold = (text: string, x: number) => { const r = (text.length * 3.5 + 8) * px; return Math.max(L + r, Math.min(L + W - r, x)); };
   const cut = (t: string, n = 20) => (t.length > n ? `${t.slice(0, n - 1).trim()}…` : t);
   /** Labels along the bottom, thinned until they fit. */
-  const feet = (list: Group[], X: (k: number) => number, y: number, gap: number) => {
+  const feet = (list: Group[], X: (k: number) => number, y: number, gap: number, kind: Label["kind"] = "soft") => {
     const every = Math.max(1, Math.ceil(((Math.max(...list.map((g) => g.label.length)) * 6.6 + 12) * px) / gap));
-    list.forEach((g, k) => { if (k % every === 0) b.label(g.label, X(k), y, 0, { up: -1, kind: "soft", rank: 50, ids: g.ids }); });
+    list.forEach((g, k) => { if (k % every === 0) b.label(g.label, X(k), y, 0, { up: -1, kind, rank: 50, ids: g.ids }); });
   };
   const t0 = d.ts[all[0]], t1 = d.ts[all[total - 1]];
   /** A true time axis along the bottom. */
@@ -811,12 +821,24 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
       return done(`The biggest limb is ${top.label}, with ${entries(top.ids.length)}, ${share(top.ids.length, total)} of what is shown. New leaves grow at the tips.${loose.length ? ` ${entries(loose.length)} without a project lie on the ground.` : ""}`, [-0.3, 0.1], true);
     }
     case "clusters": {
-      // One heap, biggest in the middle and smaller ones packed round it, laid over a dome.
-      const c = cross(); let list = c.flatMap((r, i) => r.map((ids, k) => ({ label: `${A[i].label.replace("Week of ", "").replace(/ \d{4}$/, "")}, ${B[k].label}`, ids }))).filter((g) => g.ids.length).sort((x, y) => y.ids.length - x.ids.length);
-      if (list.length > 160) list = [...list.slice(0, 159), { label: `${list.length - 159} smaller`, ids: list.slice(159).flatMap((g) => g.ids) }];
-      const at = pack(list.map((g) => 0.5 + Math.pow(g.ids.length, 0.52)), 2.35, 1.5, (r) => 0.034 + r * 0.24);
-      at.forEach((q, i) => { const g = list[i], z = 0.5 * Math.sqrt(Math.max(0, 1 - (q.x / 1.25) ** 2 - (q.y / 0.85) ** 2)) - 0.2; b.pearl(g.ids, [q.x, q.y, z], q.r); if (i < 9) b.label(cut(g.label, 34), q.x, q.y - q.r - 4 * px, 0, { z, up: -1, kind: "box", rank: g.ids.length, ids: g.ids }); });
-      return done(`The biggest is ${list[0].label}, with ${entries(list[0].ids.length)}. ${some(list.length, "cluster")} in all.`, [-0.1, 0.1]);
+      // One row for each project and one column for each stretch of time, with a ball where they meet. A bigger ball holds more.
+      const per = Math.ceil(A.length / (tight ? 8 : 16)), raw = cross(), cols = Math.ceil(A.length / per), cell = B.map((_, r) => Array.from({ length: cols }, (_, k) => raw.slice(k * per, (k + 1) * per).flatMap((c) => c[r])));
+      const cw = 2.3 / Math.max(5, cols), ch = Math.min(cw * (tight ? 2.6 : 1.25), (tight ? 2.3 * Math.min(1.5, H / W) * 0.8 : 1.62) / Math.max(3, B.length)), wide = cw * cols, tall = ch * B.length, y0 = tall / 2, max = Math.max(...cell.flat().map((l) => l.length), 1), big = Math.min(cw, ch) * 0.46;
+      // The names stand on the left only, so the balls move over to keep the whole in the middle.
+      const lead = longest(B) + 8 * px, grown = Math.min((W * 0.97 - lead) / wide, (H * 0.94 - 60 * px) / tall), x0 = -wide / 2 + (s.flat ? 0 : (lead * 0.5) / grown);
+      const when = (k: number) => { const a = A[k * per].label.replace("Week of ", ""), z = A[Math.min(A.length, (k + 1) * per) - 1].label.replace("Week of ", ""); return a === z ? a : `${a} to ${z}`; };
+      let best = [0, 0], count = 0;
+      B.forEach((g, r) => {
+        const y = y0 - (r + 0.5) * ch;
+        b.label(cut(name(g), tight ? 13 : 22), x0 - 8 * px, y, -1, { rank: 1000 + g.ids.length, ids: g.ids, ink: g.color ?? "ink" });
+        cell[r].forEach((ids, k) => {
+          if (!ids.length) return;
+          count++; if (ids.length > cell[best[0]][best[1]].length) best = [r, k];
+          const at: At = [x0 + (k + 0.5) * cw, y, 0]; if (s.flat) b.heap(ids, at, Math.min(big / Math.sqrt(max), (tight ? 2.1 : 1.95) * px) * Math.sqrt(ids.length)); else b.pearl(ids, at, big * Math.max(0.13, Math.sqrt(ids.length / max)));
+        });
+      });
+      feet(Array.from({ length: cols }, (_, k) => ({ ...A[k * per], ids: A.slice(k * per, (k + 1) * per).flatMap((g) => g.ids), label: per > 1 ? A[k * per].label.replace("Week of ", "") : when(k) })), (k) => x0 + (k + 0.5) * cw, -y0 - 10 * px, cw * grown * 1.12, "");
+      return done(`The biggest is ${B[best[0]].label}, ${when(best[1])}, with ${entries(cell[best[0]][best[1]].length)}. ${some(count, "cluster")} in all.`, [-0.12, 0.08]);
     }
     case "folders": {
       // A map of what holds what. Blocks stand out further the later they are.

@@ -25,12 +25,16 @@ export interface Look {
   /** The growing body with all of its bones and organs from the start, however few entries there are. */
   whole: boolean;
   /** Strings between related dots, without hovering. */
-  links: boolean; linkStyle: LinkStyle; linkFaint: number; ties: boolean;
+  links: boolean; linkStyle: LinkStyle; linkFaint: number;
+  /** How many of the connections in the brain are drawn, from a few to all of them. */
+  linkMany: number; ties: boolean;
+  /** Small names where the strands of a topic meet. */
+  tags: boolean;
   /** The name of every part, written beside it. */
   names: boolean;
   /** Projects run into each other instead of each having its own part. With the names on, each still has its part. */
   mixed: boolean;
-  /** The project colours travel slowly round the colour wheel. */
+  /** The project colours travel slowly round the colour wheel, and all of them lean towards one that travels too. */
   drift: boolean;
   turning: boolean; limit: boolean; nerveStyle: "dots" | "lines";
   /** The heart beats like a real one, twice and then a rest, out from its middle. */
@@ -51,7 +55,7 @@ export interface Look {
 }
 export const PLAIN: Look = {
   body: "brain", stem: true, back: true, whole: false,
-  links: true, linkStyle: "dots", linkFaint: 0.3, ties: true, names: false, mixed: true, drift: true,
+  links: true, linkStyle: "dots", linkFaint: 0.3, linkMany: 0.5, ties: true, tags: true, names: false, mixed: true, drift: true,
   turning: true, limit: false, nerveStyle: "dots",
   heartbeat: true, heartRate: 62, pulse: true, pulseSpeed: 1, pulseEvery: 3.4, nerveWidth: 1, nerveFaint: 0.3, nerveColor: "", pulseColor: "",
   dotSize: 1, dotForm: "round", glow: 1, depth: 1, spare: 1,
@@ -60,7 +64,7 @@ export const PLAIN: Look = {
   palette: "dotmind", one: "", oneAll: true, vivid: 1, own: {},
 };
 export const RANGES = {
-  heartRate: [35, 150], pulseSpeed: [0.2, 3], pulseEvery: [1, 8], nerveWidth: [0.4, 3], nerveFaint: [0, 1], linkFaint: [0.05, 1], dotSize: [0.3, 3], glow: [0, 2], depth: [0, 1.6],
+  heartRate: [35, 150], pulseSpeed: [0.2, 3], pulseEvery: [1, 8], nerveWidth: [0.4, 3], nerveFaint: [0, 1], linkFaint: [0.05, 1], linkMany: [0.1, 1], dotSize: [0.3, 3], glow: [0, 2], depth: [0, 1.6],
   spare: [0, 2], spin: [0.1, 4], breathe: [0, 3], vivid: [0, 1],
 } as const;
 
@@ -99,7 +103,7 @@ export function cleanLook(raw: any, base: Look = PLAIN): Look {
   if (Object.hasOwn(LINKS, raw.linkStyle)) out.linkStyle = raw.linkStyle;
   if (Object.hasOwn(PALETTES, raw.palette)) out.palette = raw.palette;
   if (raw.nerveStyle === "dots" || raw.nerveStyle === "lines") out.nerveStyle = raw.nerveStyle;
-  for (const k of ["pulse", "heartbeat", "stem", "back", "whole", "links", "turning", "limit", "ties", "names", "mixed", "drift", "oneAll"]) if (typeof raw[k] === "boolean") out[k] = raw[k];
+  for (const k of ["pulse", "heartbeat", "stem", "back", "whole", "links", "turning", "limit", "ties", "tags", "names", "mixed", "drift", "oneAll"]) if (typeof raw[k] === "boolean") out[k] = raw[k];
   for (const [k, [lo, hi]] of Object.entries(RANGES)) if (Number.isFinite(raw[k])) out[k] = Math.max(lo, Math.min(hi, raw[k]));
   for (const k of ["page", "menu", "chat", "mark"]) if (HEX.test(raw[k])) out[k] = raw[k].toLowerCase();
   for (const k of ["text", "lines", "nerveColor", "pulseColor", "one"]) if (raw[k] === "" || HEX.test(raw[k])) out[k] = raw[k].toLowerCase();
@@ -115,8 +119,8 @@ export function worn(l: Look): Look & { rest: string } {
   const ink = l.text || inkOn(l.page);
   return { ...l, own: {}, rest: l.oneAll ? blend(l.one, ink, 0.45) : "", ...(l.oneAll && { nerveColor: "", pulseColor: "", mark: l.one, lines: l.one }) };
 }
-/** Only the standard colours travel. A ramp, one colour or colours picked by hand stay what you chose. */
-export const drifting = (l: Look) => l.drift && !l.one && l.palette === "dotmind" && !Object.keys(l.own).length;
+/** Only the palettes that hold every colour travel. A ramp, one colour or colours picked by hand stay what you chose. */
+export const drifting = (l: Look) => l.drift && !l.one && (l.palette === "dotmind" || l.palette === "neon") && !Object.keys(l.own).length;
 /** Ready-made colours for "one colour". */
 export const ONES: [string, string][] = [["Blue", "#2f8bff"], ["Teal", "#14c8b4"], ["Green", "#3fd45a"], ["Yellow", "#ffd22e"], ["Orange", "#ff8a1f"], ["Red", "#ff4338"], ["Pink", "#ff5fb4"], ["Purple", "#9d6bff"], ["Grey", "#a0a0a0"]];
 /** Black or white, whichever can be read on this background. */

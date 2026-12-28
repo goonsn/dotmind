@@ -127,7 +127,7 @@ GRAIN=dict(muscle=fibres((.42,-.82,.38),40,26),rooms=folds(.17,.3),stomach=folds
 # Where the beat of a shape starts, and the parts too thin to hide anything behind them.
 START=dict(neuron=(-1.2,.9,0),net=(-1.3,.6,0)); THIN={("neuron",),("net",),("lungs",),("eye","vessels"),*[("cell",x) for x in ("bits","threads","wires","dots","barrels","sheets","plates","powers")]}
 # Smooth round things show no shape from their creases alone, so a soft light from the upper left goes into their dots. How strong it is.
-LIT=dict(blood=.85,virus=.55)
+LIT=dict(blood=.85,virus=.55,backbone=.6)
 def bake(k):
     rng=np.random.default_rng(5); K=100.; body=lambda p: np.stack([p[:,0],-p[:,2],p[:,1]],1)*K; names=[]
     parts=SHAPES[k](); got=[]

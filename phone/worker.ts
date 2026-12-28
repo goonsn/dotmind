@@ -7,6 +7,8 @@ import { Store } from "../server/store.ts";
 import { record } from "./record.ts";
 import { use } from "./shims/sqlite.ts";
 
+// The shared code lets other work go first with this. A browser has no such thing.
+(globalThis as { setImmediate?: unknown }).setImmediate ??= (f: () => void) => setTimeout(f);
 const FILE = "/record.db";
 const post = (m: object) => (self as unknown as { postMessage(m: object): void }).postMessage(m);
 
