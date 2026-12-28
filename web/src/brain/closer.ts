@@ -15,7 +15,7 @@ export const CLOSER = /* glsl */ `
   vec3 spun(vec3 v) { float c = cos(uTwBy), s = sin(uTwBy); return v * c + cross(uTwDir, v) * s + uTwDir * dot(uTwDir, v) * (1. - c); }
   vec3 twist(vec3 p) { return mine() > .5 && uTwBy != 0. ? spun(p - uTwAt) + uTwAt : p; }
   ${BURST}`;
-export const closerUni = () => ({ uPart: { value: -9 }, uPartOn: { value: 0 }, uDetail: { value: 0 }, uLift: { value: 1 }, uHotPart: { value: -9 }, uTwBy: { value: 0 }, uTwAt: { value: new THREE.Vector3() }, uTwDir: { value: new THREE.Vector3(0, 1, 0) }, uSelf: { value: 0 }, /** How far each part is from its place while the body is taken apart. */ uApart: { value: PARTS.map(() => new THREE.Vector4()) }, uSwell: { value: PARTS.map(() => new THREE.Vector4()) }, /** Whether the connections go along with their parts. In an arrangement they are somewhere else. */ uCarry: { value: 1 }, /** Where the opened part ends at the top. */ uTop: { value: 9 } });
+export const closerUni = () => ({ uPart: { value: -9 }, uPartOn: { value: 0 }, uDetail: { value: 0 }, uLift: { value: 1 }, uHotPart: { value: -9 }, uTwBy: { value: 0 }, uTumble: { value: [] as THREE.Vector4[] }, uFling: { value: 0 }, uTwAt: { value: new THREE.Vector3() }, uTwDir: { value: new THREE.Vector3(0, 1, 0) }, uSelf: { value: 0 }, /** How far each part is from its place while the body is taken apart. */ uApart: { value: PARTS.map(() => new THREE.Vector4()) }, uSwell: { value: PARTS.map(() => new THREE.Vector4()) }, /** Whether the connections go along with their parts. In an arrangement they are somewhere else. */ uCarry: { value: 1 }, /** Where the opened part ends at the top. */ uTop: { value: 9 } });
 
 /** The side each part is best looked at from. */
 const FACE: Record<string, number> = { brain: 0.42, spine: Math.PI - 0.55, ribs: 0.3, arms: 0.14, legs: 0.2, lefthand: 0, righthand: 0, leftfoot: 0.35, rightfoot: -0.35, skull: 0.2, heart: 0, lungs: 0.04, gallbladder: -0.6 };
@@ -56,7 +56,7 @@ export class Closer {
   private uni: ReturnType<typeof closerUni>; private pick: (p: Part) => void;
   constructor(rig: THREE.Object3D, uniforms: Record<string, { value: unknown }>, uni: ReturnType<typeof closerUni>, shader: { vertexShader: string; fragmentShader: string }, inside: THREE.ShaderMaterialParameters, beside: HTMLElement, pick: (p: Part) => void) {
     this.pick = pick;
-    this.uni = uni; uni.uApart.value = this.burst.now; uni.uSwell.value = this.burst.swell;
+    this.uni = uni; uni.uApart.value = this.burst.now; uni.uSwell.value = this.burst.swell; uni.uTumble.value = this.burst.tumble;
     this.detail = new THREE.Points(new THREE.BufferGeometry(), new THREE.ShaderMaterial({ ...shader, uniforms: { ...uniforms, uSelf: { value: 1 } }, transparent: true, depthWrite: false }));
     this.core = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.ShaderMaterial({ ...inside, uniforms: uniforms as Record<string, THREE.IUniform> }));
     this.detail.renderOrder = 1; this.core.renderOrder = -1;
@@ -98,7 +98,7 @@ export class Closer {
   /** The middle of a part, where it is now. */
   middle(p: Part): V { const o = this.burst.now[p.zone]; return [p.mid[0] + (o.w ? 0 : o.x), p.mid[1] + o.y, p.mid[2] + o.z]; }
   /** Takes the whole body apart, or puts it together. The picture makes room for it in the same time. */
-  explode(on: boolean) { this.burst.on = on; if (!this.goal) this.start(null, 1.7); }
+  explode(on: boolean) { this.burst.on = on; if (!this.goal) this.start(null, 1.4); }
   /** Goes to a part, or back out to the whole body. */
   go(part: Part | null, body: Body | null, paint: (near: Int32Array) => Uint8Array) {
     if (part?.key !== this.goal?.key) this.start(part, part ? (this.part ? 2.2 : 1.7) : 1.5, part?.twist && this.turn < 0.5 ? 0.42 : 0);
@@ -172,7 +172,7 @@ export class Closer {
   get settled() { return this.goal ? this.part === this.goal && this.near === 1 && !this.moving : !this.part && !this.moving; }
 
   step(dt: number, calm: boolean, body: THREE.Mesh, cores: Body["cores"], parts: boolean) {
-    this.burst.step(dt, calm, parts, this.goal?.zone ?? -1);
+    this.burst.step(dt, calm, parts, this.goal?.zone ?? -1); this.uni.uFling.value = this.burst.fling;
     if (this.job) this.work(dt > 0.05 ? 30 : 5);
     const u = this.uni, p = this.part, inside = !!p && this.goal === p;
     if (calm) this.clock = 1; else if (this.wait > 0) this.wait -= dt; else { this.haste += ((this.hurry ? 4.5 : 1) - this.haste) * Math.min(1, dt * 6); this.clock = Math.min(1, this.clock + (dt * this.haste) / this.secs); if (this.clock === 1) { this.hurry = false; this.haste = 1; } }
@@ -261,10 +261,12 @@ export class Closer {
       for (let r = 0; r < 60; r++) { let moved = 0; for (let i = 1; i < list.length; i++) { const less = gap - (list[i].to - list[i - 1].to); if (less > 0.05) { list[i].to += less / 2; list[i - 1].to -= less / 2; moved++; } } if (!moved) break; }
       const over = list.length ? Math.min(0, h - 20 - list[list.length - 1].to) : 0;
       if (goal < 0) for (let i = list.length - 1, cap = this.low - 16; i >= 0; i--) if (!FEET.has(list[i].t.part.key)) { list[i].to = Math.min(list[i].to, cap); cap = list[i].to - gap; }
+      // While the parts fly about, their names step aside.
+      const lull = 1 - ease(this.burst.wild);
       for (const { t, x, y, to } of list) {
         // Kept as a height on the body, so a name goes along at once when the body is moved or zoomed.
         const at = (to + over - cy) / unit; t.y = Number.isNaN(t.y) || first ? at : t.y + (at - t.y) * Math.min(1, dt * 8);
-        const s = ease((t.go + 1) / 2) * 2 - 1, ex = cx + out * s * (FEET.has(t.part.key) ? 1 - 0.62 * this.burst.room : 1), ny = cy + t.y * unit, near = small ? this.burst.room : 0, px = ex + (t.ax - ex) * near, py = ny + (t.ay - ny) * near, hot = this.hot === t.part.zone, seen = Math.max(near, ease((Math.abs(s) - 0.35) / 0.6)), way = `${px.toFixed(1)} ${py.toFixed(1)} ${x.toFixed(1)} ${y.toFixed(1)} ${hot} ${seen.toFixed(2)}`;
+        const s = ease((t.go + 1) / 2) * 2 - 1, ex = cx + out * s * (FEET.has(t.part.key) ? 1 - 0.62 * this.burst.room : 1), ny = cy + t.y * unit, near = small ? this.burst.room : 0, px = ex + (t.ax - ex) * near, py = ny + (t.ay - ny) * near, hot = this.hot === t.part.zone, seen = Math.max(near, ease((Math.abs(s) - 0.35) / 0.6)) * lull, way = `${px.toFixed(1)} ${py.toFixed(1)} ${x.toFixed(1)} ${y.toFixed(1)} ${hot} ${seen.toFixed(2)}`;
         if (way === t.way) continue; t.way = way;
         t.el.style.transform = `translate(${px.toFixed(1)}px, ${py.toFixed(1)}px) translate(${((s - 1) * 50 * (1 - near) - 50 * near).toFixed(1)}%, -50%)`;
         t.el.style.opacity = seen.toFixed(2); t.line.style.strokeOpacity = t.dot.style.fillOpacity = (seen * Math.max(0, 1 - near * 2.5)).toFixed(2); t.el.style.pointerEvents = seen < 0.5 ? "none" : "";

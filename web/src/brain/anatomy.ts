@@ -29,7 +29,7 @@ export const PARTS: readonly PartSpec[] = [
   { key: "rightfoot", name: "Right foot", room: 500, share: 1, model: FOOT },
   { key: "skull", name: "Skull", room: 2000, share: 1.6, model: { file: "skull", scale: all(104.702439), at: [-0.666, 1528.95, 86.416] } },
   { key: "heart", name: "Heart", room: 1400, share: 1.4, model: { file: "heart", scale: all(68.103215), at: [21.772362, 1245.581624, 113.607419] } },
-  { key: "lungs", name: "Lungs", room: 1800, share: 1.8, model: { file: "lungs", scale: [115.2, 186.2, 176.9], at: [4.446, 1193.571732, 99.09245] } },
+  { key: "lungs", name: "Lungs", room: 1800, share: 1.8, model: { file: "lungs", scale: all(110), at: [4.446, 1266, 95] } },
   { key: "liver", name: "Liver", room: 1400, share: 1.4, model: { file: "liver", scale: all(97.334588), at: [-10.3486, 1105.54, 122.87085] } },
   { key: "stomach", name: "Stomach", room: 1000, share: 1, model: { file: "stomach", scale: all(108.110893), at: [19.94985, 1099.125438, 132.296438] } },
   { key: "kidneys", name: "Kidneys", room: 1000, share: 1, model: { file: "kidneys", scale: all(157.750238), at: [1.4038, 955.36975, 94.65065] } },

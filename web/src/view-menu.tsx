@@ -2,7 +2,7 @@ import { type Cast, useCast } from "./cast.ts";
 import { BodyIcon, KindIcon } from "./kind-icons.tsx";
 import { useMemo, useRef, useState } from "react";
 import { calledIn, groupNames, homeOf } from "../../shared/groups.ts";
-import { BODIES, PULSING, type BodyName, type DotForm, FORMS, type Look, ONES, RANGES, THEMES, inkOn, LINKS, type LinkStyle } from "../../shared/look.ts";
+import { BODIES, PULSING, type BodyName, type DotForm, FORMS, type Look, ONES, RANGES, THEMES, inkOn, LINKS, type LinkStyle, drifting } from "../../shared/look.ts";
 import { REAL, SCANNED } from "./brain/scans.ts";
 import { PALETTES, type PaletteName, colorOf, soften, stripOf } from "../../shared/palette.ts";
 import { DIMS, KINDS, type KindName, type Order, type Sight, type Tint, kindOf } from "../../shared/sight.ts";
@@ -51,6 +51,7 @@ export function ViewMenu() {
         <DataColours />
         <h3>Projects</h3>
         <Toggle label="Colours slowly shift" on={look.drift} set={(drift) => setLook({ drift })} />
+        {drifting(look) && <Knob label="Shift speed" k="shift" />}
         <Toggle label="Mix projects together" on={look.mixed && !look.names} set={(mixed) => setLook({ mixed, ...(mixed && { names: false }) })} />
         <Toggle label="Show names" on={look.names} set={(names) => setLook({ names })} />
         <Grouping />

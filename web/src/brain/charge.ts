@@ -11,7 +11,7 @@ export interface Charge {
 }
 type At = [number, number, number];
 /** So many lines for so many dots. More than this and you no longer see where one of them goes. */
-export const linesFor = (n: number) => Math.min(n, 80, Math.round(26 + 1.1 * Math.sqrt(n)));
+export const linesFor = (n: number) => Math.min(n, 20, Math.round(7 + 0.4 * Math.sqrt(n)));
 
 /** `from` are the places it may leave from. Every line takes the closest one. */
 export function charge(from: At[], ids: number[], pos: ArrayLike<number>, flat: boolean): Charge {

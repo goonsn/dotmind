@@ -24,7 +24,7 @@ import { bolts, strands } from "../web/src/brain/bolts.ts";
 import { type Ground, filled, ground } from "../web/src/brain/ground.ts";
 import { SCANNED, keep, read, scanned } from "../web/src/brain/scans.ts";
 import { joined, tracts } from "../web/src/brain/tracts.ts";
-import { charge } from "../web/src/brain/charge.ts";
+import { charge, linesFor } from "../web/src/brain/charge.ts";
 import { grow } from "../web/src/brain/tree.ts";
 
 // The shapes that come from a file. The app fetches them when they are needed.
@@ -105,9 +105,11 @@ test("lightning from a name goes to dots all over the list, and every other one 
     assert.equal(c.met.size, n); assert.equal(c.line.length / 6, c.run.length / 4);
     assert.ok(c.line.every(Number.isFinite) && c.run.every((v, k) => k % 4 > 1 || (v >= 0 && v <= 1)));
     for (let k = 0; k < c.line.length; k += 6) ends.add([...c.line.slice(k + 3, k + 5)].map((v) => v.toFixed(4)).join());
-    assert.ok(ends.size >= Math.min(n, 24), `${n}: only ${ends.size} pieces`);
-    if (n <= 24) for (const i of at(n)) assert.ok(ends.has([pos[i * 3], pos[i * 3 + 1]].map((v) => Math.fround(v).toFixed(4)).join()), `${n}: dot ${i} was missed`);
+    assert.ok(ends.size >= Math.min(n, 7), `${n}: only ${ends.size} pieces`);
+    if (n <= 7) for (const i of at(n)) assert.ok(ends.has([pos[i * 3], pos[i * 3 + 1]].map((v) => Math.fround(v).toFixed(4)).join()), `${n}: dot ${i} was missed`);
   }
+  // A few bolts look like lightning, a hundred of them like a net.
+  assert.ok(linesFor(5000) <= 20 && linesFor(40) < 12);
   // Dots that all lie on one spot, and none at all.
   assert.equal(charge([[0, 0, 0]], at(500), new Float32Array(1500).fill(0.4), false).met.size, 500);
   assert.equal(charge([[0, 0, 0]], [], pos, true).met.size, 0);
@@ -408,7 +410,7 @@ test("the brain grows from its outline, by itself and in the nervous system", ()
   for (const [name, more] of [["brain", false], ["brain", true], ["spine", false], ["nerves", false], ["nerves", true]] as const) for (const n of [1, 60, 900, 5360]) {
     const b = bodyOf(name, n, more);
     assert.equal(b.n, n, name); assert.equal(b.pos.length, n * 3, name); assert.ok(b.pos.every(Number.isFinite), name);
-    assert.ok(b.rim! <= 400 && b.rim! > 0, `${name} has no outline`);
+    assert.ok(b.rim! <= (n > 3200 ? 700 : 400) && b.rim! > 0, `${name} has no outline`);
     if (n < 5000) continue;
     // The outline reaches everywhere; what grows after it stays at the back at first.
     const front = name === "nerves" || name === "spine" ? 2 : 0, all = Array.from({ length: b.rim! }, (_, i) => b.pos[i * 3 + front]), low = Math.min(...all), high = Math.max(...all), tail = [];

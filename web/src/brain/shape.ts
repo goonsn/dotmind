@@ -155,8 +155,8 @@ export function brainCloud(n: number): Cloud {
   return cloud;
 }
 
-/** How many entries draw the outline of the brain before anything grows inside it. */
-const RIM = 400;
+/** How many entries draw the outline of the brain before anything grows inside it. A larger record can spare more of them for a clearer one. */
+const rimOf = (size: number) => (size > 6000 ? 660 : 400);
 /** The outline is drawn a little larger, and fades less where it is far away. */
 const OUTLINE = 2.2;
 /** How many places a brain has, by how many entries it holds. The steps keep every entry where it is while the record grows. */
@@ -167,9 +167,10 @@ const START = [-0.56, 0.5, 0.16];
 
 /** Every place in the brain in the order it is taken: a thin outline first, then outwards from one spot, faster along some ways than along others, so it reaches out in arms. */
 function* growth(all: Cloud): Generator<number> {
-  const { n, pos, shade, gap } = all, rim: number[] = [], used = new Uint8Array(n);
+  const { n, pos, shade, gap } = all, rim: number[] = [], used = new Uint8Array(n), RIM = rimOf(n), more = RIM / 400;
   // Most of it runs along the edge you see from the side, from above and from the front. The rest is spread over the skin.
-  for (const [u, v, many] of [[0, 1, 200], [0, 2, 80], [2, 1, 40]]) {
+  for (const [u, v, some] of [[0, 1, 200], [0, 2, 80], [2, 1, 40]]) {
+    const many = Math.round(some * more);
     const far = new Float32Array(many), who = new Int32Array(many).fill(-1);
     for (let i = 0; i < n; i++) { const a = pos[i * 3 + u] + (u ? 0 : 0.02), b = pos[i * 3 + v] + (v === 1 ? 0.06 : 0), r = a * a + b * b, k = Math.min(many - 1, Math.floor((Math.atan2(b, a) / Math.PI + 1) / 2 * many)); if (r > far[k]) { far[k] = r; who[k] = i; } }
     for (const i of who) if (i >= 0 && !used[i]) { used[i] = 1; rim.push(i); }
@@ -220,12 +221,12 @@ const orders = new Map<number, Uint32Array>();
 
 /** A brain with room to grow. It shows its outline from the start and fills from one spot. */
 export function growingBrain(n: number): Cloud {
-  const size = roomFor(n), all = brainCloud(size);
+  const size = roomFor(n), all = brainCloud(size), rim = Math.min(n, rimOf(size));
   let order = orders.get(size);
   if (!order) { orders.set(size, order = Uint32Array.from(growth(all))); if (orders.size > 3) orders.delete(orders.keys().next().value!); }
   const pos = new Float32Array(n * 3), shade = new Float32Array(n), part = new Uint8Array(n);
-  for (let i = 0; i < n; i++) { const j = order[i]; pos.set(all.pos.subarray(j * 3, j * 3 + 3), i * 3); shade[i] = i < RIM ? OUTLINE : all.shade[j]; part[i] = all.part[j]; }
-  return { n, pos, shade, part, gap: all.gap, rim: Math.min(n, RIM) };
+  for (let i = 0; i < n; i++) { const j = order[i]; pos.set(all.pos.subarray(j * 3, j * 3 + 3), i * 3); shade[i] = i < rim ? OUTLINE : all.shade[j]; part[i] = all.part[j]; }
+  return { n, pos, shade, part, gap: all.gap, rim };
 }
 
 /** Splits the dots into one patch per folder, each as big as asked, mirrored on both sides if the shape is. */

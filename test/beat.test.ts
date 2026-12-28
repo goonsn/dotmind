@@ -33,6 +33,7 @@ test("colours travel in the palettes that hold every colour, and only there", ()
 });
 test("an older look gets the usual number of connections, and a wrong number is held in range", () => {
   assert.equal(cleanLook({ body: "brain" }).linkMany, PLAIN.linkMany); assert.equal(cleanLook({ linkMany: 9 }).linkMany, 1);
+  assert.equal(cleanLook({ drift: true }).shift, PLAIN.shift); assert.equal(cleanLook({ shift: 50 }).shift, 6);
 });
 test("the recorded heartbeat holds whole beats that start and end in silence, never clip and hit early on", () => {
   const f = readFileSync(new URL("../web/public/heartbeat.bin", import.meta.url)), { rate, cuts: all } = cuts(f.buffer.slice(f.byteOffset, f.byteOffset + f.length)), peak = (s: Float32Array) => s.reduce((m, v) => Math.max(m, Math.abs(v)), 0);

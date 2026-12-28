@@ -27,8 +27,24 @@ test("taken apart, no part covers another", () => {
 });
 test("putting it together again brings every part back to its place, also from halfway", () => {
   const b = new Burst(); b.settleIn(body.parts!); b.on = true; for (let i = 0; i < 40; i++) b.step(1 / 60, false, true, -1);
-  assert.ok(b.clock > 0.2 && b.clock < 0.6); b.on = false; for (let i = 0; i < 60; i++) b.step(1 / 60, false, true, -1);
+  assert.ok(b.clock > 0.2 && b.clock < 0.6); b.on = false; for (let i = 0; i < 110; i++) b.step(1 / 60, false, true, -1);
   PARTS.forEach((_, z) => assert.deepEqual(b.of(z, 0.3, 0.4, 0.1).map((v) => v + 0), [0, 0, 0]));
+});
+test("it draws in, goes off past its place and comes to rest in it, however fast the pictures come", () => {
+  for (const dt of [1 / 144, 1 / 60, 1 / 20]) {
+    const b = new Burst(); b.settleIn(body.parts!); b.on = true; let low = 0, high = 0, flung = 0, wild = 0; const far = AWAY[15][0];
+    for (let t = 0; t < 1.6; t += dt) { b.step(dt, false, true, -1); const k = b.now[15].x / far; low = Math.min(low, k); high = Math.max(high, k); flung = Math.max(flung, b.fling); wild = Math.max(wild, b.wild); }
+    assert.ok(low < -0.03 && low > -0.15 && high > 1.08 && high < 1.35 && flung > 0.3 && flung < 0.8 && wild === 1, `${dt}: ${low} ${high} ${flung}`);
+    assert.ok(!b.moving && Math.abs(b.now[15].x - far) < 1e-6 && b.fling === 0 && b.kick === 0 && b.wild === 0 && b.tumble.every((v) => v.w === 0), `${dt} never rests`);
+  }
+});
+test("with little motion wanted nothing flies", () => {
+  const b = new Burst(); b.settleIn(body.parts!); b.on = true; b.step(1 / 60, true, true, -1);
+  assert.ok(!b.moving && b.fling === 0 && b.kick === 0 && b.now[15].x === AWAY[15][0]);
+});
+test("every organ and bone keeps its own proportions in the body", () => {
+  const own = PARTS.flatMap((p) => ("model" in p && p.model ? [{ key: p.key, s: p.model.scale }] : [])); assert.ok(own.length > 8);
+  for (const { key, s } of own) assert.ok(Math.max(...s) - Math.min(...s) < 1e-9, `${key} is stretched`);
 });
 test("the organ that is opened goes home, and the others stay out", () => {
   const b = open(); for (let i = 0; i < 90; i++) b.step(1 / 60, false, true, 12);

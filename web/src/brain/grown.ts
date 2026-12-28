@@ -161,7 +161,7 @@ export function grownBody(chats: number, notes: number, whole = false): Body {
 
   const top = brainCloud(inBrain), crown: V = [0, HEAD[1] + K * 0.75, 0];
   for (let k = 0; k < top.n; k++) {
-    const [x, y, z] = [top.pos[k * 3], top.pos[k * 3 + 1], top.pos[k * 3 + 2]], p: V = [z * K * 1.08, y * K * 1.05 + HEAD[1], x * K * 0.92 + HEAD[2]];
+    const [x, y, z] = [top.pos[k * 3], top.pos[k * 3 + 1], top.pos[k * 3 + 2]], p: V = [z * K * 1.08, y * K * 1.05 + HEAD[1], x * K * 1.04 + HEAD[2] - 0.03 * K];
     put(p, BRAIN, len(sub(p, crown)) * 0.8); lay.set([x, y, z], (i - 1) * 3); shade[i - 1] = top.shade[k];
   }
 
