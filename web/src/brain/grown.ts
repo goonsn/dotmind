@@ -1,7 +1,7 @@
-import { ARMS, BONES, BRAIN, BRAIN_AT, BRAIN_SIZE, canalAt, LAYER_PART, LEGS, LEFT_FOOT, LEFT_HAND, PARTS, type Place, RIBS, RIGHT_FOOT, RIGHT_HAND, SKULL, SPINE, toBody, toReal, turnBy, TWIST, type Twist, twisted } from "./anatomy.ts";
+import { ARMS, BONES, BRAIN, BRAIN_AT, BRAIN_SIZE, canalAt, LAYER_PART, LEGS, LEFT_FOOT, LEFT_HAND, PARTS, type Place, RIBS, RIGHT_FOOT, RIGHT_HAND, SKULL, SPINE, toBody, toReal, turnBy, shut, TURNS, TWIST, type Twist, twisted, opened } from "./anatomy.ts";
 import { add, ball, bent, type Body, keepWith, len, lerp, Line, mixV, scatter, soft, sub, trunkOf, type V, Wires } from "./bodies.ts";
 import { inks, type ScanName, scanOf } from "./scans.ts";
-import { brainCloud, noise, random } from "./shape.ts";
+import { growingBrain, noise, random } from "./shape.ts";
 
 /** One part of the body, for a closer look: its middle and size as it will be seen. */
 export interface Part { zone: number; key: string; name: string; mid: V; tall: number; wide: number; n: number; twist?: Twist }
@@ -38,19 +38,19 @@ export function shares(chats: number, notes: number, whole: boolean) {
 }
 /** The models a body needs before it can be drawn. */
 export const grownNeeds = (chats: number, notes: number, whole: boolean): ScanName[] => {
-  const { n } = shares(chats, notes, whole); if (!n.some((k, z) => k && z > SPINE)) return [];
-  return ["skeleton", PARTS[SPINE].model!.file, ...PARTS.flatMap((p, z) => (z > SKULL && n[z] ? [p.model!.file] : []))];
+  const { n } = shares(chats, notes, whole); if (!n.some((k, z) => k && z > SPINE)) return ["folds"];
+  return ["folds", "skeleton", PARTS[SPINE].model!.file, ...PARTS.flatMap((p, z) => (z > SKULL && n[z] ? [p.model!.file] : []))];
 };
 
 // ---- specks, ready to be put in ----
 
 /** The specks of one part, where they lie in the body. `order` is when each one grows, from 0 to 1. */
-interface Specks { n: number; pos: Float32Array; face: Float32Array; speck: Float32Array; kind: Float32Array; order: Float32Array; /** How likely an entry lies there. */ share: Float32Array; core: Float32Array; coreOrder: Float32Array; /** Without the forearm. */ own: Uint8Array }
+interface Specks { n: number; pos: Float32Array; face: Float32Array; speck: Float32Array; kind: Float32Array; order: Float32Array; /** How likely an entry lies there. */ share: Float32Array; core: Float32Array; coreOrder: Float32Array; /** Whether it turns with the hand, and the same for each piece of the surface. */ turns: Uint8Array; coreTurns: Uint8Array }
 let bones: Specks[] | null = null;
 const organs = new Map<number, Specks>();
-const blank = (n: number): Specks => ({ n, pos: new Float32Array(n * 3), face: new Float32Array(n * 3), speck: new Float32Array(n * 3), kind: new Float32Array(n), order: new Float32Array(n), share: new Float32Array(n), core: new Float32Array(0), coreOrder: new Float32Array(0), own: new Uint8Array(n).fill(1) });
+const blank = (n: number): Specks => ({ n, pos: new Float32Array(n * 3), face: new Float32Array(n * 3), speck: new Float32Array(n * 3), kind: new Float32Array(n), order: new Float32Array(n), share: new Float32Array(n), core: new Float32Array(0), coreOrder: new Float32Array(0), turns: new Uint8Array(n), coreTurns: new Uint8Array(0) });
 /** When a place grows: bones from the body outwards, the skull from the jaw up, organs from the top down. */
-const LOWEST: Record<number, [number, number]> = { [RIBS]: [1481, 783], [ARMS]: [1390, 790], [LEGS]: [1020, 0], [LEFT_HAND]: [1031, 640], [RIGHT_HAND]: [1031, 640], [LEFT_FOOT]: [90, -70], [RIGHT_FOOT]: [90, -70] };
+const LOWEST: Record<number, [number, number]> = { [RIBS]: [1481, 783], [ARMS]: [1390, 790], [LEGS]: [1020, 0], [LEFT_HAND]: [820, 640], [RIGHT_HAND]: [820, 640], [LEFT_FOOT]: [90, -70], [RIGHT_FOOT]: [90, -70] };
 const orderOf = (z: number, p: V) => {
   const [a, b] = LOWEST[z] ?? [0, 1], down = (a - p[1]) / (a - b), rough = 0.05 * noise(p[0] / 16, p[1] / 16, p[2] / 16);
   const t = z === SKULL ? (p[1] - 1415) / 225 : z === RIBS ? 0.5 * down + (0.5 * Math.abs(p[0])) / 137 : z === LEFT_FOOT || z === RIGHT_FOOT ? 0.4 * down + (0.6 * (p[2] - 20)) / 215 : down;
@@ -73,12 +73,12 @@ function layBones(): Specks[] {
     const o = out[z], j = at[z]++;
     o.pos.set(toBody(mm, z === SKULL), j * 3); o.face.set([s.face[i * 3], s.face[i * 3 + 1], s.face[i * 3 + 2]], j * 3);
     o.speck.set([0, 0.55 + 0.35 * rnd(), s.tone[i] * bright(i) * (back ? 0.5 : 1)], j * 3); o.kind[j] = rnd() < 0.3 + 0.7 * tint(i) ? 3 : 2; o.order[j] = orderOf(z, mm); o.share[j] = back ? 0 : 0.12 + s.tone[i];
-    if (s.layer[i] === 7 || s.layer[i] === 8) { o.own[j] = 0; o.share[j] *= 0.4; }
+    if (TURNS(s.layer[i])) o.turns[j] = 1;
     // A hand's entries lie where they are still in sight when it is open, not up on the forearm.
-    if ((z === LEFT_HAND || z === RIGHT_HAND) && mm[1] > 893) o.share[j] = 0;
+    if ((z === LEFT_HAND || z === RIGHT_HAND) && mm[1] > 806) o.share[j] = 0;
     if (i % (step * 3) === 0) { const k = key(s.pos[i * 3], s.pos[i * 3 + 1], s.pos[i * 3 + 2]), l = near.get(k); if (l) l.push(i); else near.set(k, [i]); }
   }
-  const cores: number[][] = PARTS.map(() => []), when: number[][] = PARTS.map(() => []), c = s.core!;
+  const cores: number[][] = PARTS.map(() => []), when: number[][] = PARTS.map(() => []), goes: number[][] = PARTS.map(() => []), c = s.core!;
   for (let t = 0; t < c.length; t += 9) {
     const m: V = [(c[t] + c[t + 3] + c[t + 6]) / 3, (c[t + 1] + c[t + 4] + c[t + 7]) / 3, (c[t + 2] + c[t + 5] + c[t + 8]) / 3], mm = toReal(BONES, m);
     let low = Infinity, best = -1;
@@ -89,9 +89,9 @@ function layBones(): Specks[] {
     if (spinal(z, mm)) continue;
     if (z === SKULL && mm[1] > 1556) continue;
     for (let k = 0; k < 3; k++) cores[z].push(...toBody(toReal(BONES, [c[t + k * 3], c[t + k * 3 + 1], c[t + k * 3 + 2]]), z === SKULL));
-    when[z].push(orderOf(z, mm));
+    when[z].push(orderOf(z, mm)); goes[z].push(TURNS(s.layer[best]) ? 1 : 0);
   }
-  out.forEach((o, z) => { o.core = Float32Array.from(cores[z]); o.coreOrder = Float32Array.from(when[z]); });
+  out.forEach((o, z) => { o.core = Float32Array.from(cores[z]); o.coreOrder = Float32Array.from(when[z]); o.coreTurns = Uint8Array.from(goes[z]); });
   return (bones = out);
 }
 const FEW = Math.min(8000, PHONE_SPECKS / 12);
@@ -159,10 +159,17 @@ export function grownBody(chats: number, notes: number, whole = false): Body {
   let i = 0;
   const put = (p: V, z: number, d: number) => { pos.set(p, i * 3); lay.set(p, i * 3); zone[i] = z; far[i++] = d; };
 
-  const top = brainCloud(inBrain), crown: V = [0, HEAD[1] + K * 0.75, 0];
+  // It shows its outline and fills from one spot, like the brain on its own. With a body around it, it also has the stem it sits on.
+  const inStem = whole ? Math.round(inBrain * 0.075) : 0, top = growingBrain(inBrain - inStem, whole ? undefined : Math.max(FULL.brain, inBrain)), crown: V = [0, HEAD[1] + K * 0.75, 0];
   for (let k = 0; k < top.n; k++) {
     const [x, y, z] = [top.pos[k * 3], top.pos[k * 3 + 1], top.pos[k * 3 + 2]], p: V = [z * K * 1.08, y * K * 1.05 + HEAD[1], x * K * 1.04 + HEAD[2] - 0.03 * K];
     put(p, BRAIN, len(sub(p, crown)) * 0.8); lay.set([x, y, z], (i - 1) * 3); shade[i - 1] = top.shade[k];
+  }
+  if (inStem) {
+    const down = new Line(bent([[0, HEAD[1] - 0.24 * K, HEAD[2] + 0.12 * K], [0, HEAD[1] - 0.48 * K, HEAD[2] + 0.04 * K], [0, HEAD[1] - 0.74 * K, HEAD[2] - 0.1 * K], toBody([0, 1440, canalAt(1440)])], 40), 0, 0, 0);
+    const thick = (t: number) => K * (lerp(0.14, 0.075, t) + 0.045 * Math.exp(-(((t - 0.36) / 0.15) ** 2)));
+    const stem = scatter(inStem, 31, (r) => { const t = r(), s = down.at(t), a = r() * Math.PI * 2, R = thick(t) * Math.sqrt(r()); return { p: [R * Math.sin(a), s.p[1] + 0.03 * K * Math.cos(a), s.p[2] + R * Math.cos(a) * 1.05], s: 0.85 }; }, 0.9 * K);
+    for (let k = 0; k < inStem; k++) { const p: V = [stem.pos[k * 3], stem.pos[k * 3 + 1], stem.pos[k * 3 + 2]]; put(p, BRAIN, len(sub(p, crown)) * 0.8); lay.set([(p[2] - HEAD[2]) / K, (p[1] - HEAD[1]) / K, p[0] / K], (i - 1) * 3); shade[i - 1] = 0.85; }
   }
 
   // A pair of nerves leaves the cord at every joint. In the neck they run to the shoulders, further down round the sides.
@@ -195,11 +202,11 @@ export function grownBody(chats: number, notes: number, whole = false): Body {
   }
 
   // The bones and the organs, each as far as it has grown.
-  const from: V = [0, 0.6, -0.05], built: { z: number; s: Specks; till: number; keep: Int32Array }[] = [];
+  const turning: number[] = [], from: V = [0, 0.6, -0.05], built: { z: number; s: Specks; till: number; keep: Int32Array }[] = [];
   for (let z = SPINE; z < PARTS.length; z++) {
     const own = z === SPINE ? onBone : many[z]; if (!own) continue;
     const s = z > SPINE && z <= SKULL ? layBones()[z] : layOrgan(z), got = strew(z, s, own, till[z]), keep: number[] = [];
-    for (let k = 0; k < own; k++) { const j = got.from[k]; lie.set([s.face[j * 3], s.face[j * 3 + 1], s.face[j * 3 + 2], Math.max(0.15, s.speck[j * 3 + 2])], i * 4); const p: V = [got.at[k * 3], got.at[k * 3 + 1], got.at[k * 3 + 2]]; put(p, z, START + len(sub(p, from)) * 0.8); }
+    for (let k = 0; k < own; k++) { const j = got.from[k]; lie.set([s.face[j * 3], s.face[j * 3 + 1], s.face[j * 3 + 2], Math.max(0.15, s.speck[j * 3 + 2])], i * 4); const p: V = [got.at[k * 3], got.at[k * 3 + 1], got.at[k * 3 + 2]]; if (s.turns[j]) turning.push(i); put(p, z, START + len(sub(p, from)) * 0.8); }
     for (let j = 0; j < s.n; j++) if (s.order[j] <= till[z]) keep.push(j);
     built.push({ z, s, till: till[z], keep: Int32Array.from(keep) });
   }
@@ -207,14 +214,14 @@ export function grownBody(chats: number, notes: number, whole = false): Body {
   for (let k = 0; k < 9; k++) { const a = k * 2.4, pts: V[] = []; for (let j = 0; j <= 20; j++) { const t = (j / 20) * long, s = mid.at(t), R = wide(t) * (k % 3 ? 0.85 : 0.4), b = a + 0.5 * noise(t * 5, k * 7, 0); pts.push([s.p[0] + R * Math.cos(b), s.p[1], s.p[2] + R * Math.sin(b) * 0.9]); } w.run(pts, 0.005, 0.003, START, 0.02); }
 
   const total = built.reduce((s, b) => s + b.keep.length, 0), dust = { n: total, pos: new Float32Array(total * 3), speck: new Float32Array(total * 3), face: new Float32Array(total * 3), kind: new Float32Array(total), zone: new Uint8Array(total) };
-  const core: number[] = [], cores: { zone: number; from: number; to: number }[] = [];
+  const core: number[] = [], bent0 = new Uint8Array(total), bent1: number[] = [], cores: { zone: number; from: number; to: number }[] = [];
   let j = 0;
   // Once there are organs, the ribs become a cage you can look into.
   const open = many.some((k, z) => k && z > SKULL);
   for (const { z, s, till, keep } of built) {
     const thin = open && z === RIBS ? 0.42 : 1;
-    for (const k of keep) { const p: V = [s.pos[k * 3], s.pos[k * 3 + 1], s.pos[k * 3 + 2]]; dust.pos.set(p, j * 3); dust.face.set(s.face.subarray(k * 3, k * 3 + 3), j * 3); dust.speck.set([START + len(sub(p, from)) * 0.8, s.speck[k * 3 + 1], s.speck[k * 3 + 2] * thin], j * 3); dust.kind[j] = s.kind[k]; dust.zone[j++] = z; }
-    const start = core.length / 3; if (thin === 1) for (let t = 0; t < s.coreOrder.length; t++) if (s.coreOrder[t] <= till) for (let k = 0; k < 9; k++) core.push(s.core[t * 9 + k]);
+    for (const k of keep) { const p: V = [s.pos[k * 3], s.pos[k * 3 + 1], s.pos[k * 3 + 2]]; dust.pos.set(p, j * 3); dust.face.set(s.face.subarray(k * 3, k * 3 + 3), j * 3); dust.speck.set([START + len(sub(p, from)) * 0.8, s.speck[k * 3 + 1], s.speck[k * 3 + 2] * thin], j * 3); dust.kind[j] = s.kind[k]; bent0[j] = s.turns[k]; dust.zone[j++] = z; }
+    const start = core.length / 3; if (thin === 1) for (let t = 0; t < s.coreOrder.length; t++) if (s.coreOrder[t] <= till) { for (let k = 0; k < 9; k++) core.push(s.core[t * 9 + k]); const on = s.coreTurns[t] ?? 0; bent1.push(on, on, on); }
     cores.push({ zone: z, from: start, to: core.length / 3 });
   }
 
@@ -229,14 +236,14 @@ export function grownBody(chats: number, notes: number, whole = false): Body {
   const parts: Part[] = [];
   for (let z = 0; z < PARTS.length && inBack; z++) {
     if (!many[z]) continue;
-    const twist = TWIST[z] && { ...TWIST[z], at: sub(TWIST[z].at, heart) }, lo: V = [Infinity, Infinity, Infinity], hi: V = [-Infinity, -Infinity, -Infinity], own = built.find((b) => b.z === z);
-    const see = (a: Float32Array, k: number) => { let p: V = [a[k * 3], a[k * 3 + 1], a[k * 3 + 2]]; if (twist) p = twisted(p, twist, twist.by); for (let c = 0; c < 3; c++) { lo[c] = Math.min(lo[c], p[c]); hi[c] = Math.max(hi[c], p[c]); } };
-    if (own) { let at = 0; for (const b of built) { if (b === own) break; at += b.keep.length; } own.keep.forEach((k, q) => { if (own.s.own[k]) see(dust.pos, at + q); }); } else for (let k = 0; k < n; k++) if (zone[k] === z) see(pos, k);
+    const twist = TWIST[z] && { ...TWIST[z], at: sub(TWIST[z].at, heart), shoulder: sub(TWIST[z].shoulder, heart), elbow: sub(TWIST[z].elbow, heart) }, lo: V = [Infinity, Infinity, Infinity], hi: V = [-Infinity, -Infinity, -Infinity], own = built.find((b) => b.z === z);
+    const see = (a: Float32Array, k: number) => { let p: V = [a[k * 3], a[k * 3 + 1], a[k * 3 + 2]]; if (twist) p = opened(p, twist); for (let c = 0; c < 3; c++) { lo[c] = Math.min(lo[c], p[c]); hi[c] = Math.max(hi[c], p[c]); } };
+    if (own) { let at = 0; for (const b of built) { if (b === own) break; at += b.keep.length; } own.keep.forEach((_, q) => { see(dust.pos, at + q); }); } else for (let k = 0; k < n; k++) if (zone[k] === z) see(pos, k);
     parts.push({ zone: z, key: PARTS[z].key, name: PARTS[z].name, mid: [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2], tall: hi[1] - lo[1], wide: Math.max(hi[0] - lo[0], hi[2] - lo[2]), n: many[z], twist });
   }
-  const crowd = Math.max(inBrain, inCord * 0.8, Math.min(inBack, 14000) * 0.5, 400);
+  const turned = new Set(turning), crowd = Math.max(inBrain, inCord * 0.8, Math.min(inBack, 14000) * 0.5, 400);
   let reach = 0; for (const d of far) reach = Math.max(reach, d); for (let k = 0; k < fibres.n; k++) reach = Math.max(reach, fibres.m[k * 4 + 1]);
-  const body: Body = { n, pos, shade, gap: Math.min(whole ? 0.021 : 1, (2.75 / Math.sqrt(crowd)) * 0.37 * 1.5), along: far, reach, strands: fibres, dust, core: hull.length ? hull : undefined, cores, trunk, lay, lie, mirror: 0, tall: high - low, wide: round * 2, deep: round, zone, parts, heart };
+  const body: Body = { n, pos, shade, gap: Math.min(whole ? 0.021 : 1, (2.75 / Math.sqrt(crowd)) * 0.37 * 1.5), along: far, reach, strands: fibres, dust, core: hull.length ? hull : undefined, cores, trunk, lay, lie, mirror: 0, tall: high - low, wide: round * 2, deep: round, zone, turns: { at: Uint8Array.from({ length: n }, (_, k) => (turned.has(k) ? 1 : 0)), dust: bent0, core: Uint8Array.from(bent1) }, parts, heart, rim: top.rim, stalk: inStem ? [top.n, inBrain] : undefined };
   store(key, body);
   return body;
 }
@@ -248,17 +255,21 @@ export function closeUp(part: Part, body: Body): CloseUp | null { const job = cl
 export function* closeUpJob(part: Part, body: Body): Generator<void, CloseUp | null> {
   const spec = PARTS[part.zone], m: Place | undefined = spec.model, s = m && scanOf(m.file); if (!m || !s || !body.heart) return null;
   const { tint, bright } = inks(m.file), rnd = random(17), k = part.zone === SKULL, side = spec.flip ? -1 : 1, rest = TWIST[part.zone], heart = body.heart;
-  const step = Math.max(1, Math.ceil(s.n / PHONE_SPECKS)), many = Math.ceil(s.n / step), out = { n: many, pos: new Float32Array(many * 3), face: new Float32Array(many * 3), speck: new Float32Array(many * 3), kind: new Float32Array(many), core: undefined as Float32Array | undefined };
+  const step = Math.max(1, Math.ceil(s.n / PHONE_SPECKS)), list: number[] = []; for (let i = 0; i < s.n; i += step) if (!rest || s.layer[i] === 0) list.push(i);
+  const many = list.length, out = { n: many, pos: new Float32Array(many * 3), face: new Float32Array(many * 3), speck: new Float32Array(many * 3), kind: new Float32Array(many), core: undefined as Float32Array | undefined };
   // The hand's own model shows the palm. Here it starts at rest, like the one in the body.
   const place = (x: number, y: number, z: number): V => { const mm = toReal(m, [x, y, z]); let p = toBody([mm[0] * side, mm[1], mm[2]], k); if (rest) p = twisted(p, rest, -rest.by); return sub(p, heart); };
   const way = (x: number, y: number, z: number): V => { const v = turnBy(m, [x, y, z]); v[0] *= side; return rest ? sub(twisted(add(rest.at, v), rest, -rest.by), rest.at) : v; };
-  for (let j = 0, i = 0; j < many; j++, i += step) {
-    if (j % 1500 === 1499) yield;
+  for (let j = 0; j < many; j++) {
+    const i = list[j]; if (j % 1500 === 1499) yield;
     out.pos.set(place(s.pos[i * 3], s.pos[i * 3 + 1], s.pos[i * 3 + 2]), j * 3); out.face.set(way(s.face[i * 3], s.face[i * 3 + 1], s.face[i * 3 + 2]), j * 3);
     out.speck.set([0, 0.55 + 0.35 * rnd(), s.tone[i] * bright(i) * (rest ? 1.45 : 1)], j * 3); out.kind[j] = rnd() < 0.3 + 0.7 * tint(i) ? 3 : 2;
   }
-  // A hand fills the window, so its forearm is gone before the top of it.
-  if (rest) { const from = part.mid[1] + part.tall / 2 - part.tall * 0.03; for (let j = 0; j < many; j++) out.speck[j * 3 + 2] *= 1 - soft((out.pos[j * 3 + 1] - from) / (part.tall * 0.2)); }
-  if (s.core) { out.core = new Float32Array(s.core.length); for (let i = 0; i < s.core.length; i += 3) { if (i % 9000 === 8997) yield; out.core.set(place(s.core[i], s.core[i + 1], s.core[i + 2]), i); } }
+  // Its forearm belongs to the arm, so what hides things there is left out as well.
+  if (s.core) {
+    const c = s.core, keep: number[] = []; for (let i = 0; i < c.length; i += 9) if (!rest || [0, 3, 6].every((k) => toReal(m, [c[i + k], c[i + k + 1], c[i + k + 2]])[1] < 812)) keep.push(i);
+    out.core = new Float32Array(keep.length * 9);
+    for (let t = 0; t < keep.length; t++) { if (t % 1000 === 999) yield; for (let k = 0; k < 9; k += 3) out.core.set(place(c[keep[t] + k], c[keep[t] + k + 1], c[keep[t] + k + 2]), t * 9 + k); }
+  }
   return out;
 }

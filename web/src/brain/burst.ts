@@ -1,3 +1,4 @@
+import { POSED } from "./limbs.ts";
 import { Vector4 } from "three";
 import { PARTS, SKULL, spin } from "./anatomy.ts";
 import type { V } from "./bodies.ts";
@@ -27,7 +28,7 @@ const soft = (x: number) => { const t = Math.max(0, Math.min(1, x)); return t * 
  * `burst(zone, p)` is how far a point of a part is from its place now. `carried(note, p)` is the same for a point of a connection:
  * it goes along with the part its entry is in.
  */
-export const BURST = /* glsl */ `
+export const BURST = /* glsl */ `${POSED}
   uniform float uCarry, uFling; uniform vec4 uApart[${PARTS.length}], uMids[${PARTS.length}], uTumble[${PARTS.length}];
   vec3 burst(float zone, vec3 p) {
     if (zone < -.5) return vec3(0.); int i = int(zone + .5); vec4 o = uApart[i], t = uTumble[i]; vec3 a = p - uMids[i].xyz, b = a;
@@ -41,7 +42,9 @@ export const BURST = /* glsl */ `
     return normalize(h + 1.3 * normalize(q * vec3(1., .6, 1.) + .001)) * uFling * (.12 + 1.5 * pow(far, 5.));
   }`;
 export const CARRIED = /* glsl */ `${BURST}
-  vec3 carried(float part, vec3 p) { return uCarry * burst(floor(part * 255. + .5) - 1., p); }`;
+  vec3 carried(float part, vec3 p) { float z = floor(part * 255. + .5) - 1.; return uCarry * (z > 99.5 ? posed(int(z - 99.5), p) - p : burst(z, p)); }
+  // A line from one bone to another goes with the first at its start and with the second at its end.
+  vec3 borne(float a, float b, float s, vec3 p) { return abs(a - b) < .002 ? carried(a, p) : mix(carried(a, p), carried(b, p), s); }`;
 
 /** How far each part turns over while it flies, as an angle, and the axis it turns about. The large ones hardly do. */
 const TURNS: Record<string, number> = { arms: 0, legs: 0.05, spine: 0.1, ribs: 0.14, skull: 0.4, brain: 0.5, lefthand: 0.5, righthand: 0.5, leftfoot: 0.45, rightfoot: 0.45 };

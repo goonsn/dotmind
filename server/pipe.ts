@@ -29,11 +29,14 @@ export function call(path: string, body?: unknown, timeout = 60_000): Promise<{ 
 }
 export const running = () => call("/api/state", undefined, 1500).then((r) => r.ok, () => false);
 
+/** The app itself. On a Mac the record runs in a helper, which can't be started on its own. */
+export const program = () => (process.platform === "darwin" && process.env.DOTMIND_APP) || process.execPath;
+
 /** How another program starts the bridge. Inside the app, its own runtime plays the part of Node. */
 export function bridge(): { command: string; args: string[]; env?: Record<string, string> } {
   const inApp = !!process.versions.electron;
   return {
-    command: process.execPath,
+    command: program(),
     args: [join(import.meta.dirname, inApp ? "mcp.js" : "mcp.ts")],
     ...(inApp && { env: { ELECTRON_RUN_AS_NODE: "1" } }),
   };

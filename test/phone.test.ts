@@ -14,7 +14,8 @@ import { LOCAL, isLocal, rename } from "../shared/ids.ts";
 
 const homes: string[] = [], open: Host[] = [], stores: Store[] = [];
 after(() => { for (const p of open) p.close(); for (const s of stores) s.close(); for (const h of homes) rmSync(h, { recursive: true, force: true }); });
-let port = 48100 + Math.floor(Math.random() * 800) * 10;
+// Below 49152: Windows hands out the ports above that to any program that asks.
+let port = 30000 + Math.floor(Math.random() * 1600) * 10;
 
 /** Keys that stay in the test. */
 const keys = () => { let kept = ""; return { load: () => kept, save: (t: string) => { kept = t; } }; };
@@ -46,10 +47,12 @@ function pair() {
       return { status: r.status, bytes: out };
     },
     find: async (text) => wire.off ? [] : new Promise((ok) => {
-      const s = createSocket("udp4"), got: { from: string; text: string }[] = [];
-      s.on("message", (m, f) => got.push({ from: f.address, text: m.toString() }));
-      s.send(text, at, "127.0.0.1");
-      setTimeout(() => { s.close(); ok(got); }, 250);
+      const s = createSocket("udp4"), got: { from: string; text: string }[] = [], end = () => { clearTimeout(late); clearInterval(again); s.close(); ok(got); };
+      // A busy computer may need longer than usual to answer.
+      const late = setTimeout(end, 2000);
+      s.on("message", (m, f) => { got.push({ from: f.address, text: m.toString() }); if (got.length === 1) setTimeout(end, 50); });
+      const call = () => s.send(text, at, "127.0.0.1"), again = setInterval(call, 200);
+      call();
     }),
   };
   const mine = new Store(":memory:"), events: { type: string; data: any }[] = [];

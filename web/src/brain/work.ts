@@ -7,7 +7,7 @@ import { type Body, bodyOf, finder, nearest, random } from "./bodies.ts";
 import { type CloseUp, closeUpJob, grownBody, grownNeeds, type Part } from "./grown.ts";
 import { ground } from "./ground.ts";
 import { order } from "./pour.ts";
-import { fetchScan, ready } from "./scans.ts";
+import { fetchScan, needs, ready } from "./scans.ts";
 import { PARTS } from "./anatomy.ts";
 import { ranks, streams, type Streams } from "./streams.ts";
 import { direct, joined, tracts } from "./tracts.ts";
@@ -21,7 +21,7 @@ export interface Lay { data: BrainData; folders: Folder[]; sight: Sight; pass: U
 export interface Made { body: Body; near: Int32Array | null; rows: Uint32Array | null }
 
 /** Makes sure the files a body needs are here. */
-export async function gather(w: Want) { await Promise.all(("name" in w ? [w.name] : grownNeeds(w.chats, w.notes, w.whole)).filter((k) => !ready(k)).map(fetchScan)); }
+export async function gather(w: Want) { await Promise.all(("name" in w ? needs(w.name) : grownNeeds(w.chats, w.notes, w.whole)).filter((k) => !ready(k)).map(fetchScan)); }
 export const bodyFor = (w: Want) => ("name" in w ? bodyOf(w.name, w.n, w.more) : grownBody(w.chats, w.notes, w.whole));
 export function* made(w: Want): Generator<void, Made> { const body = bodyFor(w); yield; const near = nearest(body); yield; return { body, near, rows: body.dust.n ? order(body.dust.pos) : null }; }
 

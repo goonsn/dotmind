@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { PARTS } from "../web/src/brain/anatomy.ts";
+import { ARMS, LEFT_HAND, opened, PARTS, RIGHT_HAND, shut, TWIST } from "../web/src/brain/anatomy.ts";
 import { grownBody } from "../web/src/brain/bodies.ts";
 import { AWAY, Burst, OPENED } from "../web/src/brain/burst.ts";
 import { keep, read, SCANNED } from "../web/src/brain/scans.ts";
+import "./folds.ts";
 
 for (const n of SCANNED) { const f = readFileSync(new URL(`../web/public/scans/${n}.bin`, import.meta.url)); keep(n, read(f.buffer.slice(f.byteOffset, f.byteOffset + f.length))); }
 const body = grownBody(5000, 360, true), open = () => { const b = new Burst(); b.settleIn(body.parts!); b.on = true; b.step(9, true, true, -1); return b; };
@@ -53,4 +54,13 @@ test("every organ and bone keeps its own proportions in the body", () => {
 test("the organ that is opened goes home, and the others stay out", () => {
   const b = open(); for (let i = 0; i < 90; i++) b.step(1 / 60, false, true, 12);
   assert.ok(Math.hypot(...b.of(12, 0.3, 0.4, 0.1)) < 1e-6 && Math.hypot(...b.of(13, 0.3, 0.4, 0.1)) > 0.5);
+});
+test("both bones of a forearm are the arm's, and a hand ends at its wrist", () => {
+  const z = body.dust.zone!, low = (part: number) => { let y = Infinity, top = -Infinity; for (let i = 0; i < body.dust.n; i++) if (z[i] === part) { y = Math.min(y, body.dust.pos[i * 3 + 1]); top = Math.max(top, body.dust.pos[i * 3 + 1]); } return [y, top]; };
+  for (const hand of [LEFT_HAND, RIGHT_HAND]) assert.ok(low(hand)[1] < low(ARMS)[0] + 0.05, "nothing of a hand reaches up the arm");
+  const t = body.turns!; let some = 0; assert.equal(t.dust.length, body.dust.n); assert.equal(t.at.length, body.n); assert.equal(t.core.length, body.core!.length / 3);
+  t.dust.forEach((on, i) => { if (on) { some++; assert.equal(z[i], ARMS); } }); assert.ok(some > 500); t.at.forEach((on, i) => { if (on) assert.equal(body.zone![i], ARMS); });
+});
+test("a hand that was opened goes back to where it was", () => {
+  for (const hand of [LEFT_HAND, RIGHT_HAND]) for (const p of [[0.6, 0.2, 0.1], [-0.4, 0.9, -0.2]] as [number, number, number][]) shut(opened(p, TWIST[hand]), TWIST[hand]).forEach((v, i) => assert.ok(Math.abs(v - p[i]) < 1e-6));
 });

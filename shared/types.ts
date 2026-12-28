@@ -67,6 +67,8 @@ export interface Filter {
   part?: string;
   /** What that part is made of, seen even closer. */
   small?: string;
+  /** What you came through to get there, for the way back. */
+  via?: string;
 }
 
 export type Dim = "folder" | "year" | "month" | "week" | "day" | "weekday" | "hour" | "source" | "speaker" | "tag";
@@ -107,12 +109,15 @@ export interface BrainData {
 export const SPEAKERS: Speaker[] = ["me", "ai", "other"];
 
 /** Sources that are talks with an assistant. Everything else is the person's own: notes, documents and files. */
-export const CHATS = ["claude-code", "codex", "chatgpt", "claude", "assistant"];
+export const CHATS = ["claude-code", "codex", "chatgpt", "claude", "gemini", "gemini-cli", "antigravity", "assistant"];
 export const SOURCE_NAMES: Record<string, string> = {
   "claude-code": "Claude Code",
   codex: "Codex",
   chatgpt: "ChatGPT",
   claude: "Claude",
+  gemini: "Gemini",
+  "gemini-cli": "Gemini CLI",
+  antigravity: "Antigravity",
   folder: "Notes folder",
   file: "Files",
   written: "Written here",

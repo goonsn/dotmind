@@ -5,6 +5,7 @@ import { Switch } from "../ui.tsx";
 import { PHONE } from "../device.ts";
 import { Devices } from "../devices.tsx";
 import { OneFile } from "../one-file.tsx";
+import { usePaste } from "../intro.tsx";
 import { AutoSave } from "./auto-save.tsx";
 
 interface Req { id: number; at: number; agent: string; tool: string; detail: string; entries: number }
@@ -21,7 +22,8 @@ export function Connections() {
   useEffect(() => { void detect(); api("requests").then(setLog).catch(() => setLog([])); }, [s]);
   const read = (on: boolean) => { set({ asked: "" }); api("setting", { key: "reading", value: on ? "on" : "off" }).catch(fail); };
   const link = (on: boolean) => { setLinking(true); api(on ? "link" : "unlink", {}).then(() => { toast(on ? "Connected. Start a new Claude Code session to use it." : "Disconnected"); void detect(); }).catch(fail).finally(() => setLinking(false)); };
-  const config = found && JSON.stringify({ mcpServers: { dotmind: { ...found.mcp, env: { ...found.mcp.env, DOTMIND_KEEP: "1" } } } }, null, 2);
+  const google = (app: "antigravity" | "gemini-cli", on: boolean) => { setLinking(true); api("google/link", { app, on }).then(() => { toast(on ? `Connected. Start ${app === "antigravity" ? "Antigravity" : "Gemini CLI"} again to use it.` : "Disconnected"); void detect(); }).catch(fail).finally(() => setLinking(false)); };
+  const g = found?.google, config = usePaste();
   const copy = (t: string, what: string) => navigator.clipboard.writeText(t).then(() => toast(`${what} copied`), () => toast("The clipboard is blocked here."));
   return (
     <section className="view">
@@ -46,10 +48,19 @@ export function Connections() {
         <h2>Assistants</h2>
         <ul className="sources-list">
           {found?.claude && <li><div><b>Claude in this window</b><p>{s.claude.in ? `Signed in${s.claude.plan && ` on Claude ${s.claude.plan}`}. Pick it at the bottom of the chat.` : "Answers in the chat, on your own plan."}</p></div>{!s.claude.in && <SignIn />}</li>}
+          {g?.agy && <li><div><b>Gemini in this window</b><p>{s.gemini.in ? "Signed in to Google. Pick it at the bottom of the chat." : "Answers in the chat, on your own Google account."}</p></div>{!s.gemini.in && <SignIn who="gemini" />}</li>}
           <li>
             <div><b>Claude Code</b><p>{!found ? "Looking" : !found.claude ? "Not installed on this computer." : found.claudeLinked ? "Can look things up here, in every project." : "Lets Claude Code look things up here, and saves its chats. It adds Dotmind to your Claude Code settings."}</p></div>
             {found?.claude && <button className={found.claudeLinked ? "line" : "solid"} disabled={linking} onClick={() => link(!found.claudeLinked)}>{linking ? "One moment" : found.claudeLinked ? "Disconnect" : "Connect"}</button>}
           </li>
+          <li>
+            <div><b>Antigravity</b><p>{!g ? "Looking" : !g.antigravity ? "Google's app for Gemini. Not installed on this computer." : g.antigravityLinked ? "Can look things up here, and saves its chats." : "Lets Antigravity look things up here, and saves its chats. It adds Dotmind to your Antigravity settings."}</p></div>
+            {g?.antigravity && <button className={g.antigravityLinked ? "line" : "solid"} disabled={linking} onClick={() => google("antigravity", !g.antigravityLinked)}>{g.antigravityLinked ? "Disconnect" : "Connect"}</button>}
+          </li>
+          {g?.geminiCli && <li>
+            <div><b>Gemini CLI</b><p>{g.geminiCliLinked ? "Can look things up here, and its chats are saved." : "Lets Gemini CLI look things up here, and saves its chats."}</p></div>
+            <button className={g.geminiCliLinked ? "line" : "solid"} disabled={linking} onClick={() => google("gemini-cli", !g.geminiCliLinked)}>{g.geminiCliLinked ? "Disconnect" : "Connect"}</button>
+          </li>}
           <li><div><b>Cursor, Windsurf and others</b><p>Paste this into the app's MCP settings. It is asked to save its chats here too.</p></div><button className="line" disabled={!config} onClick={() => copy(config!, "Settings")}>Copy settings</button></li>
           <li><div><b>Codex</b><p>Run one command in a terminal.</p></div><button className="line" disabled={!found} onClick={() => copy(`codex mcp add dotmind ${Object.entries(found!.mcp.env ?? {}).map(([k, v]) => `--env ${k}=${v} `).join("")}-- "${found!.mcp.command}" "${found!.mcp.args[0]}"`, "Command")}>Copy command</button></li>
         </ul>

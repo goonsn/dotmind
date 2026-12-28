@@ -5,12 +5,14 @@ import { unzipSync, strFromU8 } from "fflate";
 import type { Speaker } from "../shared/types.ts";
 import { fileLoose } from "./organise.ts";
 import type { Store } from "./store.ts";
+import { fromHtml, fromJson, isTakeout, talksOf } from "./takeout.ts";
 
 export type Progress = (p: { source: string; done: number; total: number; kept: number }) => void;
 
 const home = homedir();
 export const CLAUDE_CODE_DIR = join(process.env.CLAUDE_CONFIG_DIR ?? join(home, ".claude"), "projects");
 export const CODEX_DIR = join(process.env.CODEX_HOME ?? join(home, ".codex"), "sessions");
+export const GEMINI_CHATS = join(process.env.GEMINI_CLI_HOME ?? home, ".gemini", "tmp");
 
 /** Reads a file line by line from a byte offset, without holding it all. Returns the offset after the last full line. */
 async function eachLine(path: string, from: number, fn: (line: string) => void): Promise<number> {
@@ -178,6 +180,54 @@ async function readCodex(store: Store, path: string, mtime: number): Promise<num
   return kept;
 }
 
+// ---- Gemini CLI ----
+
+/** One chat is one file: a line for each message, or in older versions the whole chat as one piece. */
+async function readGemini(store: Store, path: string, mtime: number): Promise<number> {
+  const whole = path.endsWith(".json"), seen = whole ? null : store.cursor(path);
+  const s: { id: string; prompt: string; reply: { key: string; ts: number; text: string } | null } = seen?.state ?? { id: "", prompt: "", reply: null };
+  const out: { speaker: Speaker; key: string; ts: number; text: string }[] = [];
+  const flush = () => { if (s.reply) out.push({ speaker: "ai", ...s.reply }); s.reply = null; };
+  const take = (m: any) => {
+    if (m?.sessionId && !s.id) s.id = String(m.sessionId);
+    if (!m?.id || (m.type !== "user" && m.type !== "gemini")) return;
+    const text = (typeof m.content === "string" ? m.content : [m.content].flat().map((p: any) => (typeof p === "string" ? p : p?.thought ? "" : p?.text ?? "")).filter(Boolean).join("\n\n")).trim();
+    const ts = Date.parse(m.timestamp);
+    if (!text || !ts) return;
+    if (m.type === "user") {
+      const words = cleanPrompt(text);
+      if (!words) return;
+      if (s.prompt !== m.id) flush();
+      s.prompt = m.id;
+      out.push({ speaker: "me", key: m.id, ts, text: words });
+    } else s.reply = { key: `${s.prompt || m.id}:reply`, ts, text };
+  };
+  let offset = 0;
+  if (whole) {
+    const j = JSON.parse(readFileSync(path, "utf8"));
+    if (j.kind !== "subagent") { take(j); (j.messages ?? []).forEach(take); }
+  } else offset = await eachLine(path, seen?.offset ?? 0, (line) => { try { take(JSON.parse(line)); } catch { /* half a line */ } });
+  const waits = !!s.reply && Date.now() - mtime <= 120_000;
+  if (!waits) flush();
+
+  let kept = 0;
+  store.tx(() => {
+    if (out.length) {
+      let cwd = "";
+      try { cwd = readFileSync(join(path, "..", "..", ".project_root"), "utf8").trim(); } catch { /* older versions don't say */ }
+      const threadId = store.thread("gemini-cli", s.id || basename(path).replace(/\.jsonl?$/, "")), row = store.threadRow(threadId)!;
+      const first = out.find((o) => o.speaker === "me")?.text;
+      if (!row.title && first) store.titleThread(threadId, first.replace(/\s+/g, " ").slice(0, 80));
+      const project = cwd && row.auto ? projectOf(cwd, {}) : null, folderId = project ? store.makeFolder(project, "Dotmind") : row.folder_id;
+      if (folderId !== row.folder_id) store.fileThread(threadId, folderId, true);
+      for (const o of out) if (store.add({ source: "gemini-cli", sourceId: o.key, threadId, speaker: o.speaker, author: o.speaker === "me" ? "You" : "Gemini", ts: o.ts, text: o.text, folderId })?.fresh) kept++;
+    }
+    store.setCursor(path, offset, waits ? 0 : mtime, whole ? {} : s);
+  });
+  return kept;
+}
+const geminiFiles = () => findFiles(GEMINI_CHATS, [".jsonl", ".json"], 3).filter((p) => /[\\/]chats[\\/]session-[^\\/]+$/.test(p));
+
 // ---- a folder of notes ----
 
 export interface FollowedFolder { path: string; whose: Speaker }
@@ -234,7 +284,7 @@ export function noteLinks(files: { id: number; path: string }[]): Map<number, nu
 
 export function obsidianVaults(): string[] {
   try {
-    const conf = join(process.env.APPDATA ?? join(home, ".config"), "obsidian", "obsidian.json");
+    const conf = join(process.env.APPDATA ?? (process.platform === "darwin" ? join(home, "Library", "Application Support") : join(home, ".config")), "obsidian", "obsidian.json");
     return Object.values(JSON.parse(readFileSync(conf, "utf8")).vaults as Record<string, { path: string }>).map((v) => v.path).filter((p) => existsSync(p));
   } catch { return []; }
 }
@@ -248,7 +298,7 @@ const agentFiles = (dir: string) => findFiles(dir, [".jsonl"], 5)
 export function detect() {
   const claude = agentFiles(CLAUDE_CODE_DIR);
   const codex = agentFiles(CODEX_DIR);
-  return { claudeCode: claude.length, codex: codex.length, vaults: obsidianVaults().map((path) => ({ path, notes: findFiles(path, [".md"]).length })) };
+  return { claudeCode: claude.length, codex: codex.length, gemini: geminiFiles().length, vaults: obsidianVaults().map((path) => ({ path, notes: findFiles(path, [".md"]).length })) };
 }
 
 export const followed = (store: Store): FollowedFolder[] => JSON.parse(store.setting("follow", "[]"));
@@ -263,6 +313,7 @@ export async function catchUp(store: Store, progress?: Progress): Promise<number
   };
   if (store.setting("live:claude-code") === "on") for (const p of agentFiles(CLAUDE_CODE_DIR)) offer("claude-code", p, (m) => readClaudeCode(store, p, m));
   if (store.setting("live:codex") === "on") for (const p of agentFiles(CODEX_DIR)) offer("codex", p, (m) => readCodex(store, p, m));
+  if (store.setting("live:gemini-cli") === "on") for (const p of geminiFiles()) offer("gemini-cli", p, (m) => readGemini(store, p, m));
   for (const f of followed(store)) for (const p of findFiles(f.path, [".md", ".txt"])) offer("folder", p, (m) => readNoteFile(store, f, p, m));
 
   // Newest first, so something appears at once on a long first import.
@@ -364,12 +415,15 @@ function keepTalks(store: Store, source: string, author: string, talks: Talk[]):
 }
 
 /** Takes an export or a plain file. Zips are opened and each readable file inside is tried. */
-const zips = new Map<string, boolean>();
-export interface Export { path: string; name: string; at: number; key: string }
+export type Origin = "claude" | "chatgpt" | "gemini";
+const zips = new Map<string, Origin | null>();
+/** Google names the folders in the person's own language, but never Gemini. */
+const GEMINI_FILE = /gemini[^\\/]{0,24}[\\/][^\\/]{1,80}\.(?:html|json)$/i;
+export interface Export { path: string; name: string; at: number; key: string; from: Origin }
 /** Where exports turn up: Downloads, and wherever the last file handed over came from. */
 const exportDirs = (store: Store) => process.env.DOTMIND_DOWNLOADS ? [process.env.DOTMIND_DOWNLOADS] : [...new Set([join(home, "Downloads"), store.setting("exportDir")].filter(Boolean))];
-/** Exports from Claude that the browser saved. Until someone presses Import, only the list of names at a zip's end is looked at. */
-export function claudeExports(store: Store, dirs = exportDirs(store)): Export[] {
+/** Exports that the browser saved. Until someone presses Import, only the list of names at a zip's end is looked at. */
+export function waitingExports(store: Store, dirs = exportDirs(store)): Export[] {
   const files = dirs.flatMap((dir) => { try { return readdirSync(dir).filter((n) => /\.zip$/i.test(n)).map((name) => ({ dir, name })); } catch { return []; } });
   const done = new Set(JSON.parse(store.setting("exports", "[]")) as string[]);
   return files.flatMap(({ dir, name }) => {
@@ -381,9 +435,10 @@ export function claudeExports(store: Store, dirs = exportDirs(store)): Export[] 
         try { readSync(fd, buf, 0, n, st.size - n); } finally { closeSync(fd); }
         const list = buf.toString("latin1");
         // ChatGPT's has a list of chats too, but always comes with a page to read them in.
-        zips.set(key, /conversations(?:-\d+)?\.json/.test(list) && !/chat\.html/.test(list));
+        zips.set(key, /conversations(?:-\d+)?\.json/.test(list) ? (/chat\.html/.test(list) ? "chatgpt" : "claude") : /takeout/i.test(name) && /gemini[^\\/]{0,24}[\\/][^\\/\0]{1,80}\.(?:html|json)/i.test(list) ? "gemini" : null);
       }
-      return zips.get(key) ? [{ path, name, at: st.mtimeMs, key }] : [];
+      const from = zips.get(key);
+      return from ? [{ path, name, at: st.mtimeMs, key, from }] : [];
     } catch { return []; }
   }).sort((a, b) => b.at - a.at);
 }
@@ -394,11 +449,24 @@ function chatLinks(data: any): Link[] {
   return data.data_files.filter((f: any) => f?.category === "conversations" && /^https:\/\/claude\.ai\/export\//.test(f.export_url)).map((f: any) => ({ name: String(f.filename ?? "conversations.zip"), url: f.export_url }));
 }
 
+function keepGemini(store: Store, all: Parameters<typeof talksOf>[0]) {
+  const kept = keepTalks(store, "gemini", "Gemini", talksOf(all));
+  fileLoose(store);
+  return { kept, what: "Gemini chats" };
+}
+
 export function takeFile(store: Store, name: string, bytes: Uint8Array, ts = Date.now()): { kept: number; what: string; links?: Link[] } {
   const ext = extname(name).toLowerCase();
   if (ext === ".zip") {
-    const files = unzipSync(bytes, { filter: (f) => /\.(json|md|txt)$/i.test(f.name) && f.originalSize < 800_000_000 });
+    const files = unzipSync(bytes, { filter: (f) => (/\.(json|md|txt)$/i.test(f.name) || GEMINI_FILE.test(f.name)) && f.originalSize < 800_000_000 });
     const chats = Object.keys(files).filter((n) => /(^|\/)conversations(-\d+)?\.json$/.test(n));
+    const google = Object.keys(files).filter((n) => GEMINI_FILE.test(n));
+    if (!chats.length && google.length) {
+      const all = google.flatMap((n) => { const text = strFromU8(files[n]); if (/\.html$/i.test(n)) return fromHtml(text); try { const j = JSON.parse(text); return Array.isArray(j) ? fromJson(j) : []; } catch { return []; } });
+      if (!all.length) throw new Error(`${name} has no Gemini chats in it. In Google Takeout, tick “My Activity” and in there only “Gemini Apps”.`);
+      return keepGemini(store, all);
+    }
+    if (!chats.length && /takeout/i.test(name)) throw new Error(`${name} has no Gemini chats in it. In Google Takeout, tick “My Activity” and in there only “Gemini Apps”.`);
     const names = chats.length ? chats : Object.keys(files).filter((n) => /\.(md|txt)$/i.test(n));
     if (!names.length) throw new Error(`${name} has no chats or notes in it that I can read.`);
     const parts = names.map((n) => takeFile(store, n, files[n], ts));
@@ -415,7 +483,16 @@ export function takeFile(store: Store, name: string, bytes: Uint8Array, ts = Dat
     const list = Array.isArray(data) ? data : [data];
     if (list[0]?.mapping) { const kept = keepTalks(store, "chatgpt", "ChatGPT", chatgptTalks(list)); fileLoose(store); return { kept, what: "ChatGPT chats" }; }
     if (list[0]?.chat_messages) { const kept = keepTalks(store, "claude", "Claude", claudeTalks(list)); fileLoose(store); return { kept, what: "Claude chats" }; }
-    throw new Error(`${name} is not a ChatGPT or Claude export.`);
+    if (isTakeout(list)) {
+      const all = fromJson(list);
+      if (all.length) return keepGemini(store, all);
+    }
+    throw new Error(`${name} is not a ChatGPT, Claude or Gemini export.`);
+  }
+  if (ext === ".html") {
+    const all = fromHtml(strFromU8(bytes));
+    if (!all.length) throw new Error(`${name} has no Gemini chats in it that I can read.`);
+    return keepGemini(store, all);
   }
   if ([".md", ".txt", ".markdown"].includes(ext)) {
     const text = strFromU8(bytes);

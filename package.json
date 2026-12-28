@@ -11,6 +11,7 @@
     "start": "npm run build && electron .",
     "build": "vite build web && node app/build.mjs",
     "dist": "node app/latest.mjs clear && npm run build && electron-builder --win && node app/latest.mjs",
+    "dist:mac": "node app/latest.mjs mac clear && npm run build && electron-builder --mac --publish never && node app/latest.mjs mac",
     "phone": "node phone/build.mjs && node phone/apk.mjs",
     "serve": "node server/main.ts --port 4747",
     "dev": "vite web",
@@ -66,6 +67,33 @@
       "createDesktopShortcut": true,
       "deleteAppDataOnUninstall": false,
       "artifactName": "Dotmind-Setup.${ext}"
+    },
+    "mac": {
+      "icon": "app/icon-mac.png",
+      "category": "public.app-category.productivity",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "identity": "-",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "artifactName": "Dotmind-mac-${arch}.${ext}",
+      "extendInfo": {
+        "NSLocalNetworkUsageDescription": "Dotmind looks for your phone and your other computers on the same Wi-Fi when you ask it to."
+      }
     }
   }
 }

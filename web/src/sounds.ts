@@ -13,6 +13,8 @@ export const SOUNDS = {
   dots: { at: 13.6, long: 2, lasts: 1.5 },
   /** The lightning of a name that is held. */
   crackle: { at: 15.7, long: 6.8, round: [1.415, 5.515] },
+  /** Air that passes: into an organ, over to the next one, and back out to the whole body. */
+  into: { at: 22.6, long: 2.15, lasts: 1.55 }, across: { at: 24.85, long: 1.3, lasts: 0.85 }, out: { at: 26.25, long: 1.9, lasts: 1.3 },
 } satisfies Record<string, Sound>;
 export type SoundName = keyof typeof SOUNDS;
 

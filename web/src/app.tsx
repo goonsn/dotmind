@@ -6,10 +6,11 @@ import { SPACES } from "../../shared/spaces.ts";
 import type { Screen } from "../../shared/types.ts";
 import { Chat, engineName } from "./chat.tsx";
 import { EntryPanel } from "./entry.tsx";
+import { Intro } from "./intro.tsx";
 import { Checking } from "./checking.tsx";
 import { Reviewing } from "./reviewing.tsx";
 import { Palette } from "./palette.tsx";
-import { PHONE, UPDATER } from "./device.ts";
+import { MAC, PHONE, UPDATER } from "./device.ts";
 import { Tabs } from "./phone.tsx";
 import { brain, calm, clear, setSky } from "./flight.ts";
 import { Stage, type Trip } from "./stage.tsx";
@@ -118,8 +119,8 @@ function Nav() {
   const stale = server?.notes.filter((n) => n.stale).length ?? 0;
   const w = server?.working;
   const imp = server?.importing, sorting = server?.sorting;
-  const ai = server?.engine ?? "none", ready = ai !== "none" && (ai !== "claude" || !!server?.claude.in);
-  const idle = ready ? <><b>{engineName(ai, server?.claudeModel)}</b> is ready</> : ai === "none" ? "No AI running now" : server?.claude.signing ? "Signing in to Claude" : server?.claude.known ? "Claude is signed out" : "Checking Claude";
+  const ai = server?.engine ?? "none", owner = ai === "gemini" ? server?.gemini : server?.claude, ready = ai !== "none" && ((ai !== "claude" && ai !== "gemini") || !!owner?.in);
+  const idle = ready ? <><b>{engineName(ai, server?.claudeModel)}</b> is ready</> : ai === "none" ? "No AI running now" : owner?.signing ? `Signing in to ${ai === "gemini" ? "Google" : "Claude"}` : `${owner?.known ? "" : "Checking "}${ai === "gemini" ? "Gemini" : "Claude"}${owner?.known ? " is signed out" : ""}`;
   const inMore = MORE.some(([id]) => id === screen);
   const [wide, setWide] = useState(false);
   const more = wide || inMore;
@@ -131,7 +132,7 @@ function Nav() {
   return (
     <nav className="nav">
       <Brand />
-      <button className="search-btn" onClick={() => set({ palette: true })}><span>Ask or search</span><kbd>Ctrl K</kbd></button>
+      <button className="search-btn" onClick={() => set({ palette: true })}><span>Ask or search</span><kbd>{MAC ? "⌘ K" : "Ctrl K"}</kbd></button>
       <div className="nav-group">{NAV.map(([id, label]) => page(id, label))}<TableTab /></div>
       <div className="nav-group">
         {page("bring-in", "Add")}
@@ -164,7 +165,7 @@ export function App() {
   const palette = useApp((a) => a.palette);
   // Its own edits add to the changes it shows, so the first one names it.
   const reviewing = useApp((a) => a.review?.ids[0]);
-  const checking = useApp((a) => !!a.checks?.open);
+  const checking = useApp((a) => !!a.checks?.open), intro = useApp((a) => a.intro);
   useApp((a) => `${a.look.palette}${a.look.one}${a.look.oneAll}${JSON.stringify(a.look.own)}${a.look.page}`);
   const chatOpen = useApp((a) => a.chatOpen);
   // Between the brain and a table the dots themselves make the trip.
@@ -174,6 +175,7 @@ export function App() {
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      if (get().intro) return;
       if (get().review) { if (e.key === "Escape") set({ review: null }); return; }
       if (get().flying) { if (e.key === "Escape") { if (get().view.entry) go({ entry: undefined }); else set({ flying: false }); } return; }
       const past = get().past;
@@ -227,6 +229,7 @@ export function App() {
       </main>
       <Chat />
       {palette && <Palette />}
+      {intro && <Intro />}
       {checking && <Checking />}
       {reviewing && <Reviewing key={reviewing} />}
     </div>

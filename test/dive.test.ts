@@ -5,8 +5,9 @@ import { cleanSight, KINDS, type KindName } from "../shared/sight.ts";
 import { arrange } from "../web/src/brain/arrange.ts";
 import { bodyOf } from "../web/src/brain/bodies.ts";
 import { gone, order, pairs } from "../web/src/brain/pour.ts";
-import { around, between, field, JOURNEYS, lasts, measure, room, seeds } from "../web/src/brain/tissue.ts";
+import { around, between, field, HOPS, JOURNEYS, lasts, measure, room, seeds } from "../web/src/brain/tissue.ts";
 import { bodyFor, made } from "../web/src/brain/work.ts";
+import "./folds.ts";
 
 const near = (a: number, b: number, by = 1e-6) => assert.ok(Math.abs(a - b) <= by * Math.max(1, Math.abs(b)), `${a} is not ${b}`);
 
@@ -84,3 +85,8 @@ test("planets, shells, clusters and folders hold every entry, flat or not, and p
     discs.forEach((p, i) => discs.slice(i + 1).forEach((q) => assert.ok(Math.hypot(p.x - q.x, p.y - q.y) > (p.r + q.r) * 0.95, "two planets lie on top of each other")));
   }
 });
+test("the eye and the ear lie inside the head, and a nerve cell inside its network", () => {
+  for (const j of [JOURNEYS.eye!, JOURNEYS.ear!, HOPS["net>neuron"]]) { assert.ok(j.place && Math.hypot(...j.place) < 1 && j.stops.length === 0); assert.ok(j.deep > 1 && j.secs >= 1 && j.secs < 4); }
+  assert.ok(JOURNEYS.eye!.place![2] > 0.4, "the eye is at the front"); assert.ok(Math.abs(JOURNEYS.ear!.place![0]) > 0.2, "the ear is at the side");
+});
+test("the eye follows the mouse unless that is turned off", () => { assert.equal(cleanLook({ body: "eye", mixed: true }).follow, true); assert.equal(cleanLook({ follow: false }).follow, false); assert.equal(cleanLook({ follow: "no" }).follow, true); });

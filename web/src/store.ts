@@ -12,14 +12,14 @@ import { PHONE } from "./device.ts";
 import { rename } from "../../shared/ids.ts";
 import type { BrainData, Check, Checks, Entry, Filter, Folder, NoteMeta, View } from "../../shared/types.ts";
 
-export interface Msg { id: number; who: "me" | "ai"; text: string; chips: string[]; done: boolean; error?: string; signedOut?: boolean; yes?: boolean; review?: { ids: number[]; by: string; n: number } }
+export interface Msg { id: number; who: "me" | "ai"; text: string; chips: string[]; done: boolean; error?: string; signedOut?: boolean | "claude" | "gemini"; yes?: boolean; review?: { ids: number[]; by: string; n: number } }
 export interface Toast { text: string; undo?: () => void; key: number }
 export interface Change { id: number; at: number; actor: string; summary: string; undone: boolean }
 export interface Server {
   checks?: Check[]; record: "mine" | "sample"; ownCount: number; folders: Folder[]; notes: NoteMeta[]; changes: Change[];
   rules: { id: number; kind: string; value: string }[]; view: View; working: { agent: string; doing: string } | null;
   importing: { source: string; done: number; total: number; kept: number } | null; sorting: { stage: "folders" | "chats" | "notes"; done: number; total: number } | null; claudeModel: string;
-  live: Record<string, boolean>; claudeApp: { met: number; saved: number }; follow: { path: string; whose: string }[]; reading: boolean; engine: string; greeted: boolean; claude: { in: boolean; plan: string; known: boolean; signing: boolean };
+  live: Record<string, boolean>; claudeApp: { met: number; saved: number }; antigravity: { met: number; saved: number }; gemini: { in: boolean; known: boolean; signing: boolean }; follow: { path: string; whose: string }[]; reading: boolean; engine: string; greeted: boolean; claude: { in: boolean; plan: string; known: boolean; signing: boolean };
   look: string; sight: string; spaces: string; groups: GroupMap;
   /** The device this one follows, if it does. */
   main?: MainState;
@@ -27,7 +27,7 @@ export interface Server {
 export interface MainState { id: string; name: string; now: "none" | "syncing" | "ok" | "away" | "dropped"; at: number; waiting: number; part: number | null; why: string }
 export interface HostState { devices: { id: string; name: string; since: number; seen: number }[]; open: boolean; failed: string; number: string; name: string; address: string[]; port: number }
 export interface Found {
-  claudeCode: number; codex: number; vaults: { path: string; notes: number }[]; claude: boolean; claudeLinked: boolean | null; claudeApp: boolean;
+  claudeCode: number; codex: number; gemini: number; google: { agy: boolean; antigravity: boolean; antigravityLinked: boolean; geminiCli: boolean; geminiCliLinked: boolean }; vaults: { path: string; notes: number }[]; claude: boolean; claudeLinked: boolean | null; claudeApp: boolean;
   ollama: string[]; home: string; mcp: { command: string; args: string[]; env?: Record<string, string> };
 }
 declare global { interface Window { desktop?: { pathOf(file: File): string; pickFolder(): Promise<string | null>; tint(color: string, symbols: string): void; keepDrawing?(on: boolean): void; updates?(hear: (u: UpdateState) => void): void; checkUpdate?(): void; installUpdate?(): void } } }
@@ -43,13 +43,15 @@ interface App {
   /** Notes that were checked and wait for a yes. */
   checks: (Checks & { open: boolean }) | null;
   devices: { name: string; host: HostState } | null; pairing: "" | "host" | "join"; more: boolean;
+  /** The first-start questions are open. */
+  intro: boolean;
 }
 export interface Past { t: number; playing: boolean; secs: number; film: { done: number; of: number } | null }
 
 let app: App = {
   server: null, brain: null, view: { screen: "brain", filter: {} }, chat: [], busy: false, toast: null, found: null,
   palette: false, chatOpen: innerWidth > 1080 && !PHONE,
-  whole: null, look: parseLook(localStorage.look ?? ""), sight: parseSight(localStorage.sight ?? ""), space: localStorage.space ?? "all", spaces: {}, viewMenu: false, picked: 0, shut: false, tour: 0, offline: false, asked: "", past: null, flying: false, review: null, checks: null, devices: null, pairing: "", more: false,
+  whole: null, look: parseLook(localStorage.look ?? ""), sight: parseSight(localStorage.sight ?? ""), space: localStorage.space ?? "all", spaces: {}, viewMenu: false, picked: 0, shut: false, tour: 0, offline: false, asked: "", past: null, flying: false, review: null, checks: null, devices: null, pairing: "", more: false, intro: false,
 };
 applyLook(app.look);
 // A phone has no mouse.
@@ -199,6 +201,8 @@ export async function refresh() {
   for (let i = 0; held && i < 150; i++) await new Promise((r) => setTimeout(r, 100));
   const whole = same(got, app.whole) ? app.whole : got;
   const next = { ...app, server, whole, offline: false, ...take(server) };
+  // Only for someone who is new. Chats that come in meanwhile don't close it.
+  if (!app.server && !server.greeted && !server.ownCount && server.record === "mine") next.intro = true;
   // The same entries stay the same picture. Drawing them again would only blink.
   const still = app.brain && whole === app.whole && next.sight === app.sight && next.space === app.space && same(next.spaces, app.spaces) && same(server.folders, app.server?.folders);
   set({ ...next, view: app.view, brain: still ? app.brain : showing(next) });
@@ -209,9 +213,10 @@ export function importVault(path: string, whose?: string) {
   const ai = /\b(?:claude|chatgpt|gpt|codex|gemini|ai)\b/i.test(vaultName(path));
   return api("follow", { path, whose: whose ?? (ai ? "ai" : "me") }).then(() => { if (!whose) toast(`Importing ${vaultName(path)}`); }).catch(fail);
 }
-export async function signIn(inWindow = false) {
-  const { end, saving } = await api<{ end: string; saving?: boolean }>("claude/signin", { window: inWindow }).catch((e) => { fail(e); return { end: "stopped", saving: false }; });
-  if (end === "in") toast(saving ? "Signed in. Your Claude Code chats are saved here from now on." : "Signed in to Claude"); else if (end === "failed") toast("The sign-in wasn't finished. Nothing has changed.");
+export async function signIn(inWindow = false, who: "claude" | "gemini" = "claude") {
+  const name = who === "gemini" ? "Google" : "Claude";
+  const { end, saving } = await api<{ end: string; saving?: boolean }>(`${who}/signin`, { window: inWindow }).catch((e) => { fail(e); return { end: "stopped", saving: false }; });
+  if (end === "in") toast(saving ? "Signed in. Your Claude Code chats are saved here from now on." : `Signed in to ${name}`); else if (end === "failed") toast("The sign-in wasn't finished. Nothing has changed.");
 }
 export const detect = () => api<Found>("detect").then((found) => set({ found })).catch(() => {});
 

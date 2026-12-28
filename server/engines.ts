@@ -1,16 +1,16 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { ACTIONS, toolSpec } from "./actions.ts";
-import { bridge } from "./pipe.ts";
+import { HOME, bridge } from "./pipe.ts";
 
 export interface Talk {
   onText: (delta: string) => void;
   onTool: (name: string, args: any) => Promise<string>;
 }
 
-const BRIEF = `You are the assistant inside Dotmind, a local app that keeps one person's chats, notes and files as a brain made of coloured dots. Each dot is one entry, and each colour is a project folder. The person sees the window beside this chat, and your tools change what it shows.
+export const BRIEF = `You are the assistant inside Dotmind, a local app that keeps one person's chats, notes and files as a brain made of coloured dots. Each dot is one entry, and each colour is a project folder. The person sees the window beside this chat, and your tools change what it shows.
 
 Do what they ask with the tools, then answer in one to three plain sentences. The window already shows the entries, table or note, so don't list them again. Base every statement about their life or work on entries you read, and say so when the record doesn't hold the answer. Name an entry you relied on as [e12], which becomes a link.
 
@@ -22,14 +22,17 @@ Tables: when they ask for a table, call table, with about for one subject, and l
 
 Bringing notes up to date: when they ask you to update, refresh or go over their notes, call stale_notes, then read_note and review_note for each one straight away, without asking first and without moving the window. Say updated only when newer entries really change the note, and holds when it is still right. A side window lists every note as you check it, and nothing is written until they press "Everything looks right" there. End with one sentence on what you found. If no note is out of date, just say so. Making folders: read unsorted, propose names from what the person actually works on, and make them once they agree. No markdown headings, tables or bullet lists in replies.`;
 
-export function findClaude(): string | null {
-  const win = process.platform === "win32";
-  const spots = [
-    join(homedir(), ".local", "bin", win ? "claude.exe" : "claude"),
-    ...(process.env.PATH ?? "").split(win ? ";" : ":").map((p) => join(p, win ? "claude.exe" : "claude")),
+/** Finds a program by name: in its usual places first, then wherever the terminal would look. */
+export function seek(name: string, first: string[] = [], file = process.platform === "win32" ? `${name}.exe` : name): string | null {
+  const dirs = [
+    join(homedir(), ".local", "bin"), ...first,
+    // An app on a Mac isn't told where the terminal looks.
+    ...(process.platform === "darwin" ? ["/opt/homebrew/bin", "/usr/local/bin"] : []),
+    ...(process.env.PATH ?? "").split(process.platform === "win32" ? ";" : ":").filter(Boolean),
   ];
-  return spots.find((p) => existsSync(p)) ?? null;
+  return dirs.map((d) => join(d, file)).find((p) => existsSync(p)) ?? null;
 }
+export const findClaude = () => seek("claude", process.platform === "darwin" ? [join(homedir(), ".claude", "local")] : []);
 
 /** A Claude Code session's own variables would make the helper think it is nested inside one. */
 export function plainEnv(): NodeJS.ProcessEnv {
@@ -46,38 +49,49 @@ export function claudeAccount(): Promise<Account> {
   }));
 }
 
-let signing: ChildProcess | null = null, windowed: object | null = null;
-export const signingIn = () => !!signing || !!windowed;
-/** Claude Code opens its own sign-in page in the browser and keeps the result to itself. */
-export async function signIn(inWindow: boolean): Promise<"in" | "failed" | "stopped"> {
-  const exe = findClaude();
-  if (!exe) throw new Error("Claude Code isn't installed on this computer.");
+/** An assistant that opens its own sign-in page in the browser and keeps the result to itself. */
+export interface Door { id: "claude" | "gemini"; title: string; missing: string; exe: () => string | null; args: string[]; account: () => Promise<Account> }
+export const CLAUDE: Door = { id: "claude", title: "Sign in to Claude", missing: "Claude Code isn't installed on this computer.", exe: findClaude, args: ["auth", "login", "--claudeai"], account: claudeAccount };
+
+let signing: ChildProcess | null = null, windowed: object | null = null, who: Door["id"] = "claude";
+export const signingIn = (id: Door["id"] = "claude") => (!!signing || !!windowed) && who === id;
+export async function signIn(inWindow: boolean, door = CLAUDE): Promise<"in" | "failed" | "stopped"> {
+  const exe = door.exe();
+  if (!exe) throw new Error(door.missing);
   cancelSignIn();
+  who = door.id;
   const until = Date.now() + 600_000;
   if (inWindow) {
     const mine = (windowed = {});
-    spawn("cmd.exe", ["/d", "/c", `start "Sign in to Claude" "${exe}" auth login --claudeai`], { env: plainEnv(), windowsHide: true, windowsVerbatimArguments: true });
+    if (process.platform === "darwin") {
+      // A file like this opens in Terminal.
+      const file = join(HOME, `${door.title}.command`);
+      writeFileSync(file, `#!/bin/sh\nexec '${exe.replace(/'/g, "'\\''")}' ${door.args.join(" ")}\n`, { mode: 0o755 }); chmodSync(file, 0o755);
+      spawn("open", [file], { env: plainEnv() });
+    } else spawn("cmd.exe", ["/d", "/c", `start "${door.title}" "${exe}" ${door.args.join(" ")}`], { env: plainEnv(), windowsHide: true, windowsVerbatimArguments: true });
     while (windowed === mine && Date.now() < until) {
       await new Promise((r) => setTimeout(r, 2500));
-      if (windowed === mine && (await claudeAccount()).in) { windowed = null; return "in"; }
+      if (windowed === mine && (await door.account()).in) { windowed = null; return "in"; }
     }
     if (windowed !== mine) return "stopped";
     windowed = null;
     return "failed";
   }
-  const child = (signing = spawn(exe, ["auth", "login", "--claudeai"], { env: plainEnv(), windowsHide: true }));
+  const child = (signing = spawn(exe, door.args, { env: plainEnv(), windowsHide: true }));
   const late = setTimeout(() => child.kill(), 600_000);
   child.stdout.resume(); child.stderr.resume();
   await new Promise<void>((done) => { child.on("close", () => done()); child.on("error", () => done()); });
   clearTimeout(late);
   if (signing !== child) return "stopped";
   signing = null;
-  return (await claudeAccount()).in ? "in" : "failed";
+  return (await door.account()).in ? "in" : "failed";
 }
 export function cancelSignIn() { const c = signing; signing = null; windowed = null; c?.kill(); }
 
 let running: ChildProcess | null = null;
 let stopOllama: AbortController | null = null;
+/** Lets the Stop button reach whoever is answering. Call the result when it is done. */
+export function talking(child: ChildProcess) { running = child; return () => { if (running === child) running = null; }; }
 export function stopTalking() {
   running?.kill();
   stopOllama?.abort();

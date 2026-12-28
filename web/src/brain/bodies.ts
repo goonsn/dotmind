@@ -32,10 +32,16 @@ export interface Body {
   tall: number; wide: number; deep: number;
   /** In the body that grows: which of its parts a place belongs to, as numbered in anatomy.ts. */
   zone?: Uint8Array;
+  /** Which places, specks and corners of the hiding surface lie on the outer bone of a forearm, which turns with its hand. */
+  turns?: { at: Uint8Array; dust: Uint8Array; core: Uint8Array };
+  /** On the skeleton and the eye: which bone each place, speck and corner of the hiding surface belongs to, as numbered in limbs.ts. */
+  bones?: { at: Uint8Array; dust: Uint8Array; core: Uint8Array };
   /** Its parts, each with its piece of the hiding surface, and where the middle was before all was moved there. */
   parts?: Part[]; cores?: { zone: number; from: number; to: number }[]; heart?: V;
   /** In a brain with room to grow the places come in the order they are taken, and this many of them draw its outline. */
   rim?: number;
+  /** The places of the stem a brain has inside a body, from and to. */
+  stalk?: [number, number];
   /** How many of the first specks only show while no lines are drawn. */
   spare?: number;
 }
@@ -207,14 +213,14 @@ function finish(c: { pos: Float32Array; shade: Float32Array; gap: number }, stra
 function plain(n: number): Body {
   const c = growingBrain(n);
   const along = Float32Array.from({ length: n }, (_, i) => Math.hypot(c.pos[i * 3] + 0.62, c.pos[i * 3 + 1] + 0.6, c.pos[i * 3 + 2] * 0.8));
-  return { ...c, along, reach: 2.1, strands: NONE, dust: { n: 0, pos: new Float32Array(), speck: new Float32Array(), face: new Float32Array(), kind: new Float32Array() }, lay: null, mirror: 2, tall: 1.92 * 0.86 * 0.74, wide: 1.9, deep: 1 };
+  return { ...c, along, reach: 2.1, strands: NONE, dust: { n: 0, pos: new Float32Array(), speck: new Float32Array(), face: new Float32Array(), kind: new Float32Array() }, lay: null, mirror: 2, tall: 1.5, wide: 1.9, deep: 1 };
 }
 
 /** The brain with the stem it normally sits on. */
 function stemmed(n: number): Body {
   const inStem = Math.round(n * 0.075), top = growingBrain(n - inStem);
-  const mid = new Line(bent([[-0.14, -0.2, 0], [-0.23, -0.42, 0], [-0.3, -0.66, 0], [-0.34, -0.98, 0]], 40), 0, 0, 0);
-  const wide = (t: number) => lerp(0.135, 0.068, t) + 0.045 * Math.exp(-(((t - 0.38) / 0.15) ** 2));
+  const mid = new Line(bent([[0.13, -0.24, 0], [0.05, -0.46, 0], [-0.08, -0.69, 0], [-0.2, -0.93, 0], [-0.27, -1.14, 0]], 40), 0, 0, 0);
+  const wide = (t: number) => lerp(0.13, 0.075, t) + 0.05 * Math.exp(-(((t - 0.24) / 0.16) ** 2));
   const stem = scatter(inStem, 31, (r) => {
     const t = r(), s = mid.at(t), a = r() * Math.PI * 2, R = wide(t);
     return { p: [s.p[0] + R * Math.cos(a) * 1.05, s.p[1] + 0.03 * Math.cos(a), R * Math.sin(a)], s: 0.85 };

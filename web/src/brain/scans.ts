@@ -1,4 +1,5 @@
 import type { BodyName } from "../../../shared/look.ts";
+import { hasFolds, keepFolds } from "./shape.ts";
 import { type Body, type Rnd, type Strands, type V, random, scatter } from "./bodies.ts";
 
 /**
@@ -6,14 +7,16 @@ import { type Body, type Rnd, type Strands, type V, random, scatter } from "./bo
  * A speck has a place, the way it faces, how much light reaches it (less in a fold, more on an edge), its layer and how far the pulse travels to it.
  * Layers: 0 the main part, 1 what lies inside or belongs to it, 2 its nerves.
  */
-export interface Scan { n: number; nerves: number; pos: Float32Array; face: Float32Array; tone: Float32Array; along: Float32Array; layer: Uint8Array; core?: Float32Array; strands: Strands; tall: number; round: number; reach: number }
+export interface Scan { n: number; nerves: number; pos: Float32Array; face: Float32Array; tone: Float32Array; along: Float32Array; layer: Uint8Array; /** What can turn on its own: which bone a speck, or a corner of `core`, is part of. */ bone?: Uint8Array; boneCore?: Uint8Array; core?: Float32Array; strands: Strands; tall: number; round: number; reach: number }
 
 /** Shapes that come from a file. The first ones are made from the real body, the others are our own models. */
-export type ScanName = BodyName | "backbone";
+export type ScanName = BodyName | "backbone" | "folds";
 export const REAL: readonly BodyName[] = ["skull", "liver", "gallbladder", "heart", "kidneys", "stomach", "gut", "hand", "foot", "skeleton", "airways"], SCANNED: readonly ScanName[] = [...REAL, "backbone", "thyroid", "ear", "lungs", "eye", "neuron", "net", "cell", "dna", "blood", "virus"];
 const kept = new Map<ScanName, Scan>(), coming = new Map<ScanName, Promise<void>>();
 
-export const ready = (name: ScanName) => !SCANNED.includes(name) || kept.has(name);
+export const ready = (name: ScanName) => (name === "folds" ? hasFolds() : !SCANNED.includes(name) || kept.has(name));
+/** The files a shape is made from. Everything with a brain needs its folds. */
+export const needs = (name: BodyName): ScanName[] => [["brain", "spine", "nerves", "grown"].includes(name) ? "folds" : name];
 
 export function read(file: ArrayBuffer): Scan {
   const [n, nerves, cv, ct, w] = new Uint32Array(file, 0, 6);
@@ -24,7 +27,7 @@ export function read(file: ArrayBuffer): Scan {
   const pos = few(n * 3, 16000), along = few(n, 8000), corners = few(cv * 3, 16000);
   const tri = new Uint16Array(file, at, ct * 3); at += ct * 6;
   const way = few(w * 6, 16000), far = few(w * 2, 8000), thick = few(w * 2, 500000);
-  const face = over(new Int8Array(file, at, n * 3), 127), tone = over(new Uint8Array(file, at + n * 3, n), 150), layer = new Uint8Array(file, at + n * 4, n);
+  const face = over(new Int8Array(file, at, n * 3), 127), tone = over(new Uint8Array(file, at + n * 3, n), 150), layer = new Uint8Array(file, at + n * 4, n), last = at + n * 5;
   const strands: Strands = { n: w, a: new Float32Array(w * 3), b: new Float32Array(w * 3), m: new Float32Array(w * 4) };
   for (let i = 0; i < w; i++) {
     for (let k = 0; k < 3; k++) { strands.a[i * 3 + k] = way[i * 6 + k]; strands.b[i * 3 + k] = way[i * 6 + 3 + k]; }
@@ -32,10 +35,12 @@ export function read(file: ArrayBuffer): Scan {
   }
   let core: Float32Array | undefined;
   if (ct) { core = new Float32Array(ct * 9); for (let i = 0; i < ct * 3; i++) for (let k = 0, c = tri[i] * 3; k < 3; k++) core[i * 3 + k] = corners[c + k]; }
+  // Only the skeleton and the eye have this at their end.
+  const bone = file.byteLength >= last + n + cv ? new Uint8Array(file, last, n) : undefined, corner = bone && new Uint8Array(file, last + n, cv), boneCore = corner && core ? Uint8Array.from(tri, (i) => corner[i]) : undefined;
   let low = Infinity, high = -Infinity, round = 0, reach = 0;
   for (let i = 0; i < n; i++) { const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2], r = x * x + z * z; if (y < low) low = y; if (y > high) high = y; if (r > round) round = r; if (along[i] > reach) reach = along[i]; }
   round = Math.sqrt(round);
-  return { n, nerves, pos, face, tone, along, layer, core, strands, tall: high - low, round, reach };
+  return { n, nerves, pos, face, tone, along, layer, bone, boneCore, core, strands, tall: high - low, round, reach };
 }
 
 export const scanOf = (name: ScanName) => kept.get(name);
@@ -45,7 +50,7 @@ export const keep = (name: ScanName, scan: Scan) => void kept.set(name, scan);
 export function fetchScan(name: ScanName): Promise<void> {
   let job = coming.get(name);
   if (!job) {
-    job = fetch(`/scans/${name}.bin`).then((r) => { if (!r.ok) throw new Error(`The shape "${name}" could not be read.`); return r.arrayBuffer(); }).then((b) => keep(name, read(b)));
+    job = fetch(`/scans/${name}.bin`).then((r) => { if (!r.ok) throw new Error(`The shape "${name}" could not be read.`); return r.arrayBuffer(); }).then((b) => (name === "folds" ? keepFolds(b) : keep(name, read(b))));
     job.catch(() => coming.delete(name));
     coming.set(name, job);
   }
@@ -87,9 +92,10 @@ export function scanned(name: BodyName, n: number): Body {
     return { p: [0, 1, 2].map((k) => s.pos[i * 3 + k] + s.face[i * 3 + k] * 0.006) as V, s: 1 };
   }, 2.4);
   const near = new Map(from.map((i) => [Math.fround(s.pos[i * 3] + s.face[i * 3] * 0.006), i]));
-  const along = new Float32Array(n), lie = new Float32Array(n * 4);
+  const along = new Float32Array(n), lie = new Float32Array(n * 4), own = s.bone ? new Uint8Array(n) : null;
   for (let j = 0; j < n; j++) {
     const i = near.get(c.pos[j * 3]) ?? 0;
+    if (own) own[j] = s.bone![i];
     along[j] = s.along[i]; lie.set([s.face[i * 3], s.face[i * 3 + 1], s.face[i * 3 + 2], Math.max(0.15, s.tone[i])], j * 4);
   }
   const speck = new Float32Array(s.n * 3), kind = new Float32Array(s.n), more = BRIGHTER[name], tint = LAYERS[name]?.tint ?? [0.8, 0.75, 0.4], skin = (i: number) => name === "liver" && s.layer[i] === 0;
@@ -97,5 +103,5 @@ export function scanned(name: BodyName, n: number): Body {
   for (let i = 0; i < s.n; i++) { speck.set([s.along[i], 0.55 + 0.35 * rnd(), s.tone[i] * (skin(i) ? 0.4 : 1) * (more?.[s.layer[i]] ?? 1)], i * 3); kind[i] = rnd() < tint[s.layer[i]] ? 3 : 2; }
   // What connects two notes stays on the parts that hold notes, so on the thyroid it doesn't cross the windpipe.
   const floor = name === "thyroid" ? s.pos.filter((_, i) => s.layer[Math.floor(i / 3)] === 0) : undefined;
-  return { n, floor, pos: c.pos, shade: c.shade, gap: c.gap, along, reach: s.reach || 1, strands: s.strands, dust: { n: s.n, pos: s.pos, speck, face: s.face, kind }, core: s.core, lay: null, lie, mirror: ONE_SIDED.includes(name) ? -1 : 0, gaps: true, tall: s.tall, wide: s.round * 2, deep: s.round, spare: s.nerves };
+  return { n, floor, pos: c.pos, shade: c.shade, gap: c.gap, along, reach: s.reach || 1, strands: s.strands, dust: { n: s.n, pos: s.pos, speck, face: s.face, kind }, core: s.core, bones: own ? { at: own, dust: s.bone!, core: s.boneCore ?? new Uint8Array(0) } : undefined, lay: null, lie, mirror: ONE_SIDED.includes(name) ? -1 : 0, gaps: true, tall: s.tall, wide: s.round * 2, deep: s.round, spare: s.nerves };
 }

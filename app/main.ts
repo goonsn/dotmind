@@ -6,9 +6,10 @@ import { Readable } from "node:stream";
 import { BrowserWindow, Menu, Tray, app, dialog, ipcMain, nativeImage, protocol, screen, session, shell, utilityProcess } from "electron";
 import { moveHome } from "../server/move.ts";
 import { HOME, PIPE, running } from "../server/pipe.ts";
+import { swapIn } from "./mac.ts";
 import { bring, isPlace, latest, newer, sweep, type Latest, type UpdateState } from "./update.ts";
 
-const ORIGIN = "dotmind://app";
+const ORIGIN = "dotmind://app", MAC = process.platform === "darwin";
 // The .ico holds a version drawn for each size.
 const ICON = join(import.meta.dirname, process.platform === "win32" ? "icon.ico" : "icon.png");
 const PLACE = join(HOME, "window.json");
@@ -45,7 +46,7 @@ function relay(req: Request): Promise<Response> {
 /** The record lives in its own process, so a long import never freezes the window. */
 async function startRecord() {
   if (await running()) return;
-  const child = utilityProcess.fork(join(import.meta.dirname, "server.js"), [], { serviceName: "Dotmind record", stdio: "ignore", env: { ...process.env, DOTMIND_HOME: HOME } });
+  const child = utilityProcess.fork(join(import.meta.dirname, "server.js"), [], { serviceName: "Dotmind record", stdio: "ignore", env: { ...process.env, DOTMIND_HOME: HOME, DOTMIND_APP: process.execPath } });
   child.on("exit", () => { if (!quitting) setTimeout(() => void startRecord(), 1000); });
   for (let i = 0; i < 80; i++) {
     if (await running()) return;
@@ -68,7 +69,7 @@ function openWindow() {
   const { full, ...place } = lastPlace();
   win = new BrowserWindow({
     width: 1440, height: 900, ...place, minWidth: 720, minHeight: 520, show: false, title: "Dotmind", icon: ICON, backgroundColor: "#000000",
-    titleBarStyle: "hidden", titleBarOverlay: { color: "#000000", symbolColor: "#ffffff", height: 31 },
+    titleBarStyle: "hidden", ...(MAC ? { trafficLightPosition: { x: 12, y: 9 } } : { titleBarOverlay: { color: "#000000", symbolColor: "#ffffff", height: 31 } }),
     webPreferences: { autoplayPolicy: "no-user-gesture-required", preload: join(import.meta.dirname, "preload.cjs"), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false },
   });
   if (full) win.maximize();
@@ -84,7 +85,7 @@ function openWindow() {
 /** The strip with the window buttons follows the colours chosen in the view menu. */
 ipcMain.on("tint", (_e, color: string, symbolColor: string) => {
   if (!win || ![color, symbolColor].every((c) => /^#[0-9a-f]{6}$/i.test(c))) return;
-  win.setTitleBarOverlay({ color, symbolColor, height: 31 });
+  if (!MAC) win.setTitleBarOverlay({ color, symbolColor, height: 31 });
   win.setBackgroundColor(color);
 });
 
@@ -131,9 +132,12 @@ async function install() {
     const setup = await bring(feed(), l, (part) => { const p = Math.floor(part * 100); if (p !== last) { last = p; tell({ now: "fetching", part }); } });
     tell({ now: "starting" });
     writeFileSync(UPDATING, JSON.stringify({ to: l.version }));
-    const run = spawn(setup, ["--updated", "/S", "--force-run"], { detached: true, stdio: "ignore" });
-    await new Promise<void>((ok, no) => run.once("spawn", ok).once("error", no));
-    run.unref();
+    if (MAC) await swapIn(setup, process.execPath, "Dotmind");
+    else {
+      const run = spawn(setup, ["--updated", "/S", "--force-run"], { detached: true, stdio: "ignore" });
+      await new Promise<void>((ok, no) => run.once("spawn", ok).once("error", no));
+      run.unref();
+    }
     app.quit();
   } catch (e) { rmSync(UPDATING, { force: true }); tell({ now: "failed", why: (e as Error).message }); }
 }
@@ -153,10 +157,13 @@ if (!moved) {
 } else if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on("second-instance", (_e, argv) => { if (!argv.includes("--background")) void app.whenReady().then(openWindow); });
-  app.on("window-all-closed", () => app.quit());
+  // On a Mac an app stays in the Dock when its window is closed, and a click there opens it again.
+  app.on("window-all-closed", () => { if (!MAC) app.quit(); });
+  app.on("activate", () => { if (app.isReady()) openWindow(); });
   app.on("before-quit", () => { quitting = true; });
   void app.whenReady().then(async () => {
-    Menu.setApplicationMenu(null);
+    // Without this menu, copy, paste and quit have no keys on a Mac.
+    Menu.setApplicationMenu(MAC ? Menu.buildFromTemplate([{ role: "appMenu" }, { role: "editMenu" }, { label: "View", submenu: [{ role: "togglefullscreen" }] }, { role: "windowMenu" }]) : null);
     protocol.handle("dotmind", relay);
     // The window only ever saves a video or all your notes, and you choose where.
     session.defaultSession.on("will-download", (_e, item) => {

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { strToU8, zipSync } from "fflate";
 import { START, arrange, toDo } from "../server/arrange.ts";
-import { claudeExports, takeFile } from "../server/importers.ts";
+import { waitingExports, takeFile } from "../server/importers.ts";
 import { Store } from "../server/store.ts";
 
 const chat = (id: string, name: string, words: string[]) => ({ uuid: id, name, created_at: "2026-02-01T10:00:00Z", chat_messages: words.map((text, i) => ({ uuid: `${id}-${i}`, sender: i % 2 ? "assistant" : "human", text, created_at: `2026-02-01T10:0${i}:00Z` })) });
@@ -71,9 +71,9 @@ test("stopping or a fault keeps what was finished", async () => {
 test("a Claude export in Downloads is found, and nothing else is", () => {
   const s = new Store(":memory:"), dir = mkdtempSync(join(tmpdir(), "bb-")), zip = (n: string, files: string[]) => writeFileSync(join(dir, n), zipSync(Object.fromEntries(files.map((f) => [f, strToU8("[]")]))));
   zip("data-1.zip", ["users.json", "conversations.json"]); zip("gpt.zip", ["conversations.json", "chat.html"]); zip("holiday.zip", ["a.jpg"]);
-  assert.deepEqual(claudeExports(s, [dir]).map((e) => e.name), ["data-1.zip"]);
-  s.setSetting("exports", JSON.stringify([claudeExports(s, [dir])[0].key]));
-  assert.equal(claudeExports(s, [dir]).length, 0);
+  assert.deepEqual(waitingExports(s, [dir]).filter((e) => e.from === "claude").map((e) => e.name), ["data-1.zip"]);
+  s.setSetting("exports", JSON.stringify(waitingExports(s, [dir]).map((e) => e.key)));
+  assert.equal(waitingExports(s, [dir]).length, 0);
 });
 
 test("only what was said comes out of a Claude export, not the thinking or tool notes", () => {

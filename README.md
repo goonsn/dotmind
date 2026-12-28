@@ -10,6 +10,8 @@ It runs entirely on your computer. The record is one file, `~/.dotmind/record.db
 
 The installer isn't signed, so Windows may ask before it opens the first time.
 
+The first time it opens, it asks which AIs you use and shows how to bring in the chats of each one, step by step. The same steps are under Add, as “Set up step by step”.
+
 To build it yourself, run `npm install`, then `npm run dist`. It makes `release/Dotmind-Setup.exe`, and `release/latest.json`, which tells installed copies about it. `npm start` runs it without installing. It needs Node 24 or newer.
 
 ## On your phone
@@ -25,7 +27,10 @@ There is an Android app with everything in it, and all your notes are on the pho
 The button with three sliders, top right on the Brain page, opens View: what shows, how it turns, and the switch for **dotsight**. Everything else is in dotsight, and changes while you watch.
 
 - **Form**: slide to Anatomy to pick a shape (brain, nervous system, heart, lungs, eye, cells, DNA and more), or to dotsight for the same dots as 30 graphs
-- **Sound effects** for the exploded view, the way down to the cells, dots that change places and the lightning, with a switch and a volume
+- **An eye that looks at your mouse**, or at your finger on a phone, and blinks. Its pupil is wide on a dark page and small on a light one. All of it can be turned off in dotsight, under the forms
+- **A skeleton you can pull on**: grab one of the points on its hands, feet, elbows, knees or head, and it swings back when you let go
+- **A heart that keeps your pace**: it beats faster on days you wrote a lot
+- **Sound effects** for the exploded view, opening an organ and leaving it, the way down to the cells, dots that change places and the lightning, with a switch and a volume
 - **2D / 3D**: every graph can be drawn flat, with thin outlines, or as a solid thing to walk around
 - **Growing body**: a shape that starts as a few dots and builds itself as entries come in. AI chats fill the brain, notes and files the spinal cord and nerves, and after that a skeleton grows, bone by bone, with its organs. Press E, or the Exploded view button, to take the whole body apart and see every organ. Click a part to zoom in on the notes it holds, and look closer to see its cells
 - **Hold a name** on the brain or a graph, and lightning runs from it to every entry it stands for
@@ -38,23 +43,24 @@ Click the name in the corner to move between spaces: dotmind shows everything, d
 ## What goes in
 
 - **Claude Code** sessions, kept up to date as you work. Codex sessions the same way.
-- **ChatGPT and Claude exports**, dropped in as the .zip you were sent.
+- **ChatGPT, Claude and Gemini exports**, dropped in as the .zip you were sent. Gemini's comes from Google Takeout, under My Activity.
 - **Folders of notes**, such as an Obsidian vault. Changes are picked up.
 - Anything you tell it: "remember that…"
 
 ## Connecting an assistant
 
-The Connections page connects Claude Code with one button and gives the settings to paste for Claude desktop, Cursor, Codex and others. A connected assistant can save things straight away. It can only read your record after you turn on "Let assistants read my record", and everything it asks for is listed there. Entries you mark private are never handed over.
+The Connections page connects Claude Code, the Claude app, Antigravity and Gemini CLI with one button each, and gives the settings to paste for Cursor, Codex and others. A connected assistant can save things straight away. It can only read your record after you turn on "Let assistants read my record", and everything it asks for is listed there. Entries you mark private are never handed over.
 
 ## The chat
 
 - **No AI** understands plain requests: show, table, first mention, remember, merge, undo. Nothing leaves your computer.
 - **Claude** answers through Claude Code on your own plan. What it reads goes to Anthropic.
+- **Gemini** answers through Antigravity's command line (`agy`) on your own Google account. What it reads goes to Google.
 - **Ollama models** run on your computer. Clear commands skip the model; larger models give much better answers than small ones.
 
 ## Credits
 
-The skull, the skeleton, the hand, the foot, the heart, the liver, the gallbladder, the stomach, the intestines, the kidneys and the airways are made from [BodyParts3D](https://lifesciencedb.jp/bp3d/), © The Database Center for Life Science licensed under [CC Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/). They were turned into dots and joined up for Dotmind.
+The brain, the skull, the skeleton, the hand, the foot, the heart, the liver, the gallbladder, the stomach, the intestines, the kidneys and the airways are made from [BodyParts3D](https://lifesciencedb.jp/bp3d/), © The Database Center for Life Science licensed under [CC Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/). They were turned into dots and joined up for Dotmind.
 
 The two hands for dragging on a light page are those of [Chromium](https://www.chromium.org/), © The Chromium Authors, under its [BSD licence](https://chromium.googlesource.com/chromium/src/+/main/LICENSE), with black and white swapped.
 

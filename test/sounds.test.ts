@@ -23,3 +23,6 @@ test("an older look hears the sounds, and turning them off is kept", () => {
   const l = cleanLook({ body: "brain", mixed: true }); assert.equal(l.sounds, true); assert.equal(l.soundLoud, 0.6);
   assert.equal(cleanLook({ sounds: false }).sounds, false); assert.equal(cleanLook({ soundLoud: 9 }).soundLoud, 1); assert.equal(cleanLook({ sounds: "off" }).sounds, true);
 });
+test("the sounds of going in, across and out end with the move", () => {
+  for (const [name, secs] of [["into", 1.55], ["across", 0.85], ["out", 1.3]] as const) { const p = pace(SOUNDS[name], secs); assert.ok(p >= 0.6 && p <= 1.8); assert.ok(Math.abs(SOUNDS[name].lasts / p - secs) < 0.2, name); }
+});

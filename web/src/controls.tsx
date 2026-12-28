@@ -1,4 +1,4 @@
-import { type ReactNode, useId } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
 import { Switch } from "./ui.tsx";
 
 export const Toggle = ({ label, on, set }: { label: string; on: boolean; set: (on: boolean) => void }) => (
@@ -22,11 +22,14 @@ export function Choices<T extends string>({ value, of, set, three, label }: { va
 }
 /** `auto` is the colour used while none is chosen. */
 export function Colour({ label, value, auto, set }: { label: ReactNode; value: string; auto?: string; set: (c: string) => void }) {
-  const id = useId();
+  const id = useId(), last = useRef(""), due = useRef(0), to = useRef(set); to.current = set;
+  // A hand that drags sends more colours than there are pictures. Of those only the newest counts.
+  const next = (c: string) => { last.current = c; due.current ||= requestAnimationFrame(() => { due.current = 0; to.current(last.current); }); };
+  const [own, setOwn] = useState<string | null>(null);
   return (
     <div className="set"><label htmlFor={id} className="name">{label}</label>
       {auto && value && <button className="link" onClick={() => set("")}>Automatic</button>}
-      <input id={id} type="color" value={value || auto || "#000000"} onChange={(e) => set(e.target.value)} />
+      <input id={id} type="color" value={own ?? (value || auto || "#000000")} onChange={(e) => { setOwn(e.target.value); next(e.target.value); }} onBlur={() => setOwn(null)} />
     </div>
   );
 }

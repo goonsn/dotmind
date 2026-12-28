@@ -10,7 +10,9 @@ export interface Wire {
   find(text: string): Promise<{ from: string; text: string }[]>;
 }
 export interface Pc { id: string; name: string; secret: string; host: string; port: number; phone: string }
-export interface About { name: string; engine: string; claudeModel: string; claude: { in: boolean; plan: string; known: boolean }; found: { claude: boolean; ollama: string[] } }
+export interface About { name: string; engine: string; claudeModel: string; claude: { in: boolean; plan: string; known: boolean }; found: { claude: boolean; gemini?: boolean; ollama: string[] };
+  /** Missing when the computer still runs an older version. */
+  gemini?: { in: boolean } }
 export interface Spot { id: string; name: string; host: string; port: number }
 
 export class Away extends Error { constructor(name = "") { super(`${name || "The other device"} can't be reached right now.`); } }

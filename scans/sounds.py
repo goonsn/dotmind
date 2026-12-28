@@ -18,6 +18,7 @@ rng = np.random.default_rng(7)
 CHANCE = {
     "apart": 91011526649719839001208236689140437779, "together": 213905805529548765745507061257050748340, "down": 108364046816018561848996833846227840854,
     "up": 244026080181260937949345373134963876806, "dots": 45160568538813389846506223958556488010, "crackle": 98752215373774357745724923637493551896,
+    "into": 208745520555909116978795849195383758904, "across": 245979454890295560446266461044003193997, "out": 152354405069602044861639156128841061918,
 }
 
 
@@ -161,6 +162,16 @@ def lightning(secs):
     return room(b, 0.3, 0.12, 7000, 0.004)
 
 
+def swish(secs, peak, lo, top, tail, rise, end=None, wide=0.75, side=0):
+    """Soft air that passes while you go into an organ, over to the next one or back out. Loudest and brightest at `peak`, part of the way."""
+    n = secs + tail; at = peak * secs; end = end or lo; rng.random(3)
+    loud = lambda t: np.where(t < at, np.clip(t / at, 0, 1) ** rise, np.exp(-np.maximum(0, t - at) / (0.30 * (n - at))) * ease((n - t) / (0.5 * (n - at))))
+    hz = lambda t: np.where(t < at, lo * (top / lo) ** (np.clip(t / at, 0, 1) ** 1.6), top * (end / top) ** ease((t - at) / (0.8 * (n - at))))
+    x = shaped(n, lambda t, f: loud(t) * band(f, hz(t), wide) * (f / 500) ** -0.2)
+    t = np.arange(x.shape[1]) / R; a = (side * (2 * ease(t / secs) - 1) + 1) * np.pi / 4; m = x.mean(0)
+    return 0.55 * x + 0.8 * np.array([m * np.cos(a), m * np.sin(a)])
+
+
 def finish(x, peak, cut=30):
     x = sosfilt(butter(2, cut, "high", fs=R, output="sos"), x, axis=1)
     k = int(0.03 * R); x[:, -k:] *= np.linspace(1, 0, k); x[:, :48] *= np.linspace(0, 1, 48)
@@ -168,7 +179,8 @@ def finish(x, peak, cut=30):
 
 
 row, at = [], 0
-for name, make, peak in [("apart", crisp, -2), ("together", crisp_shut, -6), ("down", lambda: dive(4.2, True), -11), ("up", lambda: dive(4.2, False), -11), ("dots", lambda: dots(1.5), -15), ("crackle", lambda: lightning(6.4), -12)]:
+for name, make, peak in [("apart", crisp, -2), ("together", crisp_shut, -6), ("down", lambda: dive(4.2, True), -11), ("up", lambda: dive(4.2, False), -11), ("dots", lambda: dots(1.5), -15), ("crackle", lambda: lightning(6.4), -12),
+                         ("into", lambda: room(swish(1.55, .55, 220, 900, .6, 1.8), .7, .2, 3000), -12), ("across", lambda: room(swish(.85, .42, 300, 1000, .45, 1.6, wide=.7, side=.7), .6, .18, 3000), -12), ("out", lambda: room(swish(1.3, .35, 700, 850, .6, 1.4, 200), .7, .2, 3000), -12)]:
     state = rng.bit_generator.state; state["state"]["state"] = CHANCE[name]; rng.bit_generator.state = state
     x = finish(make(), peak); more = ""
     if name == "crackle":

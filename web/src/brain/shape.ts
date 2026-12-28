@@ -1,4 +1,4 @@
-/** The brain as a cloud of evenly spaced dots: two folded hemispheres and a cerebellum. */
+/** The brain as a cloud of dots: two folded hemispheres and a cerebellum, made from BodyParts3D like the shapes in scans.ts. */
 
 export function random(seed: number) {
   return () => {
@@ -48,38 +48,25 @@ export interface Cloud {
   rim?: number;
 }
 
-interface Blob { c: [number, number, number]; r: [number, number, number]; part: Part; share: number }
-const BLOBS: Blob[] = [
-  { c: [0.02, 0.13, 0.3], r: [1.0, 0.63, 0.4], part: Part.Cortex, share: 0.68 },
-  { c: [0.2, -0.24, 0.43], r: [0.55, 0.23, 0.23], part: Part.Cortex, share: 0.15 },
-  { c: [-0.62, -0.37, 0.2], r: [0.34, 0.23, 0.29], part: Part.Cerebellum, share: 0.12 },
-];
-
-/** Bends the plain ellipsoids into a brain's outline: a low brow, a sloping back, a flat base. */
-function bend(p: number[], part: Part) {
-  if (part !== Part.Cortex) return;
-  const [x, y] = p;
-  p[1] = y - (x > 0 ? 0.1 : 0.2) * x * x;
-  p[2] *= 1 - 0.16 * Math.max(0, x) ** 2;
-}
-function inside(b: Blob, x: number, y: number, z: number, grow = 1) {
-  if (b.part === Part.Cortex) y += (x > 0 ? 0.1 : 0.2) * x * x;
-  const dy = y - b.c[1];
-  const ry = b.r[1] * (b === BLOBS[0] && dy < 0 ? 0.62 : 1);
-  return ((x - b.c[0]) / b.r[0]) ** 2 + (dy / ry) ** 2 + ((Math.abs(z) - b.c[2]) / b.r[2]) ** 2 < grow;
-}
-
+/** Places on the surface of a real brain, evenly spread, and how open each one lies: 0 deep in a fold, 1 on its crown. They come from a file. */
+let folds: { n: number; pos: Int16Array; /** The top bit is set in the cerebellum. */ how: Uint8Array } | null = null;
+export const hasFolds = () => !!folds;
+export function keepFolds(file: ArrayBuffer) { const n = new Uint32Array(file, 0, 1)[0]; folds = { n, pos: new Int16Array(file, 4, n * 3), how: new Uint8Array(file, 4 + n * 6, n) }; }
+const soft = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+/** How many of the entries lie inside, not on the skin. */
+const DEEP = 0.1;
 const cache = new Map<string, Cloud>();
 
 export function brainCloud(n: number): Cloud {
   const id = String(n), hit = cache.get(id);
   if (hit) return hit;
-  const rnd = random(77);
+  if (!folds) throw new Error("The brain isn't here yet");
+  const from = folds, rnd = random(77);
   const pos = new Float32Array(n * 3);
   const shade = new Float32Array(n);
   const part = new Uint8Array(n);
   let gap = 2.75 / Math.sqrt(n);
-  const cell = Math.max(gap, 0.012), X = Math.ceil(2.6 / cell), first = new Int32Array(X * X * X).fill(-1), next = new Int32Array(n);
+  const cell = Math.max(gap * 2.6, 0.012), X = Math.ceil(2.6 / cell), first = new Int32Array(X * X * X).fill(-1), next = new Int32Array(n);
   const slot = (v: number) => Math.max(1, Math.min(X - 2, Math.floor((v + 1.3) / cell)));
 
   const free = (x: number, y: number, z: number, r: number) => {
@@ -94,50 +81,28 @@ export function brainCloud(n: number): Cloud {
   };
 
   const p = [0, 0, 0];
-  let s = 0;
+  let s = 0, room = 1;
   let k: Part = Part.Cortex;
   const draw = (): boolean => {
-    let pick = rnd();
-    const blob = BLOBS.find((b) => (pick -= b.share) < 0) ?? BLOBS[0];
-    k = blob.part;
-    const u = rnd() * 2 - 1;
-    const a = rnd() * Math.PI * 2;
-    const q = Math.sqrt(1 - u * u);
-    const d = [q * Math.cos(a), u, q * Math.sin(a)];
-    const deep = rnd() < 0.2;
-    let m = deep ? Math.cbrt(0.12 + 0.6 * rnd()) : 1 - 0.035 * rnd();
-    s = deep ? 0.3 : 1;
-    const side = rnd() < 0.5 ? -1 : 1;
-    const flat = blob === BLOBS[0] && d[1] < 0 ? 0.62 : 1;
-    const base = [blob.c[0] + d[0] * blob.r[0], blob.c[1] + d[1] * blob.r[1] * flat, blob.c[2] + d[2] * blob.r[2]];
-    if (!deep) {
-      if (k === Part.Cortex) {
-        // Where slow noise crosses zero, a furrow runs. Both sides get their own pattern.
-        const o = side * 9;
-        const w = 0.32 * noise(base[0] * 2.1 + 5, base[1] * 2.1, base[2] * 2.1 + o);
-        const f = Math.abs(noise((base[0] + w) * 3.9 + 20, (base[1] - w) * 4.6, base[2] * 3.9 + o));
-        const crown = Math.min(1, f / 0.17);
-        if (crown < 0.36 && rnd() < 0.93) return false;
-        m *= 0.945 + 0.065 * Math.sqrt(crown);
-        s = 0.42 + 0.58 * crown;
-      } else {
-        const rib = Math.abs(Math.sin((base[1] + 0.25 * (base[0] + 0.62) ** 2) * 62));
-        if (rib < 0.42 && rnd() < 0.9) return false;
-        s = 0.5 + 0.5 * rib;
-      }
+    const i = Math.floor(rnd() * from.n), open = (from.how[i] & 127) / 127, deep = rnd() < DEEP;
+    k = from.how[i] >> 7 ? Part.Cerebellum : Part.Cortex;
+    for (let c = 0; c < 3; c++) p[c] = from.pos[i * 3 + c] / 20000;
+    const side = p[2] < 0 ? -1 : 1;
+    if (deep) {
+      // Further in, towards the middle of its own half.
+      const m = 0.42 + 0.5 * Math.sqrt(rnd()), at = k === Part.Cortex ? [0, 0.12, 0.3 * side] : [-0.44, -0.6, 0.22 * side];
+      for (let c = 0; c < 3; c++) p[c] = at[c] + (p[c] - at[c]) * m;
+      s = 0.3; room = 1; return p[2] * side > 0.028;
     }
-    for (let i = 0; i < 3; i++) p[i] = blob.c[i] + (base[i] - blob.c[i]) * m;
-    // The gap between the hemispheres.
-    if (p[2] < 0.028) return false;
-    bend(p, k);
-    p[2] *= side;
-    if (deep) return true;
-    return !BLOBS.some((b) => b !== blob && inside(b, p[0], p[1], p[2], b.part === Part.Cerebellum || k === Part.Cerebellum ? 1.06 : 1.02));
+    if (k === Part.Cerebellum) { const leaf = 0.5 + 0.5 * Math.sin((p[1] + 0.22 * (p[0] + 0.5) ** 2 + 0.1 * p[2] * p[2]) * 92); s = 0.5 + 0.5 * leaf; room = 0.9; return rnd() < 0.15 + 0.85 * leaf; }
+    // Close together on the crown of a fold and far apart down in it, so the folds show.
+    const crown = soft(0.3, 0.82, open); s = 0.2 + 0.8 * crown; room = 2.6 - 1.85 * soft(0.25, 0.78, open);
+    return rnd() < 0.02 + 0.98 * crown;
   };
 
   for (let i = 0, misses = 0; i < n;) {
     if (!draw()) continue;
-    if (!free(p[0], p[1], p[2], gap)) {
+    if (!free(p[0], p[1], p[2], gap * room)) {
       if (++misses > 24) { gap *= 0.985; misses = 0; }
       continue;
     }
@@ -187,7 +152,7 @@ function* growth(all: Cloud): Generator<number> {
   }
   yield* rim;
   // Who is next to whom.
-  const reach = gap * 2.3, cell = reach, grid = new Map<number, number[]>(), key = (x: number, y: number, z: number) => ((Math.floor(x / cell) + 512) * 1024 + Math.floor(y / cell) + 512) * 1024 + Math.floor(z / cell) + 512;
+  const reach = gap * 3.3, cell = reach, grid = new Map<number, number[]>(), key = (x: number, y: number, z: number) => ((Math.floor(x / cell) + 512) * 1024 + Math.floor(y / cell) + 512) * 1024 + Math.floor(z / cell) + 512;
   for (let i = 0; i < n; i++) { const k = key(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]), list = grid.get(k); if (list) list.push(i); else grid.set(k, [i]); }
   // Along the folds of slow noise it runs ahead, and between them it lags behind.
   const slow = new Float32Array(n), rnd = random(19);
@@ -202,10 +167,11 @@ function* growth(all: Cloud): Generator<number> {
     for (let i = 0; i < n; i++) { const d = (pos[i * 3] - START[0]) ** 2 + (pos[i * 3 + 1] - START[1]) ** 2 + (pos[i * 3 + 2] - START[2] * side) ** 2; if (d < low) { low = d; best = i; } }
     cost[best] = side < 0 ? 0.5 : 0; push(best);
   }
+  const halves: number[][] = [[], []];
   for (;;) {
     while (heap.length) {
       const i = pop(); if (done[i]) continue;
-      done[i] = 1; if (!used[i]) yield i;
+      done[i] = 1; if (!used[i]) halves[pos[i * 3 + 2] < 0 ? 0 : 1].push(i);
       const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2];
       for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) for (let c = -1; c < 2; c++) for (const j of grid.get(key(x + a * cell, y + b * cell, z + c * cell)) ?? []) {
         if (done[j]) continue;
@@ -214,14 +180,16 @@ function* growth(all: Cloud): Generator<number> {
       }
     }
     // A bit that nothing leads to comes last.
-    const lost = done.indexOf(0); if (lost < 0) return; cost[lost] = 0; push(lost);
+    const lost = done.indexOf(0); if (lost < 0) break; cost[lost] = 0; push(lost);
   }
+  const [l, r] = halves, ahead = 0.04;
+  for (let a = 0, b = 0; a < l.length || b < r.length;) if (b >= r.length || (a < l.length && a / l.length <= b / r.length + ahead)) yield l[a++]; else yield r[b++];
 }
 const orders = new Map<number, Uint32Array>();
 
 /** A brain with room to grow. It shows its outline from the start and fills from one spot. */
-export function growingBrain(n: number): Cloud {
-  const size = roomFor(n), all = brainCloud(size), rim = Math.min(n, rimOf(size));
+export function growingBrain(n: number, size = roomFor(n)): Cloud {
+  const all = brainCloud(size), rim = Math.min(n, rimOf(size));
   let order = orders.get(size);
   if (!order) { orders.set(size, order = Uint32Array.from(growth(all))); if (orders.size > 3) orders.delete(orders.keys().next().value!); }
   const pos = new Float32Array(n * 3), shade = new Float32Array(n), part = new Uint8Array(n);
