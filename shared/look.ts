@@ -4,7 +4,7 @@ import { PALETTES, type PaletteName, blend, luminance } from "./palette.ts";
 export const BODIES = {
   brain: "Brain", spine: "Brain and spine", nerves: "Nervous system", grown: "Growing body",
   heart: "Heart", lungs: "Lungs", airways: "Airways", thyroid: "Thyroid",
-  stomach: "Stomach", liver: "Liver", kidneys: "Kidneys", gut: "Intestines",
+  stomach: "Stomach", liver: "Liver", gallbladder: "Gallbladder", kidneys: "Kidneys", gut: "Intestines",
   skeleton: "Skeleton", skull: "Skull", hand: "Hand", foot: "Foot",
   eye: "Eye", ear: "Inner ear", neuron: "Nerve cell", net: "Nerve network",
   cell: "Cell", blood: "Blood cells", dna: "DNA", virus: "Virus",

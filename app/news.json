@@ -1,4 +1,11 @@
 {
+  "1.5.0": [
+    "Exploded view: press E or the button in the whole body, and every organ and bone flies apart with its name",
+    "The exploded view works on the phone too, with each name right at its organ",
+    "A new heartbeat, from a recording, in time with the heart you see",
+    "A gallbladder, in the whole body and as a shape of its own",
+    "On light backgrounds the mouse pointer turns black, so you can see it"
+  ],
   "1.4.0": [
     "The heartbeat has a sound, in time with the beat, with Sound on or off and Volume under Real heartbeat",
     "Turn every shape all the way round, the nervous system too",

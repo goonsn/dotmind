@@ -15,6 +15,9 @@ import { fillSample } from "../server/sample.ts";
 import { Store } from "../server/store.ts";
 import { arrange, strings } from "../web/src/brain/arrange.ts";
 import { BRAIN, PARTS, SPINE, spin } from "../web/src/brain/anatomy.ts";
+import { havePointers, pointers } from "../web/src/pointer.ts";
+import { flipped, windowsPointers } from "../server/pointers.ts";
+import { inflateSync } from "node:zlib";
 import { FULL, bodyOf, grownBody } from "../web/src/brain/bodies.ts";
 import { closeUp } from "../web/src/brain/grown.ts";
 import { bolts, strands } from "../web/src/brain/bolts.ts";
@@ -269,6 +272,7 @@ test("the look and the graphs answer to plain words", () => {
   assert.equal(say("names off").look.names, false);
   assert.equal(say("show candles").sight.kind, "candles");
   assert.equal(say("show me the thyroid gland").look.body, "thyroid");
+  assert.equal(say("show me the gall bladder").look.body, "gallbladder");
   assert.equal(say("show the guts").look.body, "gut");
   assert.equal(say("show the skull").look.body, "skull");
 });
@@ -304,7 +308,22 @@ test("softer colours keep their brightness, and hand-picked ones stay exact", ()
   usePalette("dotmind", {}, "#000000");
 });
 
-const ORGANS = ["thyroid", "kidneys", "stomach", "liver", "gut", "ear", "skull", "hand", "foot", "skeleton", "airways"] as const;
+const ORGANS = ["thyroid", "kidneys", "stomach", "liver", "gallbladder", "gut", "ear", "skull", "hand", "foot", "skeleton", "airways"] as const;
+test("on a light page the pointers are the usual ones with black and white swapped", () => {
+  // A small .cur file with one white dot that has a black edge, half see-through.
+  const cur = Buffer.alloc(22 + 40 + 32 * 32 * 4); cur.set([0, 0, 2, 0, 1, 0, 32, 32], 0); cur.writeUInt16LE(6, 10); cur.writeUInt16LE(3, 12); cur.writeUInt32LE(22, 18);
+  cur.writeUInt32LE(40, 22); cur.writeInt32LE(32, 26); cur.writeInt32LE(64, 30); cur.writeUInt16LE(32, 36); cur.set([255, 255, 255, 255, 0, 0, 0, 128], 62 + 31 * 32 * 4);
+  const p = flipped(cur)!; assert.deepEqual([p.x, p.y, p.at.length, p.at[0][0]], [6, 3, 1, 1]);
+  const file = Buffer.from(p.at[0][1].split(",")[1], "base64"), at = file.indexOf("IDAT"), px = inflateSync(file.subarray(at + 4, at + 4 + file.readUInt32BE(at - 4)));
+  assert.deepEqual([...px.subarray(1, 9)], [0, 0, 0, 255, 255, 255, 255, 128]);
+  const names = (s: string) => [...s.matchAll(/--p-(\w+):/g)].map((m) => m[1]);
+  assert.ok(!pointers(true).includes("url("), "without the ones of the computer nothing changes");
+  havePointers({ arrow: p, hand: p, slide: p }); const dark = pointers(false), light = pointers(true); havePointers({});
+  assert.deepEqual(names(light), names(dark)); assert.ok(!dark.includes("url("));
+  for (const one of light.split(/;(?=--p-)/)) assert.match(one, /image-set\(url\("data:image\/png;base64,[^"]+"\) 1x\) \d+ \d+, [a-z-]+$/);
+  const css = readFileSync(join(import.meta.dirname, "../web/src/style.css"), "utf8"); for (const [, k] of css.matchAll(/var\(--p-(\w+)\)/g)) assert.ok(names(dark).includes(k), k);
+  if (process.platform === "win32") assert.deepEqual(Object.keys(windowsPointers()).sort(), ["arrow", "hand", "slide"]);
+});
 test("the picker has a picture of every shape", () => {
   const file = readFileSync(join(import.meta.dirname, "../web/public/shapes.png")), wide = file.readUInt32BE(16), high = file.readUInt32BE(20);
   assert.equal(wide, high * Object.keys(BODIES).length);

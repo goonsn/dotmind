@@ -26,7 +26,7 @@ The button with three sliders, top right on the Brain page, opens View: what sho
 
 - **Form**: slide to Anatomy to pick a shape (brain, nervous system, heart, lungs, eye, cells, DNA and more), or to dotsight for the same dots as 30 graphs
 - **2D / 3D**: every graph can be drawn flat, with thin outlines, or as a solid thing to walk around
-- **Growing body**: a shape that starts as a few dots and builds itself as entries come in. AI chats fill the brain, notes and files the spinal cord and nerves, and after that a skeleton grows, bone by bone, with its organs. Click a part to zoom in on the notes it holds, and look closer to see its cells
+- **Growing body**: a shape that starts as a few dots and builds itself as entries come in. AI chats fill the brain, notes and files the spinal cord and nerves, and after that a skeleton grows, bone by bone, with its organs. Press E, or the Exploded view button, to take the whole body apart and see every organ. Click a part to zoom in on the notes it holds, and look closer to see its cells
 - **Hold a name** on the brain or a graph, and lightning runs from it to every entry it stands for
 - **Connections**: rows of dots between related entries, on from the start, or as strands or lightning
 - **Mix projects together**: every colour through the whole brain, or each project in its own part
@@ -53,7 +53,11 @@ The Connections page connects Claude Code with one button and gives the settings
 
 ## Credits
 
-The skull, the skeleton, the hand, the foot, the heart, the liver, the stomach, the intestines, the kidneys and the airways are made from [BodyParts3D](https://lifesciencedb.jp/bp3d/), © The Database Center for Life Science licensed under [CC Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/). They were turned into dots and joined up for Dotmind.
+The skull, the skeleton, the hand, the foot, the heart, the liver, the gallbladder, the stomach, the intestines, the kidneys and the airways are made from [BodyParts3D](https://lifesciencedb.jp/bp3d/), © The Database Center for Life Science licensed under [CC Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/). They were turned into dots and joined up for Dotmind.
+
+The two hands for dragging on a light page are those of [Chromium](https://www.chromium.org/), © The Chromium Authors, under its [BSD licence](https://chromium.googlesource.com/chromium/src/+/main/LICENSE), with black and white swapped.
+
+The heartbeat is cut from “Intense Cinematic Heartbeat Sound Effect” by LensPulse, from [Pixabay](https://pixabay.com/service/license-summary/).
 
 ## Working on it
 

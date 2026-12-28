@@ -7,6 +7,7 @@ import { type Sight, SIGHT, cleanSight, parseSight, sifting } from "../../shared
 import { type GroupMap, type Gathered, gather, homeOf, groupNames } from "../../shared/groups.ts";
 import { SPACES, type SpaceMap, guessSpaces } from "../../shared/spaces.ts";
 import { applyLook } from "./theme.ts";
+import { havePointers } from "./pointer.ts";
 import { PHONE } from "./device.ts";
 import { rename } from "../../shared/ids.ts";
 import type { BrainData, Entry, Filter, Folder, NoteMeta, View } from "../../shared/types.ts";
@@ -49,6 +50,8 @@ let app: App = {
   whole: null, look: parseLook(localStorage.look ?? ""), sight: parseSight(localStorage.sight ?? ""), space: localStorage.space ?? "all", spaces: {}, viewMenu: false, picked: 0, shut: false, tour: 0, offline: false, asked: "", past: null, flying: false, review: null, devices: null, pairing: "", more: false,
 };
 applyLook(app.look);
+// A phone has no mouse.
+if (!PHONE) void api("pointers").then((p) => { havePointers(p); applyLook(app.look); }, () => {});
 const subs = new Set<() => void>();
 export const set = (patch: Partial<App>) => { app = { ...app, ...patch }; subs.forEach((f) => f()); };
 export const get = () => app;

@@ -1,0 +1,36 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { PARTS } from "../web/src/brain/anatomy.ts";
+import { grownBody } from "../web/src/brain/bodies.ts";
+import { AWAY, Burst, OPENED } from "../web/src/brain/burst.ts";
+import { keep, read, SCANNED } from "../web/src/brain/scans.ts";
+
+for (const n of SCANNED) { const f = readFileSync(new URL(`../web/public/scans/${n}.bin`, import.meta.url)); keep(n, read(f.buffer.slice(f.byteOffset, f.byteOffset + f.length))); }
+const body = grownBody(5000, 360, true), open = () => { const b = new Burst(); b.settleIn(body.parts!); b.on = true; b.step(9, true, true, -1); return b; };
+
+test("every part has a place to go to, and all of them fit in the picture", () => {
+  assert.ok(AWAY.every((v) => v?.length === 3)); const b = open(), zone = body.dust.zone!;
+  for (let i = 0; i < body.dust.n; i += 7) {
+    const [x, y, z] = body.dust.pos.subarray(i * 3, i * 3 + 3), o = b.of(zone[i], x, y, z), c = Math.cos(OPENED.front), s = Math.sin(OPENED.front);
+    assert.ok(Math.abs((x + o[0]) * c + (z + o[2]) * s) <= OPENED.wide / 2 + 0.05 && Math.abs(y + o[1]) <= OPENED.tall / 2 + 0.05, `${PARTS[zone[i]].key} ${x + o[0]} ${y + o[1]}`);
+  }
+});
+test("taken apart, no part covers another", () => {
+  const b = open(), zone = body.dust.zone!, cells = new Map<number, Set<number>>(), own = new Map<number, number>(), both = new Map<string, number>(), c = Math.cos(OPENED.front), s = Math.sin(OPENED.front);
+  for (let i = 0; i < body.dust.n; i++) {
+    const [x, y, z] = body.dust.pos.subarray(i * 3, i * 3 + 3), o = b.of(zone[i], x, y, z), at = Math.round(((x + o[0]) * c + (z + o[2]) * s) / 0.05) * 10000 + Math.round((y + o[1]) / 0.05);
+    (cells.get(at) ?? cells.set(at, new Set()).get(at)!).add(zone[i]);
+  }
+  for (const set of cells.values()) for (const p of set) { own.set(p, (own.get(p) ?? 0) + 1); for (const q of set) if (p < q) both.set(`${p} ${q}`, (both.get(`${p} ${q}`) ?? 0) + 1); }
+  for (const [k, n] of both) { const [p, q] = k.split(" ").map(Number); assert.ok(n / Math.min(own.get(p)!, own.get(q)!) < 0.05, `${PARTS[p].key} and ${PARTS[q].key}: ${n}`); }
+});
+test("putting it together again brings every part back to its place, also from halfway", () => {
+  const b = new Burst(); b.settleIn(body.parts!); b.on = true; for (let i = 0; i < 40; i++) b.step(1 / 60, false, true, -1);
+  assert.ok(b.clock > 0.2 && b.clock < 0.6); b.on = false; for (let i = 0; i < 60; i++) b.step(1 / 60, false, true, -1);
+  PARTS.forEach((_, z) => assert.deepEqual(b.of(z, 0.3, 0.4, 0.1).map((v) => v + 0), [0, 0, 0]));
+});
+test("the organ that is opened goes home, and the others stay out", () => {
+  const b = open(); for (let i = 0; i < 90; i++) b.step(1 / 60, false, true, 12);
+  assert.ok(Math.hypot(...b.of(12, 0.3, 0.4, 0.1)) < 1e-6 && Math.hypot(...b.of(13, 0.3, 0.4, 0.1)) > 0.5);
+});

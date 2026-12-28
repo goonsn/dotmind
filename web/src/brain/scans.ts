@@ -10,7 +10,7 @@ export interface Scan { n: number; nerves: number; pos: Float32Array; face: Floa
 
 /** Shapes that come from a file. The first ones are made from the real body, the others are our own models. */
 export type ScanName = BodyName | "backbone";
-export const REAL: readonly BodyName[] = ["skull", "liver", "heart", "kidneys", "stomach", "gut", "hand", "foot", "skeleton", "airways"], SCANNED: readonly ScanName[] = [...REAL, "backbone", "thyroid", "ear", "lungs", "eye", "neuron", "net", "cell", "dna", "blood", "virus"];
+export const REAL: readonly BodyName[] = ["skull", "liver", "gallbladder", "heart", "kidneys", "stomach", "gut", "hand", "foot", "skeleton", "airways"], SCANNED: readonly ScanName[] = [...REAL, "backbone", "thyroid", "ear", "lungs", "eye", "neuron", "net", "cell", "dna", "blood", "virus"];
 const kept = new Map<ScanName, Scan>(), coming = new Map<ScanName, Promise<void>>();
 
 export const ready = (name: ScanName) => !SCANNED.includes(name) || kept.has(name);
@@ -55,13 +55,14 @@ export function fetchScan(name: ScanName): Promise<void> {
 /** Per layer: how much of it entries may lie on, and which part of its specks takes the colour of the notes nearby. */
 const LAYERS: Partial<Record<ScanName, { room: number[]; tint: number[] }>> = {
   skull: { room: [1, 1, 1], tint: [0.62, 0.62, 0.62] }, liver: { room: [0.25, 1, 1], tint: [0.35, 0.8, 0.8] }, thyroid: { room: [1, 0, 0.12], tint: [0.8, 0.06, 0.4] },
+  gallbladder: { room: [1, 0.3, 0], tint: [0.8, 0.5, 0.4] },
   heart: { room: [1, 0.55, 0], tint: [0.78, 0.6, 0.4] }, kidneys: { room: [1, 0.35, 0], tint: [0.8, 0.45, 0.4] }, stomach: { room: [1, 0.7, 0], tint: [0.8, 0.7, 0.4] }, gut: { room: [1, 1, 0], tint: [0.8, 0.8, 0.4] },
   hand: { room: [1, 0.5, 0], tint: [0.66, 0.4, 0.4] }, foot: { room: [1, 0.5, 0], tint: [0.66, 0.4, 0.4] }, skeleton: { room: [1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1], tint: Array(11).fill(0.66) },
   backbone: { room: [1, 0.6, 0], tint: [0.66, 0.5, 0.4] }, lungs: { room: [0.75, 1, 0], tint: [0.7, 0.85, 0.4] }, eye: { room: [1, 0.35, 0], tint: [0.66, 0.4, 0.4] }, neuron: { room: [1, 0.5, 0], tint: [0.75, 0.75, 0.4] }, net: { room: [1, 0.5, 0], tint: [0.75, 0.75, 0.4] },
   cell: { room: [1, 0.3, 0], tint: [0.8, 0.6, 0.4] }, dna: { room: [1, 0.8, 0], tint: [0.8, 0.8, 0.4] }, blood: { room: [1, 0.2, 0], tint: [0.75, 0.5, 0.4] }, virus: { room: [1, 0.7, 0], tint: [0.8, 0.7, 0.4] },
 };
 /** Shapes without a left and a right half that match. */
-const ONE_SIDED: readonly BodyName[] = ["liver", "neuron", "net", "cell", "dna", "blood", "virus"];
+const ONE_SIDED: readonly BodyName[] = ["liver", "gallbladder", "neuron", "net", "cell", "dna", "blood", "virus"];
 /** Some models came out too dark for the light in the app. How much brighter each layer is. */
 const BRIGHTER: Partial<Record<BodyName, number[]>> = { blood: [1.9, 1.8, 1.2], virus: [1.7, 1.9, 1], lungs: [1.7, 1.25, 1], eye: [1.25, 1.5, 1.3], foot: [1.3, 1.3, 1] };
 /** Where entries may lie: a share between 0 and 1 for every speck. */

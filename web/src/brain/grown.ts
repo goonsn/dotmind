@@ -58,7 +58,7 @@ const orderOf = (z: number, p: V) => {
 };
 
 /** The spine has a model of its own. Of the one in the skeleton only the stretch the ribs hang on stays, as part of the rib cage. 0 is a rib, 1 stays, 2 goes. */
-const spinal = (z: number, p: V) => (z !== RIBS || Math.abs(p[0]) > (p[1] < 1118 ? 66 : 36) || Math.abs(p[2] - canalAt(p[1])) > 66 ? 0 : p[1] > 1118 && p[1] < 1372 ? 1 : 2);
+const spinal = (z: number, p: V) => (z !== RIBS ? 0 : p[1] > 1420 || p[1] < 960 ? 2 : Math.abs(p[0]) > (p[1] < 1118 ? 66 : 36) || Math.abs(p[2] - canalAt(p[1])) > 66 ? 0 : p[1] > 1118 && p[1] < 1372 ? 1 : 2);
 function layBones(): Specks[] {
   if (bones) return bones;
   const s = scanOf("skeleton"); if (!s) throw new Error("skeleton isn't here yet");

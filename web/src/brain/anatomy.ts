@@ -35,6 +35,7 @@ export const PARTS: readonly PartSpec[] = [
   { key: "kidneys", name: "Kidneys", room: 1000, share: 1, model: { file: "kidneys", scale: all(157.750238), at: [1.4038, 955.36975, 94.65065] } },
   { key: "gut", name: "Intestines", room: 1600, share: 1.6, model: { file: "gut", scale: all(152.277619), at: [-4.6505, 917.2185, 104.1059] } },
   { key: "thyroid", name: "Thyroid", room: 600, share: 0.6, model: { file: "thyroid", scale: all(41.7), at: [0, 1390.8, 102.7] } },
+  { key: "gallbladder", name: "Gallbladder", room: 400, share: 0.4, model: { file: "gallbladder", scale: all(45.2998), at: [-29.0307, 1083.0786, 142.5066] } },
 ];
 export const [BRAIN, SPINE, RIBS, ARMS, LEGS, LEFT_HAND, RIGHT_HAND, LEFT_FOOT, RIGHT_FOOT, SKULL, HEART] = PARTS.keys();
 /** Which part each layer of the skeleton belongs to. The outer bone of the forearm goes with its hand, because the two turn together. */

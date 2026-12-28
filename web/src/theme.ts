@@ -1,4 +1,5 @@
 import { type Look, inkOn, worn } from "../../shared/look.ts";
+import { pointers } from "./pointer.ts";
 import { blend, contrast, luminance, usePalette } from "../../shared/palette.ts";
 
 let page = "#000000", ink = "#ffffff";
@@ -9,7 +10,7 @@ export const shade = (k: number) => blend(page, ink, k);
 const textOn = (bg: string, text: string) => (text && contrast(text, bg) >= 3 ? text : inkOn(bg));
 function vars(bg: string, l: Look) {
   const t = textOn(bg, l.text), line = l.lines || t;
-  return `--bg:${bg};--ink:${t};--ink2:${blend(bg, t, 0.7)};--ink3:${blend(bg, t, 0.56)};--rule:${blend(bg, line, l.lines ? 0.45 : 0.2)};--edge:${blend(bg, line, l.lines ? 1 : 0.46)}`;
+  return `--bg:${bg};--ink:${t};--ink2:${blend(bg, t, 0.7)};--ink3:${blend(bg, t, 0.56)};--rule:${blend(bg, line, l.lines ? 0.45 : 0.2)};--edge:${blend(bg, line, l.lines ? 1 : 0.46)};${pointers(luminance(bg) > 0.3)}`;
 }
 
 const sheet = document.head.appendChild(document.createElement("style"));

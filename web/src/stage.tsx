@@ -30,7 +30,7 @@ function only(d: BrainData, ids: Set<number>): BrainData {
   return { ...d, ids: of(d.ids), folder: of(d.folder), ts: of(d.ts), speaker: of(d.speaker), thread: of(d.thread), source: of(d.source), tags: of(d.tags), size: of(d.size) };
 }
 /** What every view is narrowed to, and the way out. */
-export function Heading({ title, close, back, step, children }: { title?: string; close?: () => void; back?: boolean; step?: (by: number) => void; children?: ReactNode }) {
+export function Heading({ title, close, back, step, burst, explode, children }: { title?: string; close?: () => void; back?: boolean; step?: (by: number) => void; /** Whether the whole body is taken apart, if it can be. */ burst?: boolean; explode?: () => void; children?: ReactNode }) {
   const f = useFilter();
   const at = useApp((a) => a.space);
   const brain = useApp((a) => a.brain)!;
@@ -43,6 +43,7 @@ export function Heading({ title, close, back, step, children }: { title?: string
       <span>{count(lit)}</span>
       {on && !back && <button className="line" onClick={() => filterBy({})}>Clear</button>}
       {on && lit > 0 && <ReadThem />}
+      {burst !== undefined && !back && <button className="line burst" aria-pressed={burst} title={PHONE ? undefined : burst ? "Put the body back together (E)" : "See every organ on its own (E)"} onClick={explode}><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d={burst ? "M1 1l4 4M5 1.8V5H1.8M13 1L9 5M9 1.8V5h3.2M1 13l4-4M5 12.2V9H1.8M13 13L9 9M9 12.2V9h3.2" : "M5 5L1 1M1 4.2V1h3.2M9 5l4-4M9.8 1H13v3.2M5 9l-4 4M1 9.8V13h3.2M9 9l4 4M9.8 13H13V9.8"} fill="none" stroke="currentColor" strokeWidth="1.3" /></svg>{burst ? "Put together" : "Exploded view"}{!PHONE && <kbd>E</kbd>}</button>}
       {back && !f.small && step && <span className="turn-pages">
         <button className="line icon" aria-label="Previous part" title="Previous part" onClick={() => step(-1)}><svg width="8" height="12" viewBox="0 0 8 12"><path d="M7 1L2 6l5 5" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg></button>
         <button className="line icon" aria-label="Next part" title="Next part" onClick={() => step(1)}><svg width="8" height="12" viewBox="0 0 8 12"><path d="M1 1l5 5-5 5" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg></button>
@@ -84,6 +85,8 @@ export function Stage({ awake, trip, landed }: { awake: boolean; trip: Trip; lan
   const [some, setSome] = useState<Set<number> | null>(null);
   const [told, setTold] = useState({ ask: "", answer: "" });
   const [broken, setBroken] = useState(false);
+  /** Whether the shape can be taken apart, and whether it is. The scene knows, since another shape puts it together again. */
+  const [burst, setBurst] = useState({ can: false, on: false });
 
   useEffect(() => {
     let s: BrainScene;
@@ -96,6 +99,7 @@ export function Stage({ awake, trip, landed }: { awake: boolean; trip: Trip; lan
         pick: (id) => open(id ?? undefined),
         told: setTold,
         air: (a) => air.current?.(a),
+        burst: (can, on) => setBurst((b) => (b.can === can && b.on === on ? b : { can, on })),
         topic: (label, ids) => filterBy({ ids, label }),
         part: (key, label, ids) => { const f = get().view.filter; if (f.part !== key || f.ids?.length !== ids.length || f.ids.some((id, i) => id !== ids[i])) filterBy({ ids, label, part: key }); },
         way: (w, x, y) => {
@@ -136,7 +140,7 @@ export function Stage({ awake, trip, landed }: { awake: boolean; trip: Trip; lan
   const shape = sets.map((f) => `${f.id}:${f.color}:${f.count}:${f.name}`).join();
   const paint = `${look.palette}${look.one}${look.oneAll}${JSON.stringify(look.own)}${look.page}${look.vivid}`;
   const tint = sight.tint, even = sight.size, newest = sight.newest;
-  useEffect(() => { scene.current?.setData(data, sets, tinting(data, sets, tint), newest, even); }, [data, shape, paint, look.body, look.stem, look.back, look.whole, look.mixed && !look.names, tint, newest, even]);
+  useEffect(() => { if (scene.current) scene.current.within = !!small; scene.current?.setData(data, sets, tinting(data, sets, tint), newest, even); }, [data, shape, paint, look.body, look.stem, look.back, look.whole, look.mixed && !look.names, tint, newest, even]);
   // A flight goes through what is showing. Halfway between the two there is nothing to fly through.
   const goal = flying ? Math.round(sight.mix) : sight.mix;
   useEffect(() => { scene.current?.fly(flying); if (flying) { setHover(null); setWay(null); } }, [flying]);
@@ -178,6 +182,17 @@ export function Stage({ awake, trip, landed }: { awake: boolean; trip: Trip; lan
     return () => { live = false; clearTimeout(t); };
   }, [rest, known]);
   const onOver = useCallback((id: number | null) => setOver(id), []), step = useCallback((by: number) => scene.current?.next(by), []);
+  // Only the whole body comes apart: not in an arrangement, not from inside, and not one organ.
+  const bursts = burst.can && awake && look.body === "grown" && goal < 0.5 && !flying && !filming && !past && !close && !small && !broken, explode = useCallback(() => scene.current?.explode(), []);
+  useEffect(() => {
+    if (!bursts) return;
+    const key = (e: KeyboardEvent) => {
+      const a = get();
+      if (e.key.toLowerCase() !== "e" || e.ctrlKey || e.metaKey || e.altKey || e.repeat || a.palette || a.review || a.tour || (e.target as HTMLElement).closest?.("input, textarea, select, [contenteditable]")) return;
+      e.preventDefault(); explode();
+    };
+    addEventListener("keydown", key); return () => removeEventListener("keydown", key);
+  }, [bursts, explode]);
   const cast = useCallback<Cast>((el, of, wait) => scene.current?.cast(el, of, wait), []);
   const flip = useCallback(() => (crowded && !shut ? setAsked((a) => !a) : set({ shut: !shut })), [crowded, shut]);
   const answering = sight.on && closed && !crowded && goal > 0.5, answer = useMemo(() => answering && <Answer {...told} />, [answering, told]);
@@ -193,7 +208,7 @@ export function Stage({ awake, trip, landed }: { awake: boolean; trip: Trip; lan
       {!empty && <Film />}
       {empty ? <Welcome /> : flying ? <Cockpit hear={air} scene={() => scene.current} /> : filming ? null : (
         <>
-          {past ? <Past /> : <Head back={!!close || !!small} step={step}>{answer}</Head>}
+          {past ? <Past /> : <Head back={!!close || !!small} step={step} burst={bursts ? burst.on : undefined} explode={explode}>{answer}</Head>}
           {!brain.ids.length && <p className="center soft boxed"><span>No projects in this space yet. Choose them at the bottom of the menu.</span></p>}
           <div className="under" inert={panel || crowded}><Key onOver={onOver} cast={cast} fold={fold} /></div>
           {sight.on && <Panel told={told} onOver={setSome} cast={cast} shut={closed} flip={flip} />}

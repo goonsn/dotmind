@@ -17,7 +17,7 @@ export const JOURNEYS: Partial<Record<BodyName, Journey>> = {
   eye: { deep: 7, secs: 2.8, real: 0.026, stops: [], at: [-0.25, 0.1] }, ear: { deep: 5, secs: 2.6, real: 0.045, stops: [], at: [0.45, -0.05] }, airways: { deep: 1.5, secs: 2, real: 0.24, stops: [] },
 };
 /** How wide the window is in metres while an organ fills it. */
-export const WIDTH: Record<string, number> = { brain: 0.17, skull: 0.22, heart: 0.12, lungs: 0.28, liver: 0.21, thyroid: 0.055, spine: 0.5, stomach: 0.25, gut: 0.32, kidneys: 0.12 };
+export const WIDTH: Record<string, number> = { brain: 0.17, skull: 0.22, heart: 0.12, lungs: 0.28, liver: 0.21, thyroid: 0.055, gallbladder: 0.1, spine: 0.5, stomach: 0.25, gut: 0.32, kidneys: 0.12 };
 
 /** One shape to draw over and over, and where each copy lies: across, up, towards you, how it is turned, how it is tipped, and a number of its own. */
 export interface Tissue { specks: number; pos: Float32Array; face: Float32Array; hue: Uint8Array; copies: number; at: Float32Array; how: Float32Array; tint: Uint8Array }

@@ -105,7 +105,32 @@ def foot():
     side="right"; bones=grab(["right foot"]); leg=grab(["right tibia","right fibula"]); y=top(bones); return spin(fit([("bones",bones,46000,1.4,0,None),("leg",below(leg,y+75),9000,1.1,1,None)]),-.95,1)
 def airways():
     return fit([("tree",grab(["tracheobronchial tree"]),46000,1.6,0,None)])
-SHAPES=dict(foot=foot,heart=heart,kidneys=kidneys,stomach=stomach,gut=gut,hand=hand,skeleton=skeleton,backbone=backbone,airways=airways)
+def smooth(ms,step=.4,soft=1.7,many=500000):
+    """One fine, even skin around some parts that run into each other."""
+    from scipy.ndimage import distance_transform_edt as far, gaussian_filter, binary_fill_holes
+    every=np.concatenate([v for v,_ in ms]); lo=every.min(0)-4; n=np.ceil((every.max(0)+4-lo)/step).astype(int); full=np.zeros(n,bool); rng=np.random.default_rng(3)
+    for i,m in enumerate(ms):
+        EXTRA[f"s{i}"]=m; P,_=sample([f"s{i}"],many,rng); g=np.zeros(n,bool); g[tuple(((P-lo)/step).astype(int).T)]=True; full|=binary_fill_holes(g)
+    v,t,_,_=marching_cubes(gaussian_filter(far(~full)-far(full),soft),0,spacing=(step,)*3); return outward((v+lo,t))
+def gallbladder():
+    """The pear under the liver, the duct with its spiral folds, and the bile ducts it hangs on."""
+    neck=curve([(-31.5,1089.6,139.5),(-28.6,1091.6,136.4),(-25.4,1090.2,133.6),(-23.4,1085.6,131.6),(-22.6,1080.8,130.8),(-23.6,1076.5,129.2)],260)
+    pear=smooth([grab(["gallbladder"])[0],outward(pipe(neck[:150],np.linspace(2.3,1.5,150),24))])
+    spiral=lambda t,a: .42*np.cos(2*np.pi*t*9-a)*ease(0,.12,t)*ease(1,.9,t)
+    pipes=[smooth(grab(["common hepatic duct","right hepatic duct","left hepatic duct"]),.45,1.5)]; main=set(ids(["common hepatic duct","right hepatic duct","left hepatic duct"]))
+    twigs=[m for f in ids(["intrahepatic biliary tree"]) if f not in main for m in grab([f])]
+    global MM; c=V3(-36,1078,146); s=1/42; MM=(c,s); at=lambda p: p/s+c; hub=V3(-24,1104,142)
+    rise=lambda p: ease(1034,1052,at(p)[:,1])*ease(40,20,np.linalg.norm(np.maximum(at(p)-hub,[-1e9,0,-1e9])*[1,1,1]*(at(p)[:,1:2]>1100),axis=1))
+    put=lambda ms: [((v-c)*s,t) for v,t in ms]
+    return [("pear",put([pear]),52000,1.5,0,None),("neck",put([outward(pipe(neck[40:],1.75,30,spiral))]),5000,1.6,0,None),("ducts",put(pipes),15000,1.35,1,rise),("twigs",put(twigs),8000,1.2,1,lambda p: ease(37,19,np.linalg.norm(at(p)-hub,axis=1)))]
+SHAPES=dict(gallbladder=gallbladder,foot=foot,heart=heart,kidneys=kidneys,stomach=stomach,gut=gut,hand=hand,skeleton=skeleton,backbone=backbone,airways=airways)
+GRAIN["pear"]=folds(.26,.42); LIT["gallbladder"]=.6
+_save=save
+def save(k,P,*r):
+    if k=="gallbladder":
+        lo,hi=P.min(0),P.max(0); m=(lo+hi)/2; c,s=MM; print("PLACE scale",round((hi-lo).max()/2.1/K_/s,4),"at",(c+np.array([m[0],m[2],-m[1]])/K_/s).round(4).tolist())
+    _save(k,P,*r)
+K_=100.
 def quick(k):
     """A fast look at the parts, before the slow part."""
     from PIL import Image

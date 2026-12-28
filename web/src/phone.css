@@ -76,8 +76,8 @@
 .phone .choices.kinds button { padding: 0; }
 .phone .choices.kinds button { min-height: 54px; }
 .phone .choices.kinds svg { width: 36px; height: 36px; }
-.phone .choices.kinds.shapes button { min-height: 84px; }
-.phone .shape { width: 76px; height: 76px; }
+.phone .choices.kinds.shapes button { min-height: 72px; }
+.phone .shape { width: 62px; height: 62px; }
 .phone .palettes button { min-height: 42px; font-size: 15px; }
 .phone .ones button { min-height: 32px; }
 .phone .sight .fold { width: 100%; }
@@ -160,3 +160,5 @@
 .phone .afloat b { padding-right: 36px; }
 .phone .afloat .x { top: 2px; right: 2px; width: 44px; height: 44px; }
 .phone .afloat .solid { min-height: 44px; }
+/* After a tap a phone keeps the look of pointing at it, and this button stays where it is. */
+.phone .stage .heading .burst:hover { background: none; color: var(--ink); }

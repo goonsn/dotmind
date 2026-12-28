@@ -10,6 +10,7 @@ import { claudeApp, offerExtension, showExtension } from "./claude-app.ts";
 import { type Step, arrange, toDo } from "./arrange.ts";
 import { type Account, askClaude, askOllama, cancelSignIn, claudeAccount, findClaude, ollamaModels, plainEnv, signIn, signingIn, stopAsking, stopTalking } from "./engines.ts";
 import { isPack, pack, packName, unpack } from "./pack.ts";
+import { windowsPointers } from "./pointers.ts";
 import { type Link, claudeExports, catchUp, detect, followed, takeFile } from "./importers.ts";
 import { air, wire } from "./air.ts";
 import { type Core, SHARED, core } from "./core.ts";
@@ -275,6 +276,7 @@ const routes: Record<string, (a: any, req: IncomingMessage) => unknown> = {
   "GET /api/state": () => state(),
   "GET /api/detect": async () => { void checkAccount(); return { ...detect(), claude: !!findClaude(), claudeLinked, claudeApp: !!claudeApp(), ollama: await ollamaModels(), home: HOME, mcp: bridge() }; },
   "GET /api/requests": () => mine.requests(),
+  "GET /api/pointers": () => windowsPointers(),
 
   "POST /api/tool": (a) => {
     const actor = String(a.agent || "An assistant").slice(0, 40);
