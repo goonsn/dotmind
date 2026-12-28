@@ -16,6 +16,11 @@ export function direct(at: Float32Array, pairs: number[]): Tracts {
   }
   return { line, along, pieces: m };
 }
+/** Two lots of connections in one, the second behind the first. */
+export function joined(a: Tracts, b: Tracts): Tracts {
+  const one = (x: Float32Array, y: Float32Array) => { const out = new Float32Array(x.length + y.length); out.set(x); out.set(y, x.length); return out; };
+  return b.line.length ? { line: one(a.line, b.line), along: one(a.along, b.along), pieces: a.pieces } : a;
+}
 
 /**
  * Gathers connections into bundles, the way fibres run in a real brain. Each one starts straight and is drawn a little

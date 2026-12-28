@@ -109,7 +109,7 @@ export function core(o: Options) {
 
   /** One page of the entries a filter leaves in. */
   function list(f: any, from: number) {
-    if (f.ids) { const all = store().entries(f.ids.slice(0, 20000)).sort((x, y) => y.ts - x.ts); return { total: all.length, entries: all.slice(from, from + 60).map(short) }; }
+    if (f.ids) { const all = store().entries(f.ids.slice(-20000)).sort((x, y) => y.ts - x.ts); return { total: all.length, entries: all.slice(from, from + 60).map(short) }; }
     return { total: store().count(f), entries: store().list(f, 60, from).map(short) };
   }
   function near(id: number) {

@@ -229,7 +229,8 @@ export function reviewed(ids: number[], n: number) {
 
 export function ask(text: string) {
   const words = text.trim();
-  if (!words || app.busy) return;
+  if (!words) return;
+  if (app.busy) { set({ palette: false, chatOpen: true }); toast("Your AI is still answering. Wait for it, or press Stop."); return; }
   const id = Date.now();
   set({
     busy: true, chatOpen: true, palette: false,

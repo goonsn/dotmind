@@ -243,6 +243,8 @@ export class Store {
     const want = name.trim().toLowerCase().replace(/^(?:the|my) /, "").replace(/ (?:folder|project)$/, "");
     if (!want) return null;
     const all = this.folders();
+    const exact = all.find((f) => f.name.toLowerCase() === name.trim().toLowerCase());
+    if (exact) return exact;
     const names = (f: Folder) => [f.name, ...f.aliases].map((n) => n.toLowerCase());
     return all.find((f) => names(f).includes(want))
       ?? all.find((f) => names(f).some((n) => n.startsWith(want)))
@@ -456,13 +458,13 @@ export class Store {
     const raw = list.length ? list : (query.match(/[\p{L}\p{N}]+/gu) ?? []);
     if (!raw.length) return [];
     const w = this.where(f);
-    const go = (glue: string) => this.db.prepare(
+    const go = (glue: string, most = limit) => this.db.prepare(
       `SELECT e.*, t.title, bm25(entries_fts) rank FROM entries_fts JOIN entries e ON e.id = entries_fts.rowid
        LEFT JOIN threads t ON t.id = e.thread_id
        WHERE entries_fts MATCH ? AND ${w.sql} ORDER BY rank LIMIT ?`,
-    ).all(raw.map((x) => `"${x}"*`).join(glue), ...w.args, limit).map((r) => this.toEntry(r as Row));
+    ).all(raw.map((x) => `"${x}"*`).join(glue), ...w.args, most).map((r) => this.toEntry(r as Row));
     const every = go(" AND ");
-    return every.length || raw.length === 1 ? every : go(" OR ");
+    return every.length || raw.length === 1 ? every : go(" OR ", Math.min(limit, 200));
   }
 
   /** Every note that came from a file, and where that file is. */

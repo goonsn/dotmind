@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { cleanLook, drifting, PLAIN } from "../shared/look.ts";
 import { pumped } from "../web/src/brain/pump.ts";
+import { toned, until } from "../web/src/brain/thud.ts";
 
 type V = [number, number, number];
 // Only places in the heart itself: a corner of the box round it is empty.
@@ -31,4 +32,16 @@ test("colours travel in the palettes that hold every colour, and only there", ()
 });
 test("an older look gets the usual number of connections, and a wrong number is held in range", () => {
   assert.equal(cleanLook({ body: "brain" }).linkMany, PLAIN.linkMany); assert.equal(cleanLook({ linkMany: 9 }).linkMany, 1);
+});
+test("the two sounds of a beat start and end in silence, never clip, and the second is higher, shorter and softer", () => {
+  const all = ([0, 1] as const).map((k) => toned(k, 48000)), peak = (s: Float32Array) => s.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+  for (const s of all) { assert.ok(Math.abs(s[0]) < 0.02 && Math.abs(s.at(-1)!) < 0.001); assert.ok(peak(s) <= 0.96 && s.every(Number.isFinite)); for (let i = 1; i < s.length; i++) assert.ok(Math.abs(s[i] - s[i - 1]) < 0.1); }
+  const turns = (s: Float32Array) => { let n = 0; for (let i = 1; i < 9600; i++) if (s[i] >= 0 !== s[i - 1] >= 0) n++; return n; };
+  assert.ok(all[1].length < all[0].length && peak(all[1]) < peak(all[0]) && turns(all[1]) > turns(all[0]));
+});
+test("the next sound is always ahead, also over the end of a beat", () => {
+  assert.ok(Math.abs(until(0.16, 0.9, 1) - 0.26) < 1e-9); assert.ok(Math.abs(until(0.46, 0.4, 1) - 0.06) < 1e-9); assert.equal(until(0.2, 0.2, 1), 0);
+});
+test("an older look hears its heart, and turning the sound off is kept", () => {
+  assert.equal(cleanLook({ body: "heart" }).heartSound, true); assert.equal(cleanLook({ heartSound: false }).heartSound, false); assert.equal(cleanLook({ heartLoud: 7 }).heartLoud, 1);
 });

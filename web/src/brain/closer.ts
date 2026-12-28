@@ -212,12 +212,13 @@ export class Closer {
   }
 
   /** Puts every name in its column, as close to its part as the ones above and below allow. */
-  write(on: boolean, dt: number, rig: THREE.Object3D, cam: THREE.Camera, w: number, h: number, wide: number, facing: number, small: boolean, calm: boolean) {
+  write(on: boolean, dt: number, rig: THREE.Object3D, cam: THREE.Camera, w: number, h: number, wide: number, facing: number, small: boolean, calm: boolean, free = w) {
     this.shown = Math.max(0, Math.min(1, this.shown + (on ? dt * 2.5 : -dt * 6)));
     const seen = this.shown > 0.01; this.names.style.visibility = seen ? "visible" : "hidden"; this.names.style.opacity = String(ease(this.shown)); this.names.classList.toggle("away", !on);
     if (!seen || !this.tags.length) return;
+    this.names.classList.toggle("tight", w >= 560 && free < TIGHT);
     const v = new THREE.Vector3(), spot = (x: number, y: number, z: number) => { v.set(x, y, z).applyMatrix4(rig.matrixWorld).project(cam); return [(v.x + 1) * w / 2, (1 - v.y) * h / 2]; };
-    const [cx, cy] = spot(0, 0, 0), unit = Math.max(1, Math.abs(spot(0, 1, 0)[1] - cy)), half = unit * wide / 2, gap = small ? 21 : 27, out = half + (small ? 14 : 58), first = this.shown <= dt * 2.5 + 1e-6;
+    const [cx, cy] = spot(0, 0, 0), unit = Math.max(1, Math.abs(spot(0, 1, 0)[1] - cy)), half = unit * wide / 2, tight = !small && free < TIGHT, gap = small || tight ? 21 : 27, out = half + (small ? 14 : tight ? Math.max(12, Math.min(58, free / 2 - half - BESIDE)) : 58), first = this.shown <= dt * 2.5 + 1e-6;
     // Past the side view the names change places, one after the other. A little further than halfway, so they never go back and forth.
     if (first) this.behind = facing < 0; else if (this.behind ? facing > 0.14 : facing < -0.14) this.behind = !this.behind;
     this.tags.forEach((t, i) => {
@@ -246,5 +247,7 @@ export class Closer {
   private behind = false;
 }
 export const partOf = (body: Body | null, key: string | null) => (key && body?.parts?.find((p) => p.key === key)) || null;
+/** Between two open panels there is less room than this. Then the names stand closer, without their numbers, and the body leaves them their place. */
+export const TIGHT = 620, BESIDE = 86;
 /** What a part is made of. */
 export const SMALLER: Record<string, BodyName[]> = { brain: ["neuron", "net"], skull: ["eye", "ear"], heart: ["blood"], lungs: ["airways", "virus"], liver: ["cell", "dna"], thyroid: ["cell"], spine: ["neuron"], stomach: ["cell"], gut: ["cell"], kidneys: ["cell"] };

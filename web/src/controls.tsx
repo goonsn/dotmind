@@ -4,6 +4,8 @@ import { Switch } from "./ui.tsx";
 export const Toggle = ({ label, on, set }: { label: string; on: boolean; set: (on: boolean) => void }) => (
   <div className="set"><span>{label}</span><Switch on={on} label={label} onChange={set} /></div>
 );
+/** What belongs to a switch, dropping down from under it while it is on. */
+export const Drop = ({ open, children }: { open: boolean; children: ReactNode }) => <div className="drops" data-open={open} inert={!open}><div>{children}</div></div>;
 export function Slide({ label, value, range: [lo, hi], show, set }: { label: string; value: number; range: readonly [number, number]; show?: string; set: (v: number) => void }) {
   return (
     <label className="set"><span>{label}</span>

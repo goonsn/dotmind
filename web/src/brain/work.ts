@@ -10,7 +10,7 @@ import { order } from "./pour.ts";
 import { fetchScan, ready } from "./scans.ts";
 import { PARTS } from "./anatomy.ts";
 import { ranks, streams, type Streams } from "./streams.ts";
-import { direct, tracts } from "./tracts.ts";
+import { direct, joined, tracts } from "./tracts.ts";
 import { regions } from "./shape.ts";
 import type { BodyName } from "../../../shared/look.ts";
 
@@ -49,7 +49,8 @@ export function* close(part: Part, body: Body): Generator<void, Close | null> {
 export interface Ties { at: Float32Array; pairs: number[]; sharp: boolean; plain: boolean; under: Float32Array | null; run: { folder: ArrayLike<number>; trunk?: Float32Array; many: number; growing: boolean; straight: boolean; rim?: Uint8Array; count: number; fans?: number } | null }
 export interface Tied { bolts: Bolts | null; run: Streams | null; }
 export function* tied({ at, pairs, sharp, plain, under, run }: Ties): Generator<null, Tied> {
-  const t = plain ? direct(at, pairs) : yield* tracts(at, pairs, under ? ground(under) : undefined), b = sharp ? yield* bolts(t) : strands(t, plain || !!under);
+  // The strands of the topics always go straight, whatever the other ones do.
+  const cut = plain ? pairs.length : pairs.length - 2 * (run?.fans ?? 0), t = plain ? direct(at, pairs) : joined(yield* tracts(at, pairs.slice(0, cut), under ? ground(under) : undefined), direct(at, pairs.slice(cut))), b = sharp ? yield* bolts(t) : strands(t, plain || !!under);
   if (!run) return { bolts: b, run: null };
   yield null; return { bolts: null, run: streams(at, pairs, b, ranks(pairs, b.long, run.folder), run.trunk, run.count, run.many, run.growing, run.straight, run.rim, run.fans) };
 }

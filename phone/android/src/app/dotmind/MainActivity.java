@@ -94,7 +94,7 @@ public final class MainActivity extends Activity {
         s.setDomStorageEnabled(true);
         s.setAllowFileAccess(false);
         s.setSupportZoom(false);
-        s.setMediaPlaybackRequiresUserGesture(true);
+        s.setMediaPlaybackRequiresUserGesture(false);
         web.addJavascriptInterface(new Droid(), "Droid");
         web.setWebViewClient(new Pages());
         web.setWebChromeClient(new Files_());

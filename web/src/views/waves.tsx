@@ -75,7 +75,7 @@ export function Waves() {
           </svg>
         ) : <p className="center soft">{t.total ? "Waves need at least two weeks of entries." : "No entries match."}</p>}
       </div>
-      <div className="legend">{t.rows.map((r, i) => <button key={r.key} onMouseEnter={() => setAt(null)} className={at?.r != null && at.r !== i ? "off" : ""} onClick={() => filterBy({ ...filter, folders: filter.folders?.[0] === +r.key ? undefined : [+r.key] })}><Dot color={r.color} />{r.label}</button>)}</div>
+      <div className="legend">{t.rows.map((r, i) => <button key={r.key} onMouseEnter={() => setAt(null)} className={at?.r != null && at.r !== i ? "off" : ""} onClick={() => { const of = inside(+r.key); filterBy({ ...filter, folders: String(filter.folders) === String(of) ? undefined : of }); }}><Dot color={r.color} />{r.label}</button>)}</div>
       {at && t.cols[at.i] && (
         <Tip x={at.x} y={at.y}>
           <div className="tip-head">Week of {day(+t.cols[at.i].key)}</div>

@@ -14,6 +14,8 @@ export interface Way { from: number; to: number; label: string; ink: Ink; ends: 
 export interface Arrangement {
   ways: Way[];
   pos: Float32Array; on: Uint8Array;
+  /** Which way each dot leaves its clump when one comes closer, as far as there is room. Two numbers a dot, where there are clumps. */
+  fan?: Float32Array;
   /** Dot size in the same units as the positions. */
   dot: number;
   labels: Label[];
@@ -297,9 +299,19 @@ export class Board {
     this.trail((t) => [x + r * Math.sin(t * TAU), y + r * Math.cos(t * TAU), 0], Math.max(24, Math.min(96, Math.round((r / this.px) * 0.8))), 0.6, this.wear(ids));
   }
   /** A loose heap of dots without an edge. The more there are, the wider it gets, and every heap is as dense as the next. */
+  heaps: number[][] = []; spread = 0;
+  /** How far the dots of every clump can move out before two clumps touch, once all is in its place. */
+  fan(by: number) {
+    const out = new Float32Array(this.on.length * 2);
+    for (const ids of this.heaps) {
+      let x = 0, y = 0; for (const i of ids) { x += this.pos[i * 3] / ids.length; y += this.pos[i * 3 + 1] / ids.length; }
+      for (const i of ids) { out[i * 2] = (this.pos[i * 3] - x) * by; out[i * 2 + 1] = (this.pos[i * 3 + 1] - y) * by; }
+    }
+    return out;
+  }
   heap(ids: number[], [x, y]: At, r: number) {
     const n = ids.length, gap = r * Math.sqrt(Math.PI / n); if (!n) return;
-    this.room(Math.PI * r * r, n); this.full = 1;
+    this.room(Math.PI * r * r, n); this.full = 1; this.heaps.push(ids);
     ids.forEach((i, k) => { const q = r * Math.sqrt((k + 0.5) / n), a = k * 2.39996323 + x * 9 + y * 5; this.put(i, x + q * Math.cos(a) + (this.rnd() - 0.5) * gap * 0.5, y + q * Math.sin(a) + (this.rnd() - 0.5) * gap * 0.5); });
   }
   /** How much of the room between them flat dots take up. */
@@ -540,7 +552,7 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
   const b = new Board(d.ids.length, room, s.scatter, !s.flat, !!kindOf(s.kind).form); b.flat = s.flat;
   const kind = kindOf(s.kind);
   if (!kind.form && !s.flat) b.thick = 0.075;
-  const done = (answer: string, face: [number, number] = [-0.34, 0.2], about = false): Arrangement => { if (s.flat) { b.press(s.kind === "galaxy"); face = [0, 0]; about = false; const own = new Map((all.length ? [...A, ...B] : []).map((g) => [g.ids, g.color] as const)); for (const l of b.labels) if (l.ids && l.kind !== "soft") l.ink ??= own.get(l.ids); } b.plaster(); b.fit(face, about); return ({ ways: b.ways, balls: b.balls, solid: b.solid, grain: b.grain, grainFace: b.grainFace, grainOf: b.grainOf, face, pos: b.pos, on: b.on, dot: b.dot(), labels: b.labels, lines: b.lines, strength: b.strength, inks: b.inks, round: !!kind.form && !s.flat, deep: b.deep, w: room.w, h: room.h, ask: kind.ask, answer }); };
+  const done = (answer: string, face: [number, number] = [-0.34, 0.2], about = false): Arrangement => { if (s.flat) { b.press(s.kind === "galaxy"); face = [0, 0]; about = false; const own = new Map((all.length ? [...A, ...B] : []).map((g) => [g.ids, g.color] as const)); for (const l of b.labels) if (l.ids && l.kind !== "soft") l.ink ??= own.get(l.ids); } b.plaster(); b.fit(face, about); return ({ fan: b.heaps.length ? b.fan(b.spread) : undefined, ways: b.ways, balls: b.balls, solid: b.solid, grain: b.grain, grainFace: b.grainFace, grainOf: b.grainOf, face, pos: b.pos, on: b.on, dot: b.dot(), labels: b.labels, lines: b.lines, strength: b.strength, inks: b.inks, round: !!kind.form && !s.flat, deep: b.deep, w: room.w, h: room.h, ask: kind.ask, answer }); };
   if (!all.length) return done("Nothing matches what you have picked.");
 
   const ax = axesOf(d, all, s);
@@ -827,6 +839,7 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
       // The names stand on the left only, so the balls move over to keep the whole in the middle.
       const lead = longest(B) + 8 * px, grown = Math.min((W * 0.97 - lead) / wide, (H * 0.94 - 60 * px) / tall), x0 = -wide / 2 + (s.flat ? 0 : (lead * 0.5) / grown);
       const when = (k: number) => { const a = A[k * per].label.replace("Week of ", ""), z = A[Math.min(A.length, (k + 1) * per) - 1].label.replace("Week of ", ""); return a === z ? a : `${a} to ${z}`; };
+      const heap = Math.min(big / Math.sqrt(max), (tight ? 2.1 : 1.95) * px); b.spread = Math.max(0, big / (heap * Math.sqrt(max)) - 1);
       let best = [0, 0], count = 0;
       B.forEach((g, r) => {
         const y = y0 - (r + 0.5) * ch;
@@ -834,7 +847,7 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
         cell[r].forEach((ids, k) => {
           if (!ids.length) return;
           count++; if (ids.length > cell[best[0]][best[1]].length) best = [r, k];
-          const at: At = [x0 + (k + 0.5) * cw, y, 0]; if (s.flat) b.heap(ids, at, Math.min(big / Math.sqrt(max), (tight ? 2.1 : 1.95) * px) * Math.sqrt(ids.length)); else b.pearl(ids, at, big * Math.max(0.13, Math.sqrt(ids.length / max)));
+          const at: At = [x0 + (k + 0.5) * cw, y, 0]; if (s.flat) b.heap(ids, at, heap * Math.sqrt(ids.length)); else b.pearl(ids, at, big * Math.max(0.13, Math.sqrt(ids.length / max)));
         });
       });
       feet(Array.from({ length: cols }, (_, k) => ({ ...A[k * per], ids: A.slice(k * per, (k + 1) * per).flatMap((g) => g.ids), label: per > 1 ? A[k * per].label.replace("Week of ", "") : when(k) })), (k) => x0 + (k + 0.5) * cw, -y0 - 10 * px, cw * grown * 1.12, "");

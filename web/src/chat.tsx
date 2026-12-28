@@ -84,7 +84,7 @@ export function Chat() {
     <aside className="chat" aria-label="Your AI">
       <header>
         <h2>Your AI</h2>
-        {chat.length > 0 && <button className="quiet" onClick={() => { set({ chat: [] }); void api("chat/new", {}); }}>New chat</button>}
+        {chat.length > 0 && !busy && <button className="quiet" onClick={() => { set({ chat: [] }); void api("chat/new", {}); }}>New chat</button>}
         <button className="quiet icon" aria-label="Close the chat" onClick={() => set({ chatOpen: false })}><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" strokeWidth="1.4" /></svg></button>
       </header>
       <div className="msgs" ref={list} aria-live="polite">

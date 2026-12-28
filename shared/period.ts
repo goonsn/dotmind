@@ -36,7 +36,7 @@ export function findPeriod(input: string, now = Date.now()): Found | null {
     if (m[0].startsWith("since")) return make(m[0], from, now + DAY, `since ${m[0].slice(6)}`);
     return make(m[0], from, from + DAY, m[0].replace("on ", ""));
   }
-  if ((m = text.match(/(?:in )?(\d{4})-(\d\d)\b/))) {
+  if ((m = text.match(/(?:in )?(\d{4})-(0[1-9]|1[0-2])\b/))) {
     return make(m[0], at(+m[1], +m[2] - 1), at(+m[1], +m[2]), `${cap(MONTHS[+m[2] - 1])} ${m[1]}`);
   }
 

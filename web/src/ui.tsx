@@ -110,10 +110,11 @@ export function Switch({ on, label, onChange }: { on: boolean; label: string; on
   return <button role="switch" aria-checked={on} aria-label={label} className="switch" onClick={() => onChange(!on)}><i /></button>;
 }
 
+/** Closes on a click outside of what it hangs on. The button that opened it closes it by itself. */
 export function Popover({ children, close, className = "" }: { children: ReactNode; close: () => void; className?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const out = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) close(); };
+    const out = (e: PointerEvent) => { if (!ref.current?.parentElement?.contains(e.target as Node)) close(); };
     const esc = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); close(); } };
     document.addEventListener("pointerdown", out, true);
     document.addEventListener("keydown", esc, true);

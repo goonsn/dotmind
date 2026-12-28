@@ -82,7 +82,7 @@ export function FolderKey({ onOver, cast, fold = false }: { onOver?: (id: number
             <button {...bolt((i) => brain.folder[i] === f.id)} aria-pressed={picked.includes(f.id)} onMouseEnter={() => onOver?.(f.id)} onFocus={() => onOver?.(null)} onClick={(e) => { onOver?.(null); pick(f.id, e.ctrlKey || e.metaKey || e.shiftKey); }}>
               <Dot color={f.color} size={9} /><span className="name">{f.name}</span><span className="n">{num(counts.get(f.id) ?? 0)}</span>
             </button>
-            {f.id > 0 && <button className="more" aria-label={`Change ${f.name}`} onClick={() => setEdit(f.id)}><svg width="14" height="4"><g fill="currentColor"><circle cx="2" cy="2" r="1.3" /><circle cx="7" cy="2" r="1.3" /><circle cx="12" cy="2" r="1.3" /></g></svg></button>}
+            {f.id > 0 && <button className="more" aria-label={`Change ${f.name}`} onClick={() => setEdit(edit === f.id ? null : f.id)}><svg width="14" height="4"><g fill="currentColor"><circle cx="2" cy="2" r="1.3" /><circle cx="7" cy="2" r="1.3" /><circle cx="12" cy="2" r="1.3" /></g></svg></button>}
             {f.id === 0 && <button className="more text" onClick={() => void run("tidy_folders")}>File them</button>}
             {edit === f.id && (big ? <EditBig name={f.name} from={big.key.get(f.id)!} holds={folders.filter((x) => x.count && inside(f.id).includes(x.id)).map((x) => x.name)} close={() => setEdit(null)} /> : <Edit f={f} close={() => setEdit(null)} />)}
           </li>

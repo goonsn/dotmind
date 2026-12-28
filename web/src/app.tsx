@@ -123,7 +123,7 @@ function Nav() {
   const [wide, setWide] = useState(false);
   const more = wide || inMore;
   const page = (id: Screen, label: string, n = 0) => (
-    <button key={id} aria-current={screen === id || (id === "brain" && onBrain(screen)) ? "page" : undefined} onClick={() => go({ screen: id })}>
+    <button key={id} aria-current={screen === id || (id === "brain" && onBrain(screen)) ? "page" : undefined} onClick={() => go(id === "write" && screen !== id ? { screen: id, note: undefined } : { screen: id })}>
       <Icon of={id as IconName} /><span>{label}</span>{n > 0 && <em>{n}</em>}
     </button>
   );

@@ -162,7 +162,7 @@ export const ACTIONS: Action[] = [
     about: "When the person first raised a topic, and the entries that followed.",
     props: { topic: S("The idea, name or thing.") }, required: ["topic"],
     run: ({ store }, a) => {
-      const hits = store.search(a.topic, {}, 200).sort((x, y) => x.ts - y.ts);
+      const hits = store.search(a.topic, {}, 100000).sort((x, y) => x.ts - y.ts);
       const first = hits.find((e) => e.speaker === "me") ?? hits[0];
       if (!first) return { chip: `Looking for the first mention of ${a.topic}`, text: `Nothing in the record mentions "${a.topic}".` };
       const shown = [first, ...hits.filter((e) => e.ts > first.ts).slice(0, 4)];
@@ -279,7 +279,7 @@ export const ACTIONS: Action[] = [
       shape: S("What the dots form.", Object.keys(BODIES)), theme: S("A ready set of colours.", Object.keys(THEMES)), palette: S("Colours of the projects.", Object.keys(PALETTES)),
       one_colour: S("Make everything shades of one colour, such as blue. Off goes back to a colour for each project."), big_folders: S("Gather the projects into about five big folders, or show each one.", ONOFF),
       background: S("Colour behind the brain."), menu: S("Colour of the menu on the left."), chat: S("Colour of the chat."), text: S("Colour of the text."), borders: S("Colour of the borders."), nerves: S("Colour of the nerves."), pulse: S("Colour of the pulses."),
-      stem: S("The brain stem.", ONOFF), back: S("Notes all over the back of the nervous system, or only in its head and spine.", ONOFF), connections: S("Strings between related dots, always there.", ONOFF), mixed: S("Projects mixed through each other, or each in its own part.", ONOFF), names: S("The name of every part of the brain, written beside it.", ONOFF), topic_names: S("Small names of topics at the points where their connections meet.", ONOFF), hover_connections: S("What a dot is connected to, while the mouse rests on it.", ONOFF), heartbeat: S("A real heartbeat for the heart, in place of its pulses.", ONOFF), pulses: S("Pulses along the nerves.", ONOFF), turning: S("Slow turning.", ONOFF), tilt: S("Flat graphs lean with the mouse.", ONOFF), reset: S("Back to the plain look first.", ONOFF),
+      stem: S("The brain stem.", ONOFF), back: S("Notes all over the back of the nervous system, or only in its head and spine.", ONOFF), connections: S("Strings between related dots, always there.", ONOFF), mixed: S("Projects mixed through each other, or each in its own part.", ONOFF), names: S("The name of every part of the brain, written beside it.", ONOFF), topic_names: S("Small names of topics at the points where their connections meet.", ONOFF), hover_connections: S("What a dot is connected to, while the mouse rests on it.", ONOFF), heartbeat: S("A real heartbeat for the heart, in place of its pulses.", ONOFF), heart_sound: S("Hear the heart beat.", ONOFF), pulses: S("Pulses along the nerves.", ONOFF), turning: S("Slow turning.", ONOFF), tilt: S("Flat graphs lean with the mouse.", ONOFF), reset: S("Back to the plain look first.", ONOFF),
     },
     run: (_c, a) => {
       const look: any = a.reset === "on" ? { ...PLAIN } : {}, said: string[] = a.reset === "on" ? ["the plain look"] : [];
@@ -295,7 +295,7 @@ export const ACTIONS: Action[] = [
         if (!c) throw new Error(`I don't know the colour “${a[k]}”. A code like #1a2b3c works too.`);
         look[to] = c; said.push(`${name} ${a[k]}`);
       }
-      for (const [k, to, name] of [["stem", "stem", "brain stem"], ["back", "back", "notes over the back"], ["connections", "links", "connections"], ["heartbeat", "heartbeat", "heartbeat"], ["pulses", "pulse", "pulses"], ["turning", "turning", "turning"], ["tilt", "tilt", "tilt"], ["names", "names", "names"], ["mixed", "mixed", "projects mixed together"], ["hover_connections", "ties", "connections on hover"], ["topic_names", "tags", "name tags"]] as const) if (a[k]) { look[to] = a[k] === "on"; said.push(`${name} ${a[k]}`); }
+      for (const [k, to, name] of [["stem", "stem", "brain stem"], ["back", "back", "notes over the back"], ["connections", "links", "connections"], ["heartbeat", "heartbeat", "heartbeat"], ["heart_sound", "heartSound", "heartbeat sound"], ["pulses", "pulse", "pulses"], ["turning", "turning", "turning"], ["tilt", "tilt", "tilt"], ["names", "names", "names"], ["mixed", "mixed", "projects mixed together"], ["hover_connections", "ties", "connections on hover"], ["topic_names", "tags", "name tags"]] as const) if (a[k]) { look[to] = a[k] === "on"; said.push(`${name} ${a[k]}`); }
       if (look.stem) look.body = "brain";
       if (a.back) look.body = "nerves";
       if (!said.length) throw new Error("Say what to change.");
@@ -385,7 +385,7 @@ export const ACTIONS: Action[] = [
       if (a.find && at < 0) throw new Error(`e${e.id} does not say "${a.find}".`);
       if (!a.find && !a.text) throw new Error("Say what to change: find and replace, or text.");
       const next = a.find ? e.text.slice(0, at) + (a.replace ?? "") + e.text.slice(at + a.find.length) : a.text;
-      const { changeId } = store.change(actor, a.find ? `Corrected “${a.find}” to “${a.replace}”` : `Reworded an entry`, () => store.editEntry(e.id, next, actor));
+      const { changeId } = store.change(actor, a.find ? `Corrected “${a.find}” to “${a.replace ?? ""}”` : `Reworded an entry`, () => store.editEntry(e.id, next, actor));
       return { chip: "Correcting the entry", changeId, view: { entry: e.id }, text: `e${e.id} now reads:\n${next}\nThe earlier wording is in its history.` };
     },
   },
@@ -427,6 +427,7 @@ export const ACTIONS: Action[] = [
     props: { folder: FOLDER, name: S("The new name.") }, required: ["folder", "name"],
     run: ({ store, actor }, a) => {
       const f = folderNamed(store, a.folder);
+      if (store.folders().some((x) => x.id !== f.id && x.name.toLowerCase() === String(a.name).trim().toLowerCase())) throw new Error(`There is already a folder called ${String(a.name).trim()}.`);
       const { changeId } = store.change(actor, `Renamed ${f.name} to ${a.name}`, () => store.renameFolder(f.id, a.name));
       return { chip: `Renaming ${f.name} to ${a.name}`, changeId, text: `${f.name} is now called ${a.name}.` };
     },

@@ -34,8 +34,8 @@ export function EntryPanel({ id }: { id: number }) {
         <p className="when">{day(e.ts)}, {clock(e.ts)}{e.threadTitle ? ` · ${e.threadTitle}` : ""}</p>
         {edit === null ? <div className={`words ${e.speaker}`}>{e.text}</div> : (
           <div className="edit">
-            <textarea autoFocus value={edit} onChange={(x) => setEdit(x.target.value)} rows={Math.min(14, 3 + edit.length / 44)} />
-            <div className="row"><button className="solid" onClick={() => { void act({ do: "edit", text: edit }); setEdit(null); }}>Save</button><button className="quiet" onClick={() => setEdit(null)}>Cancel</button></div>
+            <textarea autoFocus aria-label="The words of this entry" value={edit} onKeyDown={(x) => { if (x.key === "Escape") { x.stopPropagation(); setEdit(null); } }} onChange={(x) => setEdit(x.target.value)} rows={Math.min(14, 3 + edit.length / 44)} />
+            <div className="row"><button className="solid" onClick={() => void api("entry", { id, do: "edit", text: edit }).then(() => { forgetPeeks(); setEdit(null); }).catch(fail)}>Save</button><button className="quiet" onClick={() => setEdit(null)}>Cancel</button></div>
             <p className="soft small">The wording from before stays in the history.</p>
           </div>
         )}

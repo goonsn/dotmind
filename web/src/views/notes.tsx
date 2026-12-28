@@ -47,7 +47,8 @@ export function Notes() {
   const picked = useApp((a) => a.view.note);
   const filter = useApp((a) => a.view.filter);
   const shown = filter.folders?.length ? notes.filter((n) => filter.folders!.includes(n.folderId ?? 0)) : notes;
-  const id = shown.some((n) => n.id === picked) ? picked : PHONE ? undefined : shown[0]?.id;
+  // One opened from a link or the search shows, whatever the list is narrowed to.
+  const id = notes.some((n) => n.id === picked) ? picked : PHONE ? undefined : shown[0]?.id;
   const note = useNote(id);
   if (!notes.length) return <section className="view"><div className="empty"><h1>No notes yet</h1><p>A note says what you know about something, and each line points to the entries it came from. Write one yourself, or ask an assistant to.</p><button className="solid" onClick={() => go({ screen: "write", note: undefined })}>Write a note</button></div></section>;
   return (

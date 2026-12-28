@@ -37,6 +37,16 @@ test("periods in plain words", () => {
   assert.equal(findPeriod("I may march on", now)?.match, undefined);
 });
 
+test("a project is found by its full name before a part of it, and two can not share a name", () => {
+  const s = fresh(), a = s.makeFolder("Novel ideas"), b = s.makeFolder("The novel");
+  assert.equal(s.findFolder("The novel")!.id, b); assert.equal(s.findFolder("novel ideas")!.id, a); assert.equal(s.findFolder("the novel project")!.id !== undefined, true);
+  assert.throws(() => ACTION.get("rename_folder")!.run(ctx(s), { folder: "Novel ideas", name: "the NOVEL " }), /already a folder/);
+  ACTION.get("rename_folder")!.run(ctx(s), { folder: "The novel", name: "The Novel" }); assert.equal(s.findFolder("The Novel")!.id, b);
+});
+test("a season is not a month", () => {
+  assert.doesNotThrow(() => findPeriod("my notes from the 2024-25 season", now)); assert.equal(findPeriod("in 2024-05", now)!.period.from, new Date(2024, 4).getTime());
+});
+
 test("secrets never reach the record", () => {
   const key = `sk-ant-${"a1B2".repeat(12)}`;
   assert.ok(!scrub(`my key is ${key} ok`).text.includes(key));

@@ -69,7 +69,7 @@ function openWindow() {
   win = new BrowserWindow({
     width: 1440, height: 900, ...place, minWidth: 720, minHeight: 520, show: false, title: "Dotmind", icon: ICON, backgroundColor: "#000000",
     titleBarStyle: "hidden", titleBarOverlay: { color: "#000000", symbolColor: "#ffffff", height: 31 },
-    webPreferences: { preload: join(import.meta.dirname, "preload.cjs"), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false },
+    webPreferences: { autoplayPolicy: "no-user-gesture-required", preload: join(import.meta.dirname, "preload.cjs"), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false },
   });
   if (full) win.maximize();
   win.once("ready-to-show", () => win?.show());

@@ -10,7 +10,7 @@ import type { Dim } from "../../shared/types.ts";
 import { axesOf, tinting, valuesOf } from "./brain/arrange.ts";
 import { PHONE } from "./device.ts";
 import { ahead } from "./past.ts";
-import { Choices, Choose, Colour, Slide, Toggle } from "./controls.tsx";
+import { Choices, Choose, Colour, Drop, Slide, Toggle } from "./controls.tsx";
 import { Dot } from "./ui.tsx";
 import { api, fail, filterBy, get, matcher, num, resetView, set, setBig, setGroup, setLook, setSight, useApp, useGroups } from "./store.ts";
 
@@ -121,10 +121,9 @@ function Anatomy() {
       {look.body === "brain" && <><div style={{ height: 6 }} /><Toggle label="Brain stem" on={look.stem} set={(stem) => setLook({ stem })} /></>}
       {look.body === "nerves" && <><div style={{ height: 6 }} /><Toggle label="Notes all over the back" on={look.back} set={(back) => setLook({ back })} /></>}
       {look.body === "grown" && <><div style={{ height: 6 }} /><Toggle label="Whole body now" on={look.whole} set={(whole) => setLook({ whole })} /><p className="small">{look.whole ? "Every bone and organ holds some of your notes. Click one to go in, or zoom in to open single notes." : "Chats fill the brain. Notes and files fill the stem and the spine. When one is full, a skeleton grows around them, and then its organs."}</p></>}
-      {(look.body === "grown" || REAL.includes(look.body)) && <p className="small" style={{ marginTop: 10 }}>Made from BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International.</p>}
       {look.body !== "brain" && (
         <>
-          {hearts && <><h3>Heart</h3><Toggle label="Real heartbeat" on={look.heartbeat} set={(heartbeat) => setLook({ heartbeat })} />{look.heartbeat && <Knob label="Beats a minute" k="heartRate" show={String(Math.round(look.heartRate))} />}</>}
+          {hearts && <><h3>Heart</h3><Toggle label="Real heartbeat" on={look.heartbeat} set={(heartbeat) => setLook({ heartbeat })} /><Drop open={look.heartbeat}><Knob label="Beats a minute" k="heartRate" show={String(Math.round(look.heartRate))} /><div className="set"><span>Sound</span><Choices label="Heartbeat sound" value={look.heartSound ? "on" : "off"} of={[["on", "Enabled"], ["off", "Disabled"]]} set={(v) => setLook({ heartSound: v === "on" })} /></div><Drop open={look.heartSound}><Knob label="Volume" k="heartLoud" /></Drop></Drop></>}
           <h3>{pulses ? "Nerves" : "Detail"}</h3>
           {pulses && <Toggle label="Pulses" on={look.pulse} set={(pulse) => setLook({ pulse })} />}
           {pulses && look.pulse && <Knob label="Pulse speed" k="pulseSpeed" />}
@@ -134,6 +133,7 @@ function Anatomy() {
           {strings && <Choose label="Drawn as" value={look.nerveStyle} of={[["dots", "Strings of dots"], ["lines", "Smooth lines"]]} set={(nerveStyle) => setLook({ nerveStyle })} />}
         </>
       )}
+      {(look.body === "grown" || REAL.includes(look.body)) && <p className="small soft" style={{ marginTop: 14 }}>Made from BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International.</p>}
     </>
   );
 }

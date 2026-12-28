@@ -121,6 +121,7 @@ kbd { font: inherit; }
 .organs button { position: absolute; left: 0; top: 0; padding: 2px 8px; border: 1px solid transparent; font-size: 13px; font-weight: 600; line-height: 18px; white-space: nowrap; pointer-events: auto; color: var(--ink); text-shadow: 0 0 6px var(--bg), 0 0 2px var(--bg); }
 .organs.away button { pointer-events: none; }
 .organs button i { font-style: normal; font-weight: 450; color: var(--ink2); margin-left: 7px; font-variant-numeric: tabular-nums; }
+.organs.tight button i { display: none; }
 .organs button.hot, .organs button:focus-visible { background: var(--ink); color: var(--bg); border-color: var(--ink); text-shadow: none; }
 .organs button.hot i, .organs button:focus-visible i { color: inherit; }
 .heading .line svg { margin-right: 8px; } .heading .line.icon svg { margin: 0; }
@@ -191,6 +192,10 @@ input[type="range"]:focus-visible { outline: 2px solid var(--ink2); }
 .ends input { flex: 1; min-width: 0; width: auto; }
 .choices { display: grid; grid-template-columns: 1fr 1fr; gap: 0; border: 1px solid var(--edge); border-width: 1px 0 0 1px; }
 .choices.three { grid-template-columns: 1fr 1fr 1fr; }
+.set > .choices { flex: 0 0 178px; }
+.drops { display: grid; grid-template-rows: 0fr; opacity: 0; visibility: hidden; transition: grid-template-rows 0.28s cubic-bezier(0.2, 0.8, 0.25, 1), opacity 0.2s, visibility 0s 0.28s; }
+.drops[data-open="true"] { grid-template-rows: 1fr; opacity: 1; visibility: visible; transition-delay: 0s; }
+.drops > div { min-height: 0; overflow: hidden; }
 .choices button { border: 1px solid var(--edge); border-width: 0 1px 1px 0; padding: 4px 8px; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: flex; align-items: center; justify-content: center; gap: 6px; }
 .choices button:hover { text-decoration: underline; text-underline-offset: 3px; }
 .choices button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
@@ -615,7 +620,7 @@ input[type="color"]::-webkit-color-swatch { border: 0; }
 
 /* ---- the table's tab, and how a table arrives ---- */
 .nav-table { display: grid; grid-template-rows: 1fr; animation: tab-in 0.42s cubic-bezier(0.2, 0.9, 0.25, 1); }
-.nav-table > div { position: relative; min-height: 0; overflow: hidden; display: grid; }
+.nav-table > div { position: relative; min-height: 0; overflow: hidden; display: grid; margin-left: -14px; padding-left: 14px; }
 .nav-table > div > button:first-child { animation: tab-word 0.46s 0.08s cubic-bezier(0.2, 0.9, 0.25, 1) backwards; }
 .nav-table .x { position: absolute; right: 0; top: 0; bottom: 0; padding: 0 9px; opacity: 0; align-items: center; }
 .nav-table:hover .x, .nav-table .x:focus-visible { opacity: 1; }
@@ -702,7 +707,7 @@ a.btn.solid { color: var(--bg); }
 .stage .cockpit .heading h1 { font-size: 26px; letter-spacing: -0.02em; text-shadow: 0 0 6px var(--bg); }
 .cockpit .leave { position: absolute; right: 28px; top: 26px; background: var(--bg); pointer-events: auto; }
 .cockpit .leave:hover { background: var(--ink); }
-.cockpit .keys { position: absolute; left: 50%; bottom: 30px; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px 22px; padding: 10px 18px; background: var(--bg); border: 1px solid var(--edge); transition: opacity 0.6s; font-size: 13px; white-space: nowrap; }
+.cockpit .keys { width: max-content; max-width: calc(100% - 32px); position: absolute; left: 50%; bottom: 30px; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px 22px; padding: 10px 18px; background: var(--bg); border: 1px solid var(--edge); transition: opacity 0.6s; font-size: 13px; white-space: nowrap; }
 .cockpit .keys.gone { opacity: 0; }
 .cockpit .keys b { flex: 0 0 100%; text-align: center; font-weight: 600; }
 .cockpit kbd { display: inline-block; min-width: 20px; padding: 1px 6px; margin-right: 3px; border: 1px solid var(--edge); text-align: center; font: inherit; font-size: 12px; }

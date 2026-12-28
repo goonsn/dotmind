@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Speaker } from "../../../shared/types.ts";
 import { Heading } from "../stage.tsx";
-import { type Entry, api, clock, filterBy, folderOf, tintOf, open, useApp } from "../store.ts";
+import { type Entry, api, clock, filterBy, folderOf, get, matcher, open, tintOf, useApp } from "../store.ts";
 import { PeriodStrip } from "../strip.tsx";
 import { Dot, sourceOf, whoOf } from "../ui.tsx";
 
@@ -14,7 +14,11 @@ export function Timeline() {
   const end = useRef<HTMLDivElement>(null);
   const top = useRef<HTMLDivElement>(null);
   const key = JSON.stringify(filter);
-  const load = (offset: number) => api<{ total: number; entries: Entry[] }>("list", { offset, filter });
+  // A space and the switches under Show are known only here, so what they leave is asked for by number.
+  const load = (offset: number) => {
+    const d = get().brain!, m = matcher(d, filter);
+    return api<{ total: number; entries: Entry[] }>("list", { offset, filter: d === get().whole && !filter.ids ? filter : { ids: d.ids.filter((_, i) => !m || m(i)) } });
+  };
   useEffect(() => {
     let live = true;
     load(0).then((r) => { if (live) { setList(r.entries); setTotal(r.total); } }).catch(() => live && setList([]));
@@ -23,14 +27,14 @@ export function Timeline() {
   useEffect(() => { top.current?.scrollTo(0, 0); }, [key]);
   useEffect(() => {
     if (!list || list.length >= total) return;
-    let busy = false;
+    let busy = false, live = true;
     const o = new IntersectionObserver(([x]) => {
       if (!x.isIntersecting || busy) return;
       busy = true;
-      load(list.length).then((r) => setList((l) => { const have = new Set(l!.map((e) => e.id)); return [...l!, ...r.entries.filter((e) => !have.has(e.id))]; })).catch(() => {});
+      load(list.length).then((r) => { if (live) setList((l) => { const have = new Set(l!.map((e) => e.id)); return [...l!, ...r.entries.filter((e) => !have.has(e.id))]; }); }).catch(() => { busy = false; });
     }, { root: top.current, rootMargin: "800px" });
     o.observe(end.current!);
-    return () => o.disconnect();
+    return () => { live = false; o.disconnect(); };
   }, [list, total, key]);
 
   const days: { t: number; groups: Entry[][] }[] = [];

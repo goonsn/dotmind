@@ -18,9 +18,9 @@ import { BRAIN, PARTS, SPINE, spin } from "../web/src/brain/anatomy.ts";
 import { FULL, bodyOf, grownBody } from "../web/src/brain/bodies.ts";
 import { closeUp } from "../web/src/brain/grown.ts";
 import { bolts, strands } from "../web/src/brain/bolts.ts";
-import { type Ground, ground } from "../web/src/brain/ground.ts";
+import { type Ground, filled, ground } from "../web/src/brain/ground.ts";
 import { SCANNED, keep, read, scanned } from "../web/src/brain/scans.ts";
-import { tracts } from "../web/src/brain/tracts.ts";
+import { joined, tracts } from "../web/src/brain/tracts.ts";
 import { charge } from "../web/src/brain/charge.ts";
 import { grow } from "../web/src/brain/tree.ts";
 
@@ -67,6 +67,20 @@ test("a flat line graph lies exactly over the dots that fill it", () => {
     const span = (l: number[]) => l.reduce(([p, q], v) => [Math.min(p, v), Math.max(q, v)], [9, -9]), [l0, l1] = span(line), [f0, f1] = span(fill);
     assert.ok(fill.length > 100 && Math.abs(l0 - f0) < 0.01 && Math.abs(l1 - f1) < 0.01, `line ${l0} to ${l1}, dots ${f0} to ${f1}`);
   }
+});
+
+test("flat clumps can open up when one comes closer, and still never touch", () => {
+  const a = arrange(data, folders, { ...SIGHT, on: true, kind: "clusters", flat: true }, null, room), spots: { x: number; y: number; r: number }[] = [], groups = new Map<string, number[]>();
+  assert.ok(a.fan && a.fan.every(Number.isFinite));
+  // A dot and the way it takes point back to the middle of its clump.
+  let by = 0; for (let i = 0; i < a.on.length; i++) by = Math.max(by, Math.hypot(a.fan[i * 2], a.fan[i * 2 + 1]));
+  assert.ok(by > 0.005, "nothing moves out");
+  const names = a.labels.filter((l) => l.ids && l.ids.length);
+  for (const row of names) for (const column of names) if (row !== column) { const has = new Set(column.ids), both = row.ids!.filter((i) => has.has(i)); if (both.length && both.length < row.ids!.length && both.length < column.ids!.length) groups.set([...both].sort((p, q) => p - q).join(), both); }
+  for (const ids of groups.values()) { const mid = [0, 1].map((c) => ids.reduce((n, i) => n + a.pos[i * 3 + c], 0) / ids.length); spots.push({ x: mid[0], y: mid[1], r: Math.max(...ids.map((i) => Math.hypot(a.pos[i * 3] + a.fan![i * 2] - mid[0], a.pos[i * 3 + 1] + a.fan![i * 2 + 1] - mid[1]))) }); }
+  assert.ok(spots.length > 10, `${spots.length} clumps`);
+  spots.forEach((p, i) => spots.slice(i + 1).forEach((q) => assert.ok(Math.hypot(p.x - q.x, p.y - q.y) > (p.r + q.r) * 0.92, "two clumps run into each other")));
+  assert.equal(arrange(data, folders, { ...SIGHT, on: true, kind: "bars", flat: true }, null, room).fan, undefined);
 });
 
 test("every graph can also be drawn flat", () => {
@@ -300,11 +314,20 @@ test("what connects two notes stays on an organ with gaps", () => {
   for (const name of ["gut", "hand", "kidneys", "net", "blood", "lungs"] as const) {
     const b = bodyOf(name, 900), pairs: number[] = []; assert.ok(b.gaps);
     for (let i = 0; i < 60; i++) pairs.push(i * 7, 899 - i * 6);
-    const stray = (t: { line: Float32Array }) => { let out = 0; for (let i = 0; i < t.line.length; i += 6) { let near = Infinity; for (let k = 0; k < b.dust.pos.length; k += 3) near = Math.min(near, Math.hypot(t.line[i] - b.dust.pos[k], t.line[i + 1] - b.dust.pos[k + 1], t.line[i + 2] - b.dust.pos[k + 2])); if (near > 0.09) out++; } return out / (t.line.length / 6); };
+    const stray = (t: { line: Float32Array }) => { let out = 0; for (let i = 0; i < t.line.length; i += 6) { let near = Infinity; const x = t.line[i], y = t.line[i + 1], z = t.line[i + 2], d = b.dust.pos; for (let k = 0; k < d.length; k += 3) { const p = x - d[k], q = y - d[k + 1], r = z - d[k + 2], s = p * p + q * q + r * r; if (s < near) near = s; } if (near > 0.09 ** 2) out++; } return out / (t.line.length / 6); };
     const run = (g?: Ground) => { const job = tracts(b.pos, pairs, g); let r = job.next(); while (!r.done) r = job.next(); return r.value; };
     const kept = stray(strands(run(ground(b.dust.pos)), true)), free = stray(strands(run()));
     assert.ok(kept < 0.06 && kept < free / 3, `${name}: ${kept} of the way is off it, ${free} without`);
   }
+});
+
+test("a straight strand stays inside a body, and never crosses the air between two parts", () => {
+  const lungs = bodyOf("lungs", 900), clear = filled(lungs.dust.pos), side = (left: boolean) => { let best = 0; for (let i = 0; i < 900; i++) if (Math.abs(lungs.pos[i * 3 + 1] + 0.3) < 0.12 && (left ? -1 : 1) * lungs.pos[i * 3] > (left ? -1 : 1) * lungs.pos[best * 3]) best = i; return best; };
+  assert.equal(clear(lungs.pos, side(true), side(false)), false, "it goes from lung to lung through the air");
+  const heart = bodyOf("heart", 900), inside = filled(heart.dust.pos); let ok = 0; for (let i = 0; i < 300; i++) if (inside(heart.pos, i, 899 - i)) ok++;
+  assert.ok(ok > 150, `only ${ok} of 300 ways through the heart are free`);
+  const run = (pairs: number[]) => { const job = tracts(heart.pos, pairs); let r = job.next(); while (!r.done) r = job.next(); return r.value; }, one = run([1, 400]), two = run([5, 300, 6, 301]), both = joined(one, two);
+  assert.equal(both.line.length, one.line.length + two.line.length); assert.equal(both.along.length, one.along.length + two.along.length); assert.equal(both.pieces, one.pieces);
 });
 
 test("on the thyroid all entries and connections stay on the gland", () => {
