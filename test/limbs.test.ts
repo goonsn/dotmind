@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import * as THREE from "three";
-import { HOLDS, Limbs, STILL, lid, limbUni, zoneOf } from "../web/src/brain/limbs.ts";
+import { HOLDS, Limbs, STILL, limbUni, zoneOf } from "../web/src/brain/limbs.ts";
 import { dayOf, days, rush } from "../web/src/brain/pace.ts";
 import { sprout } from "../web/src/brain/sprout.ts";
 
@@ -23,11 +23,11 @@ test("only what is held moves, and nothing goes further than a joint does", () =
     if (HOLDS[i].name === "Head") assert.ok(far(l.spot(i), was[i]) < 0.12);
   }
 });
-test("the ball of the eye turns so far and no further, and a blink opens again", () => {
+test("the ball of the eye turns so far and no further, and its pupil closes in the light", () => {
   const u = limbUni(), l = new Limbs(u); for (let i = 0; i < 120; i++) l.eye(1 / 60, 1000 + i, new THREE.Vector3(1, 0, 0), true, 1);
   const ahead = new THREE.Vector3(0, 0, 1).transformDirection(u.uJoint.value[0]); assert.ok(Math.abs(ahead.angleTo(new THREE.Vector3(0, 0, 1)) - 0.6) < 0.01); assert.ok(ahead.x > 0.5);
-  assert.ok(u.uLid.value.y < 0.65); for (let i = 0; i < 240; i++) l.eye(1 / 60, 1200, null, true, 0); assert.ok(u.uLid.value.y > 1.5);
-  assert.equal(lid(0), 0); assert.equal(lid(110), 1); assert.equal(lid(300), 0); l.still(); assert.deepEqual([u.uBall.value.w, u.uLid.value.x, u.uLid.value.y], [0, 0, 1]);
+  assert.ok(u.uPupil.value < 0.65); for (let i = 0; i < 240; i++) l.eye(1 / 60, 1200, null, true, 0); assert.ok(u.uPupil.value > 1.5);
+  l.still(); assert.deepEqual([u.uBall.value.w, u.uPupil.value], [0, 1]);
 });
 test("the files of the eye and the skeleton say what belongs to which bone", () => {
   for (const [name, bones] of [["eye", 1], ["skeleton", 15]] as const) {

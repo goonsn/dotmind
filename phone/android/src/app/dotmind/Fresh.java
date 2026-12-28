@@ -13,7 +13,7 @@ import java.security.NoSuchAlgorithmException;
 
 /** Fetches new versions. It only ever asks this one place, and sends nothing about the phone or the notes. */
 final class Fresh {
-    static final String PLACE = "https://github.com/goonsn/dotmind/releases/latest/download/";
+    static final String PLACE = "https://github.com/goonsn/mindspeck/releases/latest/download/";
     private static final int LIST = 20_000;
 
     interface Told { void part(int percent); }
@@ -39,7 +39,7 @@ final class Fresh {
         MessageDigest sum;
         try { sum = MessageDigest.getInstance("SHA-512"); } catch (NoSuchAlgorithmException e) { throw new IOException(e); }
         boolean good = false;
-        HttpURLConnection c = ask(place + "Dotmind.apk");
+        HttpURLConnection c = ask(place + "Mindspeck.apk");
         try (InputStream in = c.getInputStream(); OutputStream out = new FileOutputStream(to)) {
             byte[] b = new byte[65536];
             long got = 0;
@@ -67,7 +67,7 @@ final class Fresh {
         c.setConnectTimeout(15_000);
         c.setReadTimeout(30_000);
         c.setUseCaches(false);
-        c.setRequestProperty("User-Agent", "Dotmind");
+        c.setRequestProperty("User-Agent", "Mindspeck");
         // Java never follows a redirect from https to http, but the last address is looked at all the same.
         int is = c.getResponseCode();
         if (is != 200 || !"https".equals(c.getURL().getProtocol())) { c.disconnect(); throw new IOException("The new version could not be downloaded."); }

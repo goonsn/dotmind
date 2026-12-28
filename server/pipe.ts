@@ -22,7 +22,7 @@ export function call(path: string, body?: unknown, timeout = 60_000): Promise<{ 
         try { ok({ ok: res.statusCode === 200, data: JSON.parse(text) }); } catch (e) { no(e as Error); }
       });
     });
-    req.on("timeout", () => req.destroy(new Error("Dotmind took too long to answer.")));
+    req.on("timeout", () => req.destroy(new Error("Mindspeck took too long to answer.")));
     req.on("error", no);
     req.end(body === undefined ? undefined : JSON.stringify(body));
   });

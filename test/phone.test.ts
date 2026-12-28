@@ -293,7 +293,7 @@ test("a laptop with notes of its own joins, and both end up with everything once
 test("chats that come in on the laptop by themselves reach the main copy, and so does what is done to them", async () => {
   const pc = device("Desk"), lap = device("Laptop"), b = lap.store;
   await connect(pc, lap);
-  const t = b.thread("claude-code", "s1", "Fixing it"), f = b.makeFolder("Dotmind", "Dotmind");
+  const t = b.thread("claude-code", "s1", "Fixing it"), f = b.makeFolder("Mindspeck", "Mindspeck");
   b.fileThread(t, f, true);
   b.add({ source: "claude-code", sourceId: "p1", threadId: t, speaker: "me", ts: 5, text: "Please fix it", folderId: f });
   await lap.sync(true);
@@ -307,7 +307,7 @@ test("chats that come in on the laptop by themselves reach the main copy, and so
   same(pc.store, b);
   assert.equal(pc.store.entries([1, 2]).every((e) => pc.store.folders().find((x) => x.id === e.folderId)!.name === "Repairs"), true);
   pc.store.undoLast();
-  assert.equal(pc.store.entries([1, 2]).every((e) => pc.store.folders().find((x) => x.id === e.folderId)!.name === "Dotmind"), true);
+  assert.equal(pc.store.entries([1, 2]).every((e) => pc.store.folders().find((x) => x.id === e.folderId)!.name === "Mindspeck"), true);
   assert.equal(visible(pc.store).length, 2);
 });
 

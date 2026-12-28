@@ -6,14 +6,14 @@
     <!-- Lets another phone find this one while you connect them. -->
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
 
-    <!-- Lets Dotmind hand its own new versions to Android, which asks you before it installs one. -->
+    <!-- Lets Mindspeck hand its own new versions to Android, which asks you before it installs one. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- The devices talk plain http on the home network because everything they say is encrypted before it is sent. -->
     <application
-        android:label="Dotmind"
+        android:label="Mindspeck"
         android:icon="@mipmap/icon"
-        android:theme="@style/Dotmind"
+        android:theme="@style/Mindspeck"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/keep"
         android:usesCleartextTraffic="true"

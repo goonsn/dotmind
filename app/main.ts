@@ -38,7 +38,7 @@ function relay(req: Request): Promise<Response> {
       ok(new Response(Readable.toWeb(res) as any, { status: res.statusCode ?? 500, headers: h }));
     });
     req.signal.addEventListener("abort", () => out.destroy());
-    out.on("error", () => ok(Response.json({ error: "Dotmind is still starting." }, { status: 503 })));
+    out.on("error", () => ok(Response.json({ error: "Mindspeck is still starting." }, { status: 503 })));
     if (req.body) Readable.fromWeb(req.body as any).on("error", () => out.destroy()).pipe(out); else out.end();
   });
 }
@@ -46,13 +46,13 @@ function relay(req: Request): Promise<Response> {
 /** The record lives in its own process, so a long import never freezes the window. */
 async function startRecord() {
   if (await running()) return;
-  const child = utilityProcess.fork(join(import.meta.dirname, "server.js"), [], { serviceName: "Dotmind record", stdio: "ignore", env: { ...process.env, DOTMIND_HOME: HOME, DOTMIND_APP: process.execPath } });
+  const child = utilityProcess.fork(join(import.meta.dirname, "server.js"), [], { serviceName: "Mindspeck record", stdio: "ignore", env: { ...process.env, DOTMIND_HOME: HOME, DOTMIND_APP: process.execPath } });
   child.on("exit", () => { if (!quitting) setTimeout(() => void startRecord(), 1000); });
   for (let i = 0; i < 80; i++) {
     if (await running()) return;
     await new Promise((r) => setTimeout(r, 100));
   }
-  dialog.showErrorBox("Dotmind could not open your record", `The record is in ${HOME}. Close other copies of Dotmind and try again.`);
+  dialog.showErrorBox("Mindspeck could not open your record", `The record is in ${HOME}. Close other copies of Mindspeck and try again.`);
 }
 
 function lastPlace() {
@@ -68,7 +68,7 @@ function openWindow() {
   if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); return; }
   const { full, ...place } = lastPlace();
   win = new BrowserWindow({
-    width: 1440, height: 900, ...place, minWidth: 720, minHeight: 520, show: false, title: "Dotmind", icon: ICON, backgroundColor: "#000000",
+    width: 1440, height: 900, ...place, minWidth: 720, minHeight: 520, show: false, title: "Mindspeck", icon: ICON, backgroundColor: "#000000",
     titleBarStyle: "hidden", ...(MAC ? { trafficLightPosition: { x: 12, y: 9 } } : { titleBarOverlay: { color: "#000000", symbolColor: "#ffffff", height: 31 } }),
     webPreferences: { autoplayPolicy: "no-user-gesture-required", preload: join(import.meta.dirname, "preload.cjs"), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: false },
   });
@@ -100,7 +100,7 @@ ipcMain.handle("pick-folder", async () => {
 // ---- updates ----
 
 /** Where new versions are put. A line in updates.txt, next to the record, points this copy somewhere else. */
-const FEED = "https://github.com/goonsn/dotmind/releases/latest/download";
+const FEED = "https://github.com/goonsn/mindspeck/releases/latest/download";
 const UPDATING = join(HOME, "app", "updating.json");
 let update: UpdateState = { version: app.getVersion(), now: "none" }, found: Latest | null = null, checkedAt = 0;
 const tell = (u: Partial<UpdateState>) => { update = { version: update.version, now: update.now, to: update.to, news: update.news, ...u }; win?.webContents.send("update", update); };
@@ -132,7 +132,7 @@ async function install() {
     const setup = await bring(feed(), l, (part) => { const p = Math.floor(part * 100); if (p !== last) { last = p; tell({ now: "fetching", part }); } });
     tell({ now: "starting" });
     writeFileSync(UPDATING, JSON.stringify({ to: l.version }));
-    if (MAC) await swapIn(setup, process.execPath, "Dotmind");
+    if (MAC) await swapIn(setup, process.execPath, "Mindspeck");
     else {
       const run = spawn(setup, ["--updated", "/S", "--force-run"], { detached: true, stdio: "ignore" });
       await new Promise<void>((ok, no) => run.once("spawn", ok).once("error", no));
@@ -153,7 +153,7 @@ ipcMain.on("update-check", () => void check(true));
 ipcMain.on("update-install", () => void install());
 
 if (!moved) {
-  void app.whenReady().then(() => { dialog.showErrorBox("Close Brainbow first", "Dotmind is the new name of Brainbow, and it brings your chats along. Close Brainbow, then open Dotmind again."); app.quit(); });
+  void app.whenReady().then(() => { dialog.showErrorBox("Close Brainbow first", "Mindspeck is the new name of Brainbow, and it brings your chats along. Close Brainbow, then open Mindspeck again."); app.quit(); });
 } else if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on("second-instance", (_e, argv) => { if (!argv.includes("--background")) void app.whenReady().then(openWindow); });
@@ -167,17 +167,17 @@ else {
     protocol.handle("dotmind", relay);
     // The window only ever saves a video or all your notes, and you choose where.
     session.defaultSession.on("will-download", (_e, item) => {
-      const name = item.getFilename(), notes = name.endsWith(".dotmind");
-      item.setSaveDialogOptions({ title: notes ? "Save all your notes" : "Save your video", defaultPath: join(app.getPath(notes ? "downloads" : "videos"), name), ...(notes && { filters: [{ name: "Dotmind", extensions: ["dotmind"] }] }) });
+      const name = item.getFilename(), notes = name.endsWith(".mindspeck");
+      item.setSaveDialogOptions({ title: notes ? "Save all your notes" : "Save your video", defaultPath: join(app.getPath(notes ? "downloads" : "videos"), name), ...(notes && { filters: [{ name: "Mindspeck", extensions: ["mindspeck"] }] }) });
       // From its folder it is one drag to wherever it should go.
       if (notes) item.once("done", (_d, how) => { if (how === "completed") shell.showItemInFolder(item.getSavePath()); });
     });
-    // An assistant can start Dotmind without a window. The tray icon shows that it is running.
+    // An assistant can start Mindspeck without a window. The tray icon shows that it is running.
     const quiet = process.argv.includes("--background");
     if (quiet) {
       tray = new Tray(nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 }));
-      tray.setToolTip("Dotmind");
-      tray.setContextMenu(Menu.buildFromTemplate([{ label: "Open Dotmind", click: openWindow }, { label: "Quit", click: () => app.quit() }]));
+      tray.setToolTip("Mindspeck");
+      tray.setContextMenu(Menu.buildFromTemplate([{ label: "Open Mindspeck", click: openWindow }, { label: "Quit", click: () => app.quit() }]));
       tray.on("click", openWindow);
     }
     await startRecord();

@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 
 const dir = process.env.DOTMIND_OUT ?? "release", mac = process.argv.includes("mac");
-const lists = mac ? ["arm64", "x64"].map((a) => [`latest-mac-${a}.json`, `Dotmind-mac-${a}.zip`]) : [["latest.json", "Dotmind-Setup.exe"]];
+const lists = mac ? ["arm64", "x64"].map((a) => [`latest-mac-${a}.json`, `Mindspeck-mac-${a}.zip`]) : [["latest.json", "Mindspeck-Setup.exe"]];
 // While a new setup is being made, nobody should be offered the old one.
 if (process.argv.includes("clear")) for (const [list] of lists) rmSync(`${dir}/${list}`, { force: true });
 else {

@@ -32,9 +32,9 @@ export function AutoSave({ website = true, only }: { website?: boolean; only?: s
           <p>{met && !waiting ? !s.live["claude-app"] ? "Connected, but not saving."
               : saved ? `Claude saves each chat as you talk. Last saved ${when(saved)}.` : "Connected. Say something to Claude and it turns up here."
             : found && !found.claudeApp ? "Not installed on this computer."
-            : waiting ? "Two things to do in Claude, once." : "Adds a small Dotmind extension to Claude, so Claude saves each chat as you talk."}</p>
+            : waiting ? "Two things to do in Claude, once." : "Adds a small Mindspeck extension to Claude, so Claude saves each chat as you talk."}</p>
           {waiting && <ol className="todo">
-            <li>{stuck ? <>Open Claude's settings, then Extensions, then Advanced settings. Press <b>Install Extension</b> and pick Dotmind.mcpb.</> : <>Claude asks if you want the Dotmind extension. Press <b>Install</b>.</>}</li>
+            <li>{stuck ? <>Open Claude's settings, then Extensions, then Advanced settings. Press <b>Install Extension</b> and pick Mindspeck.mcpb.</> : <>Claude asks if you want the Mindspeck extension. Press <b>Install</b>.</>}</li>
             <li>The first time Claude saves a chat it asks you. Choose <b>Always allow</b>.</li>
           </ol>}
           {waiting && !stuck && <button className="link" onClick={() => void show()}>Claude didn't ask</button>}
@@ -51,7 +51,7 @@ export function AutoSave({ website = true, only }: { website?: boolean; only?: s
         <div>
           <b>Antigravity</b>
           <p>{google && !google.antigravity ? "Not installed on this computer."
-            : !google?.antigravityLinked ? "Adds Dotmind to Antigravity's tools, so it saves each chat as you talk."
+            : !google?.antigravityLinked ? "Adds Mindspeck to Antigravity's tools, so it saves each chat as you talk."
             : !s.live.antigravity ? "Connected, but not saving."
             : anti.saved ? `Antigravity saves each chat as you talk. Last saved ${when(anti.saved)}.` : anti.met ? "Connected. Say something in Antigravity and it turns up here." : "Two things to do in Antigravity, once."}</p>
           {google?.antigravityLinked && s.live.antigravity && !anti.met && <ol className="todo"><li>Close Antigravity and open it again.</li><li>The first time it saves a chat it may ask you. Allow it for good.</li></ol>}

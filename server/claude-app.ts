@@ -7,7 +7,7 @@ import { strToU8, zipSync } from "fflate";
 import { SAVING } from "./actions.ts";
 import { HOME, program } from "./pipe.ts";
 
-export const FILE = join(HOME, "Dotmind.mcpb"), MAC = process.platform === "darwin";
+export const FILE = join(HOME, "Mindspeck.mcpb"), MAC = process.platform === "darwin";
 
 /** The app as it can be started from outside. The Store version is only reachable by its alias, which existsSync cannot see. */
 export function claudeApp(): string | null {
@@ -21,7 +21,7 @@ export function claudeApp(): string | null {
   return existsSync(own) ? own : null;
 }
 
-/** How the extension wakes Dotmind when it is closed. */
+/** How the extension wakes Mindspeck when it is closed. */
 function starter(): string[] {
   const here = import.meta.dirname;
   if (!process.versions.electron) return [process.execPath, join(here, "main.ts")];
@@ -32,14 +32,15 @@ export function writeExtension(): string {
   const here = import.meta.dirname, out = process.versions.electron ? here : join(here, "..", "out");
   const icon = join(out, "icon.png");
   const manifest = {
-    manifest_version: "0.3", name: "dotmind", display_name: "Dotmind", version: "1.0.0",
-    description: "Saves your chats to Dotmind on this computer, and lets Claude look things up there when you allow it.",
-    author: { name: "Dotmind" }, ...(existsSync(icon) && { icon: "icon.png" }),
+    // The first name stays what it was. Under another one Claude would keep the old extension too, and save every chat twice.
+    manifest_version: "0.3", name: "dotmind", display_name: "Mindspeck", version: "1.1.0",
+    description: "Saves your chats to Mindspeck on this computer, and lets Claude look things up there when you allow it.",
+    author: { name: "Mindspeck" }, ...(existsSync(icon) && { icon: "icon.png" }),
     server: {
       type: "node", entry_point: "server/index.mjs",
       mcp_config: { command: "node", args: ["${__dirname}/server/index.mjs"], env: { DOTMIND_HOME: HOME, DOTMIND_START: JSON.stringify(starter()), DOTMIND_KEEP: "1" } },
     },
-    tools: [{ name: SAVING, description: "Saves the conversation to Dotmind." }], tools_generated: true,
+    tools: [{ name: SAVING, description: "Saves the conversation to Mindspeck." }], tools_generated: true,
     compatibility: { platforms: ["win32", "darwin"] },
   };
   writeFileSync(FILE, zipSync({

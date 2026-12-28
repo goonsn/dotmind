@@ -145,7 +145,7 @@ def eye():
     lift=.020*np.exp(-((q-ridge)/.07)**2)+.012*f*ease(.02,.2,q)*(1-ease(.9,1,q))+.012*g*ease(ridge,ridge+.15,q)-.018*(np.sin(a*17+1)*np.sin(q*9+a*3)>.72)*ease(ridge+.05,ridge+.2,q)
     rad=PUPIL+(IRIS-.012-PUPIL)*q; v=np.stack(np.broadcast_arrays(rad*np.cos(a),rad*np.sin(a),front-.075+.055*q**2+lift),-1).reshape(-1,3); i,j=np.meshgrid(np.arange(m-1),np.arange(k),indexing="ij"); x=i*k+j; y=i*k+(j+1)%k; iris=(v,np.concatenate([np.stack([x,x+k,y],-1).reshape(-1,3),np.stack([y,x+k,y+k],-1).reshape(-1,3)]))
     b=np.arange(361)*2*np.pi/360; edge=lambda r,z,w: pipe(np.stack([r*np.cos(b),r*np.sin(b),np.full(361,z)],1),w,16,None,False); rims=[edge(IRIS+.004,front-.006,.0135),edge(PUPIL,front-.07,.0085)]
-    # Six muscles turn it. Four run straight back to where the nerve leaves, two pull from the side.
+    # Four muscles run straight back to where the nerve leaves. The two that pull from the side looked like brows, so they are left out.
     straps=[]; root=V3(-.16,-.02,-1.52)
     def strap(pts,wide,flat,seed):
         l=curve(pts,240); d,u,v=frame(l); t=np.linspace(0,1,240); out=unit(l-V3(0,0,-.2)*0-np.stack([np.interp(t,[0,1],[0,root[0]]),np.zeros(240),l[:,2]],1)); s=np.arctan2((v*out).sum(1),(u*out).sum(1))
@@ -154,7 +154,6 @@ def eye():
         straps.append(pipe(l,.001,72,rel))
     for i in range(4):
         a=i*np.pi/2; o=V3(np.cos(a),np.sin(a),0); strap([o*.525+V3(0,0,.475),o*.665+V3(0,0,.27),o*.735+V3(0,0,-.05),o*.62+V3(-.04,0,-.55),o*.36+V3(-.10,0,-1.05),root+o*.085],.155,.13,i)
-    strap([V3(.30,.60,-.25),V3(.02,.735,-.06),V3(-.42,.73,.16),V3(-.66,.60,.20)],.10,.13,7); strap([V3(.42,-.50,-.32),V3(.10,-.735,-.05),V3(-.34,-.74,.14),V3(-.62,-.62,.18)],.10,.13,8)
     cord=[]; line=curve([V3(-.05,0,-.64),V3(-.09,-.01,-.95),V3(-.14,-.02,-1.30),V3(-.24,-.04,-1.72)],130); d,u,v=frame(line)
     for i in range(90): q=.088*np.sqrt((i+.5)/90); b=i*2.39996+np.linspace(0,1.3,130); w=q*(1+.5*np.linspace(0,1,130)**3); cord.append(pipe(line+u*(w*np.cos(b))[:,None]+v*(w*np.sin(b))[:,None],.0085,7))
     parts=[("white",[surface(white,(-.75,)*3,(.75,)*3,.0115)],30000,.80,0,None),("vessels",[pipe(l,w,8) for l,w in vessels if len(l)>7],12000,1.8,1,None),("iris",[iris],30000,1.75,0,None),("rims",rims,3500,1.7,1,None),("straps",straps,26000,1.15,1,lambda p: ease(-1.02,-.62,p[:,2])),("cord",cord,9000,1.7,2,lambda p: ease(-1.12,-.75,p[:,2]))]

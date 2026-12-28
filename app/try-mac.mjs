@@ -6,7 +6,7 @@ import { join } from "node:path";
 
 const app = process.argv[2], home = mkdtempSync("/tmp/dm-"), nap = (ms) => new Promise((r) => setTimeout(r, ms));
 execFileSync("codesign", ["--verify", "--deep", "--strict", app], { stdio: "inherit" });
-const run = spawn(join(app, "Contents/MacOS/Dotmind"), ["--remote-debugging-port=9333", "--mute-audio"], { env: { ...process.env, DOTMIND_HOME: home }, stdio: "inherit" });
+const run = spawn(join(app, "Contents/MacOS/Mindspeck"), ["--remote-debugging-port=9333", "--mute-audio"], { env: { ...process.env, DOTMIND_HOME: home }, stdio: "inherit" });
 const ask = () => new Promise((ok) => request({ socketPath: join(home, "dotmind.sock"), path: "/api/state", headers: { host: "localhost", "x-dotmind": "1" } }, (r) => { r.resume(); ok(r.statusCode); }).on("error", () => ok(0)).end());
 let record = 0, page; for (let i = 0; i < 60 && !(record === 200 && page); i++) {
   await nap(1000); record = await ask();

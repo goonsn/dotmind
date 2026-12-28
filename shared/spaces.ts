@@ -1,10 +1,10 @@
 import type { Folder } from "./types.ts";
 
-/** Clicking the name in the corner steps through these. Each shows only the projects that belong to it. */
+/** Clicking the name in the corner steps through these, and the word goes behind it. Each shows only the projects that belong to it. */
 export interface Space { id: string; word: string; color: string; about: string; hint: RegExp | null }
 export const SPACES: Space[] = [
-  { id: "all", word: "mind", color: "", about: "Everything", hint: null },
-  { id: "build", word: "build", color: "#4ade5b", about: "Things you make", hint: /\b(?:app|build|code|mod|game|dev|engine|web|site|software|repo|rust|script|plugin|hardware|print|cad|dotmind|brainbow|robot|synth|rack|cli|ui|bot)\w*/i },
+  { id: "all", word: "", color: "", about: "Everything", hint: null },
+  { id: "build", word: "build", color: "#4ade5b", about: "Things you make", hint: /\b(?:app|build|code|mod|game|dev|engine|web|site|software|repo|rust|script|plugin|hardware|print|cad|mindspeck|dotmind|brainbow|robot|synth|rack|cli|ui|bot)\w*/i },
   { id: "home", word: "home", color: "#ffb02e", about: "Home and family", hint: /\b(?:home|house|garden|green ?house|kitchen|cook|recipe|family|pet|dog|cat|diy|furniture|travel|trip|holiday)\w*/i },
   { id: "money", word: "money", color: "#ffe14a", about: "Money", hint: /\b(?:money|budget|tax|bank|invest|stock|crypto|saving|finance|loan|rent)\w*/i },
   { id: "biz", word: "biz", color: "#4aa5ff", about: "Work and business", hint: /\b(?:business|biz|client|sales|startup|company|market|order|customer|work|job|career|ads?)\b/i },

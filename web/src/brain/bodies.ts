@@ -330,8 +330,9 @@ function column(n: number, wires: boolean, skinned = false): Body {
   const down = Math.round(n * 0.09), over = skinned ? Math.min(Math.round(n * 0.52), n - down - 1) : 0, top = growingBrain(n - down - over);
   const pos = new Float32Array(n * 3), lay = new Float32Array(n * 3), shade = new Float32Array(n).fill(0.9), at = new Float32Array(down), reach: [number, number][] = [];
   lay.set(top.pos); shade.set(top.shade);
-  // From behind it is one round head: the cleft on top is filled in and the sides are full.
-  const head = (x: number, y: number, z: number): V => { const cleft = y > 0 ? 0.17 * Math.exp(-((z / 0.2) ** 2)) * Math.min(1, y * 2.2) : 0; return [z * K * 1.12 + HEAD[0], (y + cleft) * K * 1.08 + HEAD[1], x * K * 0.86 + HEAD[2]]; };
+  // On its own the brain looks up a little. On the spine it sits level, in its own proportions, and its halves lie close together.
+  const NOD = 0.19, cos = Math.cos(NOD), sin = Math.sin(NOD);
+  const head = (x: number, y: number, z: number): V => [(z - Math.sign(z) * 0.022 * Math.exp(-((z / 0.12) ** 2))) * K * 1.06 + HEAD[0], (y * cos - x * sin) * K * 1.06 + HEAD[1], (x * cos + y * sin) * K * 1.06 + HEAD[2]];
   for (let i = 0; i < top.n; i++) pos.set(head(top.pos[i * 3], top.pos[i * 3 + 1], top.pos[i * 3 + 2]), i * 3);
   const crown: V = [0, HEAD[1] + K * 0.75, 0];
   // Pale specks between the entries, thickest low on the head where the column starts.

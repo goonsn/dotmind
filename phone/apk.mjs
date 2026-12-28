@@ -18,7 +18,7 @@ const keys = process.env.DOTMIND_SIGNING ?? join(homedir(), ".dotmind-signing"),
 if (!existsSync(key)) {
   mkdirSync(keys, { recursive: true });
   writeFileSync(word, randomBytes(24).toString("hex"), { flag: "wx" });
-  java("keytool.exe", ["-genkeypair", "-keystore", key, "-storetype", "PKCS12", "-storepass:file", word, "-alias", "dotmind", "-keyalg", "RSA", "-keysize", "3072", "-validity", "12000", "-dname", "CN=Dotmind"]);
+  java("keytool.exe", ["-genkeypair", "-keystore", key, "-storetype", "PKCS12", "-storepass:file", word, "-alias", "dotmind", "-keyalg", "RSA", "-keysize", "3072", "-validity", "12000", "-dname", "CN=Mindspeck"]);
   console.log("made a new signing key");
 }
 
@@ -42,16 +42,18 @@ const classes = readdirSync(join(out, "classes/app/dotmind")).map((f) => join(ou
 java("java.exe", ["-cp", join(tools, "lib/d8.jar"), "com.android.tools.r8.D8", "--release", "--min-api", "26", "--lib", jar, "--output", join(out, "dex"), ...classes]);
 java("jar.exe", ["uf", join(out, "bare.apk"), "-C", join(out, "dex"), "classes.dex", "-C", out, "assets"]); // aapt2's own -A writes "\\" into the names on Windows, and Android can't open those
 run(join(tools, "zipalign.exe"), ["-f", "-P", "16", "4", join(out, "bare.apk"), join(out, "even.apk")]);
-java("java.exe", ["-jar", join(tools, "lib/apksigner.jar"), "sign", "--ks", key, "--ks-pass", `file:${word}`, "--ks-key-alias", "dotmind", "--out", join(out, "Dotmind.apk"), join(out, "even.apk")]);
-java("java.exe", ["-jar", join(tools, "lib/apksigner.jar"), "verify", "--print-certs", join(out, "Dotmind.apk")]);
+java("java.exe", ["-jar", join(tools, "lib/apksigner.jar"), "sign", "--ks", key, "--ks-pass", `file:${word}`, "--ks-key-alias", "dotmind", "--out", join(out, "Mindspeck.apk"), join(out, "even.apk")]);
+java("java.exe", ["-jar", join(tools, "lib/apksigner.jar"), "verify", "--print-certs", join(out, "Mindspeck.apk")]);
 mkdirSync(join(root, "release"), { recursive: true });
-const inside = new Set(execFileSync(join(jdk, "bin/jar.exe"), ["tf", join(out, "Dotmind.apk")], { encoding: "utf8" }).split(/\r?\n/));
+const inside = new Set(execFileSync(join(jdk, "bin/jar.exe"), ["tf", join(out, "Mindspeck.apk")], { encoding: "utf8" }).split(/\r?\n/));
 for (const f of readdirSync(join(here, "www"), { recursive: true, withFileTypes: true })) {
   const name = `assets/${relative(here, join(f.parentPath, f.name)).replaceAll("\\", "/")}`;
   if (f.isFile() && !inside.has(name)) throw new Error(`${name} is missing from the app`);
 }
-copyFileSync(join(out, "Dotmind.apk"), join(root, "release/Dotmind.apk"));
+copyFileSync(join(out, "Mindspeck.apk"), join(root, "release/Mindspeck.apk"));
+// Phones with 1.7.2 or older ask for this name.
+copyFileSync(join(out, "Mindspeck.apk"), join(root, "release/Dotmind.apk"));
 // What installed copies read to see that there is a new one. Both files go into a GitHub release together.
-const made = readFileSync(join(root, "release/Dotmind.apk")), news = JSON.parse(readFileSync(join(root, "app/news.json"), "utf8"))[version] ?? [];
-writeFileSync(join(root, "release/phone.json"), JSON.stringify({ version, file: "Dotmind.apk", size: made.length, sha512: createHash("sha512").update(made).digest("hex"), news }, null, 2));
-console.log(`release/Dotmind.apk ${version}`);
+const made = readFileSync(join(root, "release/Mindspeck.apk")), news = JSON.parse(readFileSync(join(root, "app/news.json"), "utf8"))[version] ?? [];
+writeFileSync(join(root, "release/phone.json"), JSON.stringify({ version, file: "Mindspeck.apk", size: made.length, sha512: createHash("sha512").update(made).digest("hex"), news }, null, 2));
+console.log(`release/Mindspeck.apk ${version}`);

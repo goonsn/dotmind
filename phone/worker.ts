@@ -18,7 +18,7 @@ let asked = 0;
 const waiting = new Map<number, { ok(v: string): void; no(e: Error): void }>();
 const phone = (what: string, ...args: unknown[]) => new Promise<string>((ok, no) => { waiting.set(++asked, { ok, no }); post({ native: asked, what, args }); });
 
-/** The app holds the door while Dotmind is open on this phone, and brings every knock here. */
+/** The app holds the door while Mindspeck is open on this phone, and brings every knock here. */
 let knocks: ((k: Knock) => Promise<{ status: number; bytes?: Uint8Array; json?: object }>) | null = null, hears: ((text: string) => string) | null = null, places: string[] = [];
 const air: Air = {
   async open(knock, hear) { knocks = knock; hears = hear; const r = JSON.parse(await phone("listen")) as { port: number; at: string[] }; places = r.at; return r.port; },

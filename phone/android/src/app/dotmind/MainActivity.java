@@ -251,7 +251,7 @@ public final class MainActivity extends Activity {
             how.setSize(size);
             int id = to.createSession(how);
             try (PackageInstaller.Session s = to.openSession(id)) {
-                try (OutputStream out = s.openWrite("Dotmind.apk", 0, size)) { Files.copy(f.toPath(), out); s.fsync(out); }
+                try (OutputStream out = s.openWrite("Mindspeck.apk", 0, size)) { Files.copy(f.toPath(), out); s.fsync(out); }
                 // Android fills in the answer, so this one may be changed. It names its receiver, so it can go nowhere else.
                 PendingIntent then = PendingIntent.getBroadcast(this, id, new Intent(this, Installed.class), PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0));
                 fresh("ready", "");
@@ -263,7 +263,7 @@ public final class MainActivity extends Activity {
     /** Android's own question whether the new version may be installed. */
     void confirm(Intent question) {
         root.post(() -> {
-            try { if (question != null) startActivity(question); } catch (android.content.ActivityNotFoundException | SecurityException e) { fresh("failed", "This phone does not let Dotmind install the new version."); }
+            try { if (question != null) startActivity(question); } catch (android.content.ActivityNotFoundException | SecurityException e) { fresh("failed", "This phone does not let Mindspeck install the new version."); }
         });
     }
 
@@ -350,7 +350,7 @@ public final class MainActivity extends Activity {
         byte[] b = writing;
         writing = null;
         if (b == null) {
-            // Dotmind was closed meanwhile, so there is nothing to put into the empty file.
+            // Mindspeck was closed meanwhile, so there is nothing to put into the empty file.
             if (to != null) try { DocumentsContract.deleteDocument(getContentResolver(), to); } catch (Exception e) { /* it stays, empty */ }
             return;
         }

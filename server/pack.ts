@@ -7,7 +7,7 @@ import type { Store } from "./store.ts";
 
 type Row = Record<string, any>;
 type Bytes = Uint8Array<ArrayBuffer>;
-export const ENDING = ".dotmind";
+export const ENDING = ".mindspeck";
 /** What every such file begins with. One more byte says whether it has a password. */
 const MARK = strToU8("DOTMIND\x01"), OPEN = 0, LOCKED = 1, SALT = 16, IV = 12;
 /** Rows in a file are counted from here, above any number a device gives out itself. */
@@ -15,7 +15,7 @@ const FILED = LOCAL + 2 ** 29;
 
 export const isPack = (b: Uint8Array) => b.length > MARK.length && MARK.every((x, i) => b[i] === x);
 const twoDigits = (n: number) => String(n).padStart(2, "0");
-export const packName = (at = new Date()) => `Dotmind ${at.getFullYear()}-${twoDigits(at.getMonth() + 1)}-${twoDigits(at.getDate())}${ENDING}`;
+export const packName = (at = new Date()) => `Mindspeck ${at.getFullYear()}-${twoDigits(at.getMonth() + 1)}-${twoDigits(at.getDate())}${ENDING}`;
 
 /** Slow on purpose, so a file that got into the wrong hands can't be tried with many passwords a second. */
 async function keyOf(password: string, salt: Bytes) {
@@ -46,7 +46,7 @@ async function read(bytes: Uint8Array, password: string): Promise<Batch[] | null
     if (!password) return null;
     const salt = body.slice(0, SALT), iv = body.slice(SALT, SALT + IV), key = await keyOf(password, salt);
     try { body = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv, additionalData: bytes.slice(0, n) as Bytes }, key, body.slice(SALT + IV))); } catch { throw new Error("That password doesn't open this file."); }
-  } else if (how !== OPEN) throw new Error("This file was made by a newer Dotmind. Update this one first.");
+  } else if (how !== OPEN) throw new Error("This file was made by a newer Mindspeck. Update this one first.");
   try {
     const all = gunzipSync(body), out: Batch[] = [];
     for (let at = 0; at < all.length;) { const end = all.indexOf(10, at), to = end < 0 ? all.length : end; if (to > at) out.push(JSON.parse(strFromU8(all.subarray(at, to)))); at = to + 1; }

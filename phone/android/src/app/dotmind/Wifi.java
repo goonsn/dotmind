@@ -112,7 +112,7 @@ final class Wifi {
         return out;
     }
 
-    /** Calls out for Dotmind, and gives back who answers within a second. */
+    /** Calls out for Mindspeck, and gives back who answers within a second. */
     String find(String text) throws Exception {
         JSONArray got = new JSONArray();
         byte[] call = text.getBytes(StandardCharsets.UTF_8);

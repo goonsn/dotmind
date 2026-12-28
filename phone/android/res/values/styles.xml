@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="black">#000000</color>
-    <style name="Dotmind" parent="@android:style/Theme.Material.NoActionBar">
+    <style name="Mindspeck" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/black</item>
         <item name="android:colorBackground">@color/black</item>
         <item name="android:statusBarColor">@color/black</item>

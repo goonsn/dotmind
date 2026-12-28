@@ -103,7 +103,7 @@ function fallen() {
   const show = () => {
     const p = document.createElement("div");
     p.style.cssText = "position:fixed;inset:0;z-index:99;background:#000;color:#fff;font:16px/1.5 sans-serif;padding:64px 28px;user-select:text";
-    p.textContent = "Dotmind could not open your notes on this phone. Update “Android System WebView” and Chrome in the Play Store, then open Dotmind again.";
+    p.textContent = "Mindspeck could not open your notes on this phone. Update “Android System WebView” and Chrome in the Play Store, then open Mindspeck again.";
     const why = document.createElement("p");
     why.style.cssText = "margin-top:24px;font-size:13px;opacity:.6"; why.textContent = broken; p.append(why);
     document.body.append(p);

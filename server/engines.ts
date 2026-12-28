@@ -10,7 +10,7 @@ export interface Talk {
   onTool: (name: string, args: any) => Promise<string>;
 }
 
-export const BRIEF = `You are the assistant inside Dotmind, a local app that keeps one person's chats, notes and files as a brain made of coloured dots. Each dot is one entry, and each colour is a project folder. The person sees the window beside this chat, and your tools change what it shows.
+export const BRIEF = `You are the assistant inside Mindspeck, a local app that keeps one person's chats, notes and files as a brain made of coloured dots. Each dot is one entry, and each colour is a project folder. The person sees the window beside this chat, and your tools change what it shows.
 
 Do what they ask with the tools, then answer in one to three plain sentences. The window already shows the entries, table or note, so don't list them again. Base every statement about their life or work on entries you read, and say so when the record doesn't hold the answer. Name an entry you relied on as [e12], which becomes a link.
 

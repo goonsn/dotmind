@@ -40,8 +40,8 @@ export interface Look {
   shift: number;
   /** The eye looks at the mouse, or at the finger. */
   follow: boolean;
-  /** Its pupil reacts to how bright the page is, and it blinks. */
-  blink: boolean;
+  /** Its pupil reacts to how bright the page is. */
+  pupil: boolean;
   /** The skeleton has points to take hold of. */
   grab: boolean;
   turning: boolean; limit: boolean; nerveStyle: "dots" | "lines";
@@ -70,7 +70,7 @@ export interface Look {
 export const PLAIN: Look = {
   body: "brain", stem: true, back: true, whole: false,
   links: true, linkStyle: "dots", linkFaint: 0.3, linkMany: 0.5, ties: true, tags: true, names: false, mixed: true, drift: true, shift: 1.6,
-  follow: true, blink: true, grab: true, busy: true, turning: true, limit: false, nerveStyle: "dots",
+  follow: true, pupil: true, grab: true, busy: true, turning: true, limit: false, nerveStyle: "dots",
   heartbeat: true, heartRate: 62, heartSound: true, heartLoud: 0.6, sounds: true, soundLoud: 0.6, pulse: true, pulseSpeed: 1, pulseEvery: 3.4, nerveWidth: 1, nerveFaint: 0.3, nerveColor: "", pulseColor: "",
   dotSize: 1, dotForm: "round", glow: 1, depth: 1, spare: 1,
   spin: 1, breathe: 1,
@@ -117,7 +117,7 @@ export function cleanLook(raw: any, base: Look = PLAIN): Look {
   if (Object.hasOwn(LINKS, raw.linkStyle)) out.linkStyle = raw.linkStyle;
   if (Object.hasOwn(PALETTES, raw.palette)) out.palette = raw.palette;
   if (raw.nerveStyle === "dots" || raw.nerveStyle === "lines") out.nerveStyle = raw.nerveStyle;
-  for (const k of ["pulse", "heartbeat", "heartSound", "sounds", "stem", "back", "whole", "links", "turning", "limit", "ties", "tags", "names", "mixed", "drift", "oneAll", "follow", "blink", "grab", "busy"]) if (typeof raw[k] === "boolean") out[k] = raw[k];
+  for (const k of ["pulse", "heartbeat", "heartSound", "sounds", "stem", "back", "whole", "links", "turning", "limit", "ties", "tags", "names", "mixed", "drift", "oneAll", "follow", "pupil", "grab", "busy"]) if (typeof raw[k] === "boolean") out[k] = raw[k];
   for (const [k, [lo, hi]] of Object.entries(RANGES)) if (Number.isFinite(raw[k])) out[k] = Math.max(lo, Math.min(hi, raw[k]));
   for (const k of ["page", "menu", "chat", "mark"]) if (HEX.test(raw[k])) out[k] = raw[k].toLowerCase();
   for (const k of ["text", "lines", "nerveColor", "pulseColor", "one"]) if (raw[k] === "" || HEX.test(raw[k])) out[k] = raw[k].toLowerCase();
