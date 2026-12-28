@@ -35,7 +35,7 @@ jobs:
         if: ${{ !cancelled() && runner.arch == 'ARM64' }}
         run: node app/try-mac.mjs release/mac-arm64/Mindspeck.app
       - name: Open the one for Macs with an Intel chip
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && runner.arch == 'X64' }}
         run: node app/try-mac.mjs release/mac/Mindspeck.app window-intel.png
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}

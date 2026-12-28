@@ -18,4 +18,8 @@ const ws = new WebSocket(page.webSocketDebuggerUrl); await new Promise((r) => { 
 const send = (id, method, params = {}) => new Promise((ok) => { ws.addEventListener("message", (m) => { const j = JSON.parse(m.data); if (j.id === id) ok(j.result); }); ws.send(JSON.stringify({ id, method, params })); });
 const text = (await send(1, "Runtime.evaluate", { expression: "document.body.innerText.slice(0, 300)", returnByValue: true })).result.value;
 writeFileSync(`release/${process.argv[3] ?? "window.png"}`, Buffer.from((await send(2, "Page.captureScreenshot")).data, "base64"));
+// Then the brain itself, with the sample notes in it.
+const press = (id, words) => send(id, "Runtime.evaluate", { expression: `[...document.querySelectorAll("button")].find((b) => b.textContent.trim() === ${JSON.stringify(words)})?.click()` });
+await press(3, "Skip"); await nap(1500); await press(4, "Look around a sample"); await nap(15000);
+writeFileSync(`release/${(process.argv[3] ?? "window.png").replace(".png", "-brain.png")}`, Buffer.from((await send(5, "Page.captureScreenshot")).data, "base64"));
 console.log(text); run.kill(); process.exit(text?.trim() ? 0 : 1);
