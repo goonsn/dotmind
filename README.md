@@ -10,9 +10,11 @@ It runs entirely on your computer. The record is one file, `~/.dotmind/record.db
 
 The installer isn't signed, so Windows may ask before it opens the first time.
 
+**On a Mac**, download it [for Apple chips](https://github.com/goonsn/mindspeck/releases/latest/download/Mindspeck-mac-arm64.dmg) (M1 and newer) or [for Intel](https://github.com/goonsn/mindspeck/releases/latest/download/Mindspeck-mac-x64.dmg), open the file and drag Mindspeck into Applications. It isn't signed by Apple, so the first time macOS refuses to open it. Then go to System Settings, Privacy & Security, scroll down and press Open Anyway.
+
 The first time it opens, it asks which AIs you use and shows how to bring in the chats of each one, step by step. The same steps are under Add, as “Set up step by step”.
 
-To build it yourself, run `npm install`, then `npm run dist`. It makes `release/Mindspeck-Setup.exe`, and `release/latest.json`, which tells installed copies about it. `npm start` runs it without installing. It needs Node 24 or newer.
+To build it yourself, run `npm install`, then `npm run dist`. It makes `release/Mindspeck-Setup.exe`, and `release/latest.json`, which tells installed copies about it. `npm start` runs it without installing. It needs Node 24 or newer. The Mac app can only be built on a Mac, with `npm run dist:mac`. `.github/workflows/mac.yml` does that on GitHub's and adds the files to a release.
 
 ## On your phone
 
@@ -20,7 +22,7 @@ There is an Android app with everything in it, and all your notes are on the pho
 
 [Download it here](https://github.com/goonsn/mindspeck/releases/latest/download/Mindspeck.apk) and open the file on your phone. After that it finds new versions by itself, and you press Update.
 
-`npm run phone` makes `release/Mindspeck.apk`, and `release/phone.json`, which tells installed copies about it. The newest GitHub release always holds all four files, for the computer and the phone, and the phone app a second time as `Dotmind.apk`, because phones with 1.7.2 or older ask for that name. It needs Android's build tools and a JDK, and no Gradle. Set `ANDROID_HOME` and `JAVA_HOME` to where yours are.
+`npm run phone` makes `release/Mindspeck.apk`, and `release/phone.json`, which tells installed copies about it. The newest GitHub release always holds the files for Windows, the Mac and the phone, and the phone app a second time as `Dotmind.apk`, because phones with 1.7.2 or older ask for that name. It needs Android's build tools and a JDK, and no Gradle. Set `ANDROID_HOME` and `JAVA_HOME` to where yours are.
 
 ## Making it yours
 
