@@ -70,7 +70,7 @@ select { appearance: none; padding-right: 26px; background-image: url("data:imag
 .offline { position: absolute; z-index: 30; top: 12px; left: 50%; transform: translateX(-50%); background: var(--bg); border: 1px solid var(--bad); color: var(--ink); padding: 6px 14px; }
 
 .nav { background: var(--bg); color: var(--ink); display: flex; flex-direction: column; gap: 18px; padding: 20px 14px 14px; border-right: 1px solid var(--edge); min-height: 0; overflow-y: auto; }
-.brand { display: flex; align-items: center; gap: 9px; padding: 0; font-size: 18px; font-weight: 650; letter-spacing: -0.02em; }
+.brand { display: flex; align-items: center; gap: 8px; padding: 0; font-size: 17px; font-weight: 650; letter-spacing: -0.025em; white-space: nowrap; }
 .search-btn { display: flex; align-items: center; justify-content: space-between; padding: 6px 8px 6px 10px; border: 1px solid var(--edge); }
 .search-btn:hover { border-color: var(--ink); }
 kbd { font: inherit; }
@@ -148,7 +148,7 @@ input[type="range"]::-webkit-slider-runnable-track { height: 1px; background: va
 input[type="range"]::-webkit-slider-thumb { appearance: none; width: 7px; height: 15px; margin-top: -7px; background: var(--ink); }
 input[type="range"]:focus-visible { outline: 2px solid var(--ink2); }
 
-/* The view menu on the right and the dotsight panel on the left. Both stay open while you change things. */
+/* The view menu on the right and the specksight panel on the left. Both stay open while you change things. */
 .sliders { position: absolute; z-index: 12; right: 18px; top: 16px; width: 40px; height: 40px; border: 1px solid var(--edge); display: grid; place-items: center; background: var(--bg); }
 .sliders:hover { border-color: var(--ink); }
 .sliders[aria-expanded="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
@@ -259,7 +259,8 @@ input[type="color"]::-webkit-color-swatch { border: 0; }
 .brand b { font-weight: inherit; }
 /* The old word leaves at the top while the new one comes up letter by letter. */
 .brand .word { position: relative; display: inline-block; clip-path: inset(-1px -140px -1px 0); }
-.brand .word > span { display: inline-block; white-space: nowrap; }
+.brand .word > span { display: inline-block; white-space: nowrap; margin-left: 0.22em; }
+.brand .word > span:empty { margin: 0; }
 .brand .word .old { position: absolute; left: 0; top: 0; }
 .brand .word b { display: inline-block; }
 .brand .word .new b { animation: word-in 0.46s cubic-bezier(0.2, 0.9, 0.25, 1) backwards; }

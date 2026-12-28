@@ -39,8 +39,8 @@ function Brand() {
   const old = SPACES.find((x) => x.id === seen.old);
   const word = (x: typeof s, name: string) => <span key={name + x.id + seen.now} className={name} aria-hidden={name === "old" || undefined}>{[...x.word].map((c, i) => <b key={i} style={{ color: x.color ? `var(--one, ${x.color})` : undefined, animationDelay: `${i * 28 + (name === "new" ? 70 : 0)}ms` }}>{c}</b>)}</span>;
   return (
-    <button className="brand" title={`${s.about}. Click for dot${next.word}.`} onClick={() => { setSpace(next.id); if (get().view.screen !== "brain") go({ screen: "brain" }); }}>
-      <Mark /> <span>dot<span className="word">{old && word(old, "old")}{old ? word(s, "new") : word(s, "still")}</span></span>
+    <button className="brand" title={`${s.about}. Click for ${next.word ? `mindspeck ${next.word}` : "everything"}.`} onClick={() => { setSpace(next.id); if (get().view.screen !== "brain") go({ screen: "brain" }); }}>
+      <Mark /> <span>mindspeck<span className="word">{old && word(old, "old")}{old ? word(s, "new") : word(s, "still")}</span></span>
     </button>
   );
 }
@@ -58,7 +58,7 @@ function SpaceFoot() {
       <button className="link" onClick={() => setSpace("all")}>Show everything</button>
       {pick && s.hint && (
         <Popover close={() => setPick(false)} className="space-pick">
-          <h2>In brain{s.word}</h2>
+          <h2>In mindspeck {s.word}</h2>
           <ul>{folders.filter((f) => f.count).map((f) => <li key={f.id}><label><input type="checkbox" checked={own.includes(f.id)} onChange={() => setSpaces({ ...spaces, [s.id]: own.includes(f.id) ? own.filter((x) => x !== f.id) : [...own, f.id] })} /><Dot color={f.color} /><span>{f.name}</span></label></li>)}</ul>
         </Popover>
       )}
@@ -104,10 +104,10 @@ function Update({ busy }: { busy: boolean }) {
     <div className={PHONE ? "update afloat" : "update"} role="status">
       {!going && u.now !== "checking" && <button className="x" aria-label="Close" title="Close" onClick={() => setShut(key)}><svg width="9" height="9" viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" strokeWidth="1.6" /></svg></button>}
       <b>{{ checking: "Looking for updates", newest: "You have the newest version", found: `Version ${u.to} is here`, fetching: `Getting version ${u.to}`, starting: PHONE ? "Ready to install" : "Closing to update", updated: `Updated to ${u.version}`, failed: "Update problem", none: "" }[u.now]}</b>
-      {u.now === "newest" && <p>Dotmind {u.version}</p>}
+      {u.now === "newest" && <p>Mindspeck {u.version}</p>}
       {u.now === "failed" && <p>{u.why}</p>}
       {u.now === "found" && !!u.news?.length && <ul>{u.news.map((n) => <li key={n}>{n}</li>)}</ul>}
-      {going && <><div className="bar"><i style={{ transform: `scaleX(${p})` }} /></div><p>{u.now === "starting" ? PHONE ? "Android asks you to confirm. If it says Dotmind may not install apps, allow it there and go back." : "It opens again by itself." : `${Math.round(p * 100)}%`}</p></>}
+      {going && <><div className="bar"><i style={{ transform: `scaleX(${p})` }} /></div><p>{u.now === "starting" ? PHONE ? "Android asks you to confirm. If it says Mindspeck may not install apps, allow it there and go back." : "It opens again by itself." : `${Math.round(p * 100)}%`}</p></>}
       {(u.now === "found" || (u.now === "failed" && u.to)) && <button className="solid" disabled={busy} title={busy ? "Wait until your chats are in" : undefined} onClick={() => UPDATER!.installUpdate!()}>{u.now === "failed" ? "Try again" : "Update"}</button>}
     </div>
   );
@@ -137,7 +137,7 @@ function Nav() {
       <div className="nav-group">
         {page("bring-in", "Add")}
         <button aria-expanded={more} onClick={() => setWide(!wide)}><Icon of="more" /><span>More</span>{!more && stale > 0 && <em>{stale}</em>}</button>
-        {more && <div className="nav-more">{MORE.map(([id, label]) => page(id, label, id === "review" ? stale : 0))}{UPDATER?.checkUpdate && <button title="Look for a new version of Dotmind" onClick={() => UPDATER!.checkUpdate!()}><Icon of="update" /><span>Check for updates</span></button>}</div>}
+        {more && <div className="nav-more">{MORE.map(([id, label]) => page(id, label, id === "review" ? stale : 0))}{UPDATER?.checkUpdate && <button title="Look for a new version of Mindspeck" onClick={() => UPDATER!.checkUpdate!()}><Icon of="update" /><span>Check for updates</span></button>}</div>}
       </div>
       <div className="nav-foot">
         <Update busy={!!imp || !!sorting} />
@@ -197,7 +197,7 @@ export function App() {
     return (
       <div className="cold">
         <Mark size={128} />
-        {offline && <><p>Dotmind isn't running.</p><p className="soft">Close this window and open Dotmind again.</p></>}
+        {offline && <><p>Mindspeck isn't running.</p><p className="soft">Close this window and open Mindspeck again.</p></>}
       </div>
     );
   }
@@ -206,7 +206,7 @@ export function App() {
     <div className={`app ${chatOpen ? "with-chat" : ""}`}>
       {PHONE ? <><Update busy={false} /><Tabs /></> : <Nav />}
       <main className="main">
-        {offline && <div className="offline" role="alert">Lost the connection to Dotmind. Trying again.</div>}
+        {offline && <div className="offline" role="alert">Lost the connection to Mindspeck. Trying again.</div>}
         <Stage awake={s === "brain"} trip={way.trip} landed={landed} />
         <Page name={s}>
         {s === "table" && <TableView arriving={way.trip === "out"} landed={landed} />}

@@ -10,12 +10,14 @@ import { type Air, Host } from "../server/host.ts";
 import { join } from "../server/join.ts";
 import { Away, type Wire } from "../server/link.ts";
 import { isPack, pack, packName, unpack } from "../server/pack.ts";
+import { signAnew } from "../server/names.ts";
 import { Replica } from "../server/replica.ts";
 
 interface Options { store: Store; wire: Wire; air: Air; name: string; id: string; send(type: string, data: unknown): void; /** Asks where a file should go and puts it there. Says no when nobody chose a place. */ hand?(name: string, bytes: Uint8Array): Promise<boolean> }
 const MOST = 25_000_000, MOST_PACK = 120_000_000;
 
 export function record({ store: mine, wire, air, name, id, send, hand }: Options) {
+  signAnew(mine);
   const copy = new Replica(mine);
   const out = () => { if (onSample) { mine.setSetting("sample", "off"); onSample = false; here.reset(); } };
   let sample: Store | null = null, onSample = mine.setting("sample") === "on";

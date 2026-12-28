@@ -14,7 +14,7 @@ export interface Knock { path: string; /** It carries the mark that a web page c
 export interface Answer { status: number; bytes?: Uint8Array; json?: object }
 /** The part that listens on the network. A computer and a phone each have their own. */
 export interface Air {
-  /** Starts to listen, and gives back the port. `hear` answers a call for Dotmind on the Wi-Fi. */
+  /** Starts to listen, and gives back the port. `hear` answers a call for Mindspeck on the Wi-Fi. */
   open(knock: (k: Knock) => Promise<Answer>, hear: (text: string) => string): Promise<number>;
   close(): void;
   /** Where this device is on the home network, for typing in by hand. */
@@ -241,7 +241,7 @@ export class Host {
     if (path === "chat/stop") { if (this.at === live) this.o.stop(); return {}; }
     if (path === "chat/new") { this.o.forget(live.seat); return {}; }
     if (path === "bye") { setTimeout(() => this.drop(p.id), 300); return {}; }
-    throw new Error(`${this.o.name} has an older Dotmind. Update it first.`);
+    throw new Error(`${this.o.name} has an older Mindspeck. Update it first.`);
   }
 
   // ---- the record ----

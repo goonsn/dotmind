@@ -30,9 +30,9 @@ export function ClaudeChats({ choose, reading, over, title = "Bring in your Clau
         {step(2, past, "Open the email from Claude", "It can take a while to arrive. Download the file from its link within 24 hours, while signed in to Claude.")}
         {step(3, past, "Upload that file here", "It may be a small .json file: a list of links, not your chats yet. If you got a .zip, that works here too.", null,
           !links.length && !files.length && drop("Drop the file here, or choose it"))}
-        {step(4, came || files.length > 0 || got, "Download your chats", links.length ? "Dotmind found the right link in the list. It may work only once, so let the download finish. Leave the file zipped." : "Dotmind picks the right link out of the list and puts it here.",
+        {step(4, came || files.length > 0 || got, "Download your chats", links.length ? "Mindspeck found the right link in the list. It may work only once, so let the download finish. Leave the file zipped." : "Mindspeck picks the right link out of the list and puts it here.",
           links.length > 0 && <span className="parts">{links.map((l) => <a key={l.url} className={`btn ${at === 4 ? "solid" : "line"}`} href={l.url} target="_blank" rel="noreferrer" onClick={() => setGot(true)}>{links.length > 1 ? l.name : "Download chats"}</a>)}</span>)}
-        {step(5, came && !files.length && !links.length, "Import your chats", files.length ? `Found ${files.map((f) => `${f.name}, ${day(f.at, false)}`).join(" and ")}.` : at === 5 ? "Looking in your downloads. It shows up here by itself when the download is done." : "Dotmind finds the download by itself.",
+        {step(5, came && !files.length && !links.length, "Import your chats", files.length ? `Found ${files.map((f) => `${f.name}, ${day(f.at, false)}`).join(" and ")}.` : at === 5 ? "Looking in your downloads. It shows up here by itself when the download is done." : "Mindspeck finds the download by itself.",
           files.length > 0 && <button className="solid" disabled={busy || !!job} onClick={() => void take()}>{busy ? "Importing" : "Import"}</button>,
           links.length > 0 && !files.length && at === 5 && drop("Not showing up? Drop it here"))}
         {own && step(6, !!w && !some && s.ownCount > 0 && !job, "Let Claude Opus organise them",

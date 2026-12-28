@@ -61,7 +61,7 @@ export function fromHtml(page: string): Asked[] {
     if (at < 1) { unread++; return []; }
     return [{ ts: moment(words(lines[at])), asked: words(lines.slice(0, at).join("<br>").replace(/\n/g, "<br>")), answer: words(lines.slice(at + 1).join("<br>")) }];
   });
-  if (!all.length && unread) throw new Error("Dotmind can't read the dates in this file. Make the export once more and pick JSON instead of HTML under “Multiple formats”.");
+  if (!all.length && unread) throw new Error("Mindspeck can't read the dates in this file. Make the export once more and pick JSON instead of HTML under “Multiple formats”.");
   return tidy(all);
 }
 

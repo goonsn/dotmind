@@ -57,7 +57,7 @@ export function Export({ from, choose, reading, over }: { from: "chatgpt" | "gem
       <Step n={1} at={at} done={past || opened} title={h.ask} text={h.way} right={<a className={`btn ${at === 1 ? "solid" : "line"}`} href={h.url} target="_blank" rel="noreferrer" onClick={() => setOpened(true)}>{h.open}</a>} />
       <Step n={2} at={at} done={past} title={h.mail} text={h.wait} />
       <Step n={3} at={at} done={came && !files.length} title="Import your chats"
-        text={files.length ? `Found ${files.map((f) => `${f.name}, ${day(f.at, false)}`).join(" and ")}.` : came ? "Your chats are in. Do this again whenever you like: only what is new comes in." : PHONE ? "Choose the file you downloaded." : "Dotmind finds the download by itself."}
+        text={files.length ? `Found ${files.map((f) => `${f.name}, ${day(f.at, false)}`).join(" and ")}.` : came ? "Your chats are in. Do this again whenever you like: only what is new comes in." : PHONE ? "Choose the file you downloaded." : "Mindspeck finds the download by itself."}
         right={files.length > 0 && <button className="solid" disabled={busy || job} onClick={() => void take()}>{busy ? "Importing" : "Import"}</button>}
         below={<>{from === "gemini" && <p>Google doesn't say which questions belonged to one chat, so questions asked close together are kept as one.</p>}
           {!files.length && !came && <button className={`drop ${over ? "over" : ""}`} disabled={!!reading} onClick={choose}><b>{reading ? `Reading ${reading}` : PHONE ? "Choose the file" : "Or drop the file here"}</b></button>}</>} />

@@ -290,7 +290,7 @@ const AGAIN = new Set(["act", "setting", "note", "entry", "folder", "group", "un
 export function redo(seat: Core, store: Store, path: string, b: any, from = "another device"): [number, number][] | void {
   if (path === "rows") return takeRows(store, b, from);
   if (path === "file") { takeFile(store, String(b.name), fromBase64(b.bytes), b.ts); return; }
-  if (!AGAIN.has(path)) throw new Error("The other device has an older Dotmind. Update it first.");
+  if (!AGAIN.has(path)) throw new Error("The other device has an older Mindspeck. Update it first.");
   if (path === "act") { seat.look(b.view, b.selected); seat.perform(b.name, b.args, String(b.actor ?? "You").slice(0, 40), false, true); return; }
   if (path === "setting") { if (SHARED.has(b.key)) store.setSetting(b.key, String(b.value)); return; }
   void seat.routes[`POST /api/${path}`](b);

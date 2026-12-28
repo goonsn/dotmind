@@ -7,9 +7,9 @@ import { test } from "node:test";
 import { LIST, bring, isPlace, latest, newer, readLatest } from "../app/update.ts";
 
 const setup = Buffer.from("a setup file"), sha512 = createHash("sha512").update(setup).digest("hex");
-const list = { version: "0.2.0", file: "Dotmind Setup.exe", size: setup.length, sha512, news: ["One thing"] };
+const list = { version: "0.2.0", file: "Mindspeck Setup.exe", size: setup.length, sha512, news: ["One thing"] };
 /** What this computer would be offered: a setup file on Windows, a zip on a Mac. */
-const mine = { ...list, file: process.platform === "darwin" ? "Dotmind-mac.zip" : list.file };
+const mine = { ...list, file: process.platform === "darwin" ? "Mindspeck-mac.zip" : list.file };
 
 test("versions are compared as numbers", () => {
   assert.ok(newer("0.10.0", "0.9.9")); assert.ok(newer("1.0.0", "0.9.9"));
@@ -50,10 +50,10 @@ test("a web address works the same way, and never over an unsafe one", async () 
 });
 
 test("the phone only takes an app for phones, and the computer only a setup file", () => {
-  const list = { version: "0.6.2", file: "Dotmind.apk", size: 1000, sha512: "a".repeat(128), news: ["One"] };
+  const list = { version: "0.6.2", file: "Mindspeck.apk", size: 1000, sha512: "a".repeat(128), news: ["One"] };
   assert.deepEqual(readLatest(JSON.stringify(list), "apk"), list);
   assert.throws(() => readLatest(JSON.stringify(list)));
   for (const no of ["<html>", "null", "[]"]) assert.throws(() => readLatest(no, "apk"), /could not be read/);
-  assert.throws(() => readLatest(JSON.stringify({ ...list, file: "Dotmind Setup.exe" }), "apk"));
-  assert.throws(() => readLatest(JSON.stringify({ ...list, file: "../Dotmind.apk" }), "apk"));
+  assert.throws(() => readLatest(JSON.stringify({ ...list, file: "Mindspeck Setup.exe" }), "apk"));
+  assert.throws(() => readLatest(JSON.stringify({ ...list, file: "../Mindspeck.apk" }), "apk"));
 });

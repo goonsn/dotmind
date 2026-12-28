@@ -33,7 +33,7 @@ export async function sweep() {
 
 /** Brings the setup file over. It is only handed on when it is exactly the file that was announced. */
 export async function bring(place: string, l: Latest, told: (part: number) => void): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), "dotmind-update-")), to = join(dir, MAC ? "Dotmind.zip" : "Dotmind Setup.exe");
+  const dir = await mkdtemp(join(tmpdir(), "dotmind-update-")), to = join(dir, MAC ? "Mindspeck.zip" : "Mindspeck Setup.exe");
   try {
     let from: Readable;
     if (onWeb(place)) {

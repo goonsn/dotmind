@@ -37,7 +37,7 @@ export function ViewMenu() {
     <aside className="side view-menu" aria-label="View settings">
       <header><h2>View</h2><button className="quiet icon" aria-label="Close view settings" onClick={() => set({ viewMenu: false })}><X /></button></header>
       <div className="side-body">
-        <Toggle label="dotsight" on={sight.on} set={(on) => { setSight({ on }); set({ shut: false, ...(PHONE && on && { viewMenu: false }) }); }} />
+        <Toggle label="specksight" on={sight.on} set={(on) => { setSight({ on }); set({ shut: false, ...(PHONE && on && { viewMenu: false }) }); }} />
         {!sight.on && sight.mix > 0.5 && <button className="link" onClick={() => setSight({ mix: 0 })}>Back to anatomy</button>}
         <h3>Dots</h3>
         <Knob label="Dot size" k="dotSize" />
@@ -225,16 +225,16 @@ export function SightPanel({ told, onOver, cast, shut, flip }: { cast: Cast; tol
   const name = (d: Dim) => (d === "folder" && big ? "Group" : DIM_NAMES[d]);
   const foldDims = [kind.first && axes.first, kind.then && axes.then].filter((d, i, l): d is Dim => !!d && l.indexOf(d) === i);
   return (
-    <aside className={`side sight ${shut ? "shut" : ""}`} aria-label="dotsight">
+    <aside className={`side sight ${shut ? "shut" : ""}`} aria-label="specksight">
       <header>
-        <h2>dot<span style={{ color: "var(--one, #4aa5ff)" }}>sight</span></h2>
+        <h2>speck<span style={{ color: "var(--one, #4aa5ff)" }}>sight</span></h2>
         <button className="quiet icon" aria-label={shut ? "Expand" : "Collapse"} aria-expanded={!shut} onClick={flip}><svg width="11" height="7" viewBox="0 0 11 7" fill="none" stroke="currentColor" strokeWidth="1.4"><path d="M1 6l4.5-4.5L10 6" /></svg></button>
-        <button className="quiet icon" aria-label="Close dotsight" onClick={() => setSight({ on: false })}><X /></button>
+        <button className="quiet icon" aria-label="Close specksight" onClick={() => setSight({ on: false })}><X /></button>
       </header>
       <div className="fold" inert={shut}>
         <div className="side-body">
           <h3>Form</h3>
-          <label className="ends"><span>Anatomy</span><input type="range" min="0" max="1" step="0.01" value={s.mix} aria-label="From anatomy to dotsight" onChange={(e) => setSight({ mix: +e.target.value })} /><span>dotsight</span></label>
+          <label className="ends"><span>Anatomy</span><input type="range" min="0" max="1" step="0.01" value={s.mix} aria-label="From anatomy to specksight" onChange={(e) => setSight({ mix: +e.target.value })} /><span>specksight</span></label>
           {s.mix < 0.5 ? <Anatomy /> : (
             <>
               <Choices label="2D or 3D" value={s.flat ? "2" : "3"} of={[["2", "2D"], ["3", "3D"]]} set={(v) => show({ flat: v === "2" })} />
@@ -325,14 +325,14 @@ const PHONE_STEPS: Step[] = [
   { title: "Every dot is something you said", text: "Each message, note or thought is one dot. Its colour is the project it belongs to. Tap one to open it.", at: LOW },
   { title: "Projects", text: "Tap a project to see only its dots. Tap it again to see everything.", at: LOW },
   { title: "Time", text: "Each bar is a week. Drag across a few to look at just that stretch.", at: LOW },
-  { title: "Make it yours", text: "The button with the sliders opens the View menu. Turn on dotsight there to pick a shape, a graph and every colour.", at: { left: 16, right: 16, top: 72 } },
+  { title: "Make it yours", text: "The button with the sliders opens the View menu. Turn on specksight there to pick a shape, a graph and every colour.", at: { left: 16, right: 16, top: 72 } },
   { title: "Everything else", text: "Write a note, ask your AI, or press More to sync with your computer and look for updates.", at: { left: 16, right: 16, bottom: 14 } },
 ];
 const STEPS: Step[] = PHONE ? PHONE_STEPS : [
   { title: "Every dot is something you said", text: "Each message, note or thought is one dot. Its colour is the project it belongs to. Rest the pointer on one to read it, click it to open it.", at: { left: "50%", top: "42%", transform: "translate(-50%, -50%)" } },
   { title: "Projects", text: "Point at a project to see only its dots. Click it to stay on it.", at: { left: 246, bottom: 120 } },
   { title: "Time", text: "Each bar is a week. Drag across a few to look at just that stretch.", at: { left: "50%", bottom: 100, transform: "translateX(-50%)" } },
-  { title: "Make it yours", text: "This button opens the View menu. Turn on dotsight there to pick a shape, a graph and every colour.", at: { right: 64, top: 18 } },
+  { title: "Make it yours", text: "This button opens the View menu. Turn on specksight there to pick a shape, a graph and every colour.", at: { right: 64, top: 18 } },
   { title: "Spaces", text: "Click the name in the top left corner to step through your spaces. Each one shows only its own projects.", at: { left: 14, top: 14 } },
 ];
 export function Tour() {

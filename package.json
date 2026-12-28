@@ -1,6 +1,6 @@
 {
-  "name": "dotmind",
-  "version": "1.7.2",
+  "name": "mindspeck",
+  "version": "1.7.3",
   "private": true,
   "type": "module",
   "description": "A second brain made of dots, shared by you and your AI assistants.",
@@ -40,10 +40,10 @@
     "vite": "^8.4.6"
   },
   "main": "out/main.js",
-  "author": "Dotmind",
+  "author": "Mindspeck",
   "build": {
     "appId": "app.dotmind.desktop",
-    "productName": "Dotmind",
+    "productName": "Mindspeck",
     "files": [
       "out/**",
       "web/dist/**",
@@ -58,7 +58,8 @@
     ],
     "win": {
       "target": "nsis",
-      "icon": "app/icon.ico"
+      "icon": "app/icon.ico",
+      "executableName": "Dotmind"
     },
     "nsis": {
       "oneClick": true,
@@ -66,7 +67,7 @@
       "perMachine": false,
       "createDesktopShortcut": true,
       "deleteAppDataOnUninstall": false,
-      "artifactName": "Dotmind-Setup.${ext}"
+      "artifactName": "Mindspeck-Setup.${ext}"
     },
     "mac": {
       "icon": "app/icon-mac.png",
@@ -90,9 +91,9 @@
       "identity": "-",
       "hardenedRuntime": false,
       "gatekeeperAssess": false,
-      "artifactName": "Dotmind-mac-${arch}.${ext}",
+      "artifactName": "Mindspeck-mac-${arch}.${ext}",
       "extendInfo": {
-        "NSLocalNetworkUsageDescription": "Dotmind looks for your phone and your other computers on the same Wi-Fi when you ask it to."
+        "NSLocalNetworkUsageDescription": "Mindspeck looks for your phone and your other computers on the same Wi-Fi when you ask it to."
       }
     }
   }

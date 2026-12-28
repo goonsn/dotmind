@@ -26,6 +26,6 @@ export function useFiles(): { reading: string; pack: File | undefined; setPack: 
     void refresh();
     return kept;
   };
-  const input = <input ref={files} type="file" multiple hidden accept={PHONE ? undefined : ".zip,.json,.html,.md,.txt,.dotmind"} onChange={(e) => { if (e.target.files?.length) void take(e.target.files); e.target.value = ""; }} />;
+  const input = <input ref={files} type="file" multiple hidden accept={PHONE ? undefined : ".zip,.json,.html,.md,.txt,.mindspeck,.dotmind"} onChange={(e) => { if (e.target.files?.length) void take(e.target.files); e.target.value = ""; }} />;
   return { reading, pack, setPack, take, choose: () => files.current!.click(), input };
 }

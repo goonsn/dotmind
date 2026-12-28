@@ -11,7 +11,7 @@ export function SignIn({ children, who = "claude" }: { children?: ReactNode; who
   const waiting = useApp((a) => a.server![who].signing), name = who === "gemini" ? "Google" : "Claude";
   return waiting ? (
     <div className="signing">
-      <p role="status"><b>Finish in your browser</b>Sign in on {name}'s page. Dotmind carries on by itself when you are done.</p>
+      <p role="status"><b>Finish in your browser</b>Sign in on {name}'s page. Mindspeck carries on by itself when you are done.</p>
       <div className="row"><button className="line" onClick={() => void api("claude/cancel", {}).catch(fail)}>Cancel</button><button className="link" onClick={() => void signIn(true, who)}>It gave me a code</button></div>
     </div>
   ) : <div className="row"><button className="solid" onClick={() => void signIn(false, who)}>Sign in to {name}</button>{children}</div>;
@@ -37,13 +37,13 @@ function Engine() {
         <Popover close={close} className="up">
           {google && !(PHONE && !gemini.in) ? (
             <div className="consent">
-              {!gemini.signing && <p>{gemini.in ? "You are signed in to Google. " : "Your browser opens on Google's own sign-in page. Dotmind never sees your password. "}What Gemini reads to answer you is sent to Google. Private entries never are.</p>}
+              {!gemini.signing && <p>{gemini.in ? "You are signed in to Google. " : "Your browser opens on Google's own sign-in page. Mindspeck never sees your password. "}What Gemini reads to answer you is sent to Google. Private entries never are.</p>}
               {gemini.in ? <div className="row"><button className="solid" onClick={() => pick("gemini")}>Use Gemini</button><button className="quiet" onClick={() => setSure("")}>Back</button></div>
                 : <SignIn who="gemini"><button className="quiet" onClick={() => setSure("")}>Back</button></SignIn>}
             </div>
           ) : (sure === "claude" || claude.signing) && !(PHONE && !claude.in) ? (
             <div className="consent">
-              {!claude.signing && <p>{claude.in ? `You are signed in${claude.plan && ` on Claude ${claude.plan}`}. ` : "Your browser opens on Claude's own sign-in page. Dotmind never sees your password. "}What Claude reads to answer you is sent to Anthropic. Private entries never are.</p>}
+              {!claude.signing && <p>{claude.in ? `You are signed in${claude.plan && ` on Claude ${claude.plan}`}. ` : "Your browser opens on Claude's own sign-in page. Mindspeck never sees your password. "}What Claude reads to answer you is sent to Anthropic. Private entries never are.</p>}
               {claude.in ? <div className="row"><button className="solid" onClick={() => pick("claude")}>Use Claude</button><button className="quiet" onClick={() => setSure("")}>Back</button></div>
                 : <SignIn><button className="quiet" onClick={() => setSure("")}>Back</button></SignIn>}
             </div>

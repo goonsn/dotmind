@@ -318,7 +318,7 @@ export const ACTIONS: Action[] = [
   {
     name: "table", kind: "window",
     about: "Build a table and open it in the window, with a dot for every entry. Use it whenever they ask for a table, of everything or of one subject: it is the only thing that opens one. Returns the counts, for you to read.",
-    props: { rows: S("Down the side. Leave out for what suits it.", DIMS), cols: S("Across the top. Leave out for what suits it.", DIMS), about: S("Only entries about this subject, name or project, such as Dotmind. Leave out for a table of everything."), form: S("Leave out for dots. Only if they ask for one of the others by name.", FORMS), folder: FOLDER, period: PERIOD, speaker: SPEAKER },
+    props: { rows: S("Down the side. Leave out for what suits it.", DIMS), cols: S("Across the top. Leave out for what suits it.", DIMS), about: S("Only entries about this subject, name or project, such as Mindspeck. Leave out for a table of everything."), form: S("Leave out for dots. Only if they ask for one of the others by name.", FORMS), folder: FOLDER, period: PERIOD, speaker: SPEAKER },
     run: ({ store }, a) => {
       const about = String(a.about ?? "").trim(), named = about || (a.folder && !/^unsorted$/i.test(a.folder) && !store.findFolder(a.folder) ? String(a.folder) : ""), own = named ? store.findFolder(named) : null;
       const f = filterOf(store, { ...a, folder: named ? own?.name ?? (about ? a.folder : undefined) : a.folder });

@@ -1,33 +1,33 @@
-# Dotmind
+# Mindspeck
 
 A second brain for people who work with AI. Every message, note and file you bring in becomes a dot in a brain, and every project gets its own colour. Ask for something in the chat and the window shows it.
 
-It runs entirely on your computer. The record is one file, `~/.dotmind/record.db`. Now and then it asks GitHub whether there is a new version, and sends nothing about you or your notes.
+It runs entirely on your computer. The record is one file, `~/.dotmind/record.db`. The app was called Dotmind until version 1.7.3, and that folder kept its name so that nothing has to move. Now and then it asks GitHub whether there is a new version, and sends nothing about you or your notes.
 
 ## Start it
 
-[Download it for Windows](https://github.com/goonsn/dotmind/releases/latest/download/Dotmind-Setup.exe) and open the file. It installs the app for you alone and adds a desktop shortcut. After that it finds new versions by itself, and you press Update.
+[Download it for Windows](https://github.com/goonsn/mindspeck/releases/latest/download/Mindspeck-Setup.exe) and open the file. It installs the app for you alone and adds a desktop shortcut. After that it finds new versions by itself, and you press Update.
 
 The installer isn't signed, so Windows may ask before it opens the first time.
 
 The first time it opens, it asks which AIs you use and shows how to bring in the chats of each one, step by step. The same steps are under Add, as “Set up step by step”.
 
-To build it yourself, run `npm install`, then `npm run dist`. It makes `release/Dotmind-Setup.exe`, and `release/latest.json`, which tells installed copies about it. `npm start` runs it without installing. It needs Node 24 or newer.
+To build it yourself, run `npm install`, then `npm run dist`. It makes `release/Mindspeck-Setup.exe`, and `release/latest.json`, which tells installed copies about it. `npm start` runs it without installing. It needs Node 24 or newer.
 
 ## On your phone
 
 There is an Android app with everything in it, and all your notes are on the phone itself. It syncs with your computer, or with another phone, over your own Wi-Fi: More, then Connections on the computer and Devices on the phone. Away from home you can save all your notes to one file, with a password if you like, and open it on the other device.
 
-[Download it here](https://github.com/goonsn/dotmind/releases/latest/download/Dotmind.apk) and open the file on your phone. After that it finds new versions by itself, and you press Update.
+[Download it here](https://github.com/goonsn/mindspeck/releases/latest/download/Mindspeck.apk) and open the file on your phone. After that it finds new versions by itself, and you press Update.
 
-`npm run phone` makes `release/Dotmind.apk`, and `release/phone.json`, which tells installed copies about it. The newest GitHub release always holds all four files, for the computer and the phone. It needs Android's build tools and a JDK, and no Gradle. Set `ANDROID_HOME` and `JAVA_HOME` to where yours are.
+`npm run phone` makes `release/Mindspeck.apk`, and `release/phone.json`, which tells installed copies about it. The newest GitHub release always holds all four files, for the computer and the phone, and the phone app a second time as `Dotmind.apk`, because phones with 1.7.2 or older ask for that name. It needs Android's build tools and a JDK, and no Gradle. Set `ANDROID_HOME` and `JAVA_HOME` to where yours are.
 
 ## Making it yours
 
-The button with three sliders, top right on the Brain page, opens View: what shows, how it turns, and the switch for **dotsight**. Everything else is in dotsight, and changes while you watch.
+The button with three sliders, top right on the Brain page, opens View: what shows, how it turns, and the switch for **specksight**. Everything else is in specksight, and changes while you watch.
 
-- **Form**: slide to Anatomy to pick a shape (brain, nervous system, heart, lungs, eye, cells, DNA and more), or to dotsight for the same dots as 30 graphs
-- **An eye that looks at your mouse**, or at your finger on a phone. Its pupil is wide on a dark page and small on a light one. All of it can be turned off in dotsight, under the forms
+- **Form**: slide to Anatomy to pick a shape (brain, nervous system, heart, lungs, eye, cells, DNA and more), or to specksight for the same dots as 30 graphs
+- **An eye that looks at your mouse**, or at your finger on a phone. Its pupil is wide on a dark page and small on a light one. All of it can be turned off in specksight, under the forms
 - **A skeleton you can pull on**: grab one of the points on its hands, feet, elbows, knees or head, and it swings back when you let go
 - **A heart that keeps your pace**: it beats faster on days you wrote a lot
 - **Sound effects** for the exploded view, opening an organ and leaving it, the way down to the cells, dots that change places and the lightning, with a switch and a volume
@@ -38,7 +38,7 @@ The button with three sliders, top right on the Brain page, opens View: what sho
 - **Mix projects together**: every colour through the whole brain, or each project in its own part
 - **Colours**: how strong the project colours are, six themes, or your own colour for everything
 
-Click the name in the corner to move between spaces: dotmind shows everything, dotbuild, dotmoney and the rest show the projects you put in them.
+Click the name in the corner to move between spaces: mindspeck shows everything, and mindspeck build, mindspeck money and the rest show the projects you put in them.
 
 ## What goes in
 
@@ -60,7 +60,7 @@ The Connections page connects Claude Code, the Claude app, Antigravity and Gemin
 
 ## Credits
 
-The brain, the skull, the skeleton, the hand, the foot, the heart, the liver, the gallbladder, the stomach, the intestines, the kidneys and the airways are made from [BodyParts3D](https://lifesciencedb.jp/bp3d/), © The Database Center for Life Science licensed under [CC Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/). They were turned into dots and joined up for Dotmind.
+The brain, the skull, the skeleton, the hand, the foot, the heart, the liver, the gallbladder, the stomach, the intestines, the kidneys and the airways are made from [BodyParts3D](https://lifesciencedb.jp/bp3d/), © The Database Center for Life Science licensed under [CC Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/). They were turned into dots and joined up for Mindspeck.
 
 The two hands for dragging on a light page are those of [Chromium](https://www.chromium.org/), © The Chromium Authors, under its [BSD licence](https://chromium.googlesource.com/chromium/src/+/main/LICENSE), with black and white swapped.
 

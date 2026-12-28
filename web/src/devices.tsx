@@ -39,13 +39,13 @@ function Hosting({ close }: { close: () => void }) {
     <Steps>
       <h3>Waiting for the other device</h3>
       <ol className="todo">
-        <li>Open Dotmind on it, on the same Wi-Fi.</li>
+        <li>Open Mindspeck on it, on the same Wi-Fi.</li>
         <li>Press <b>Join another device</b>. On a phone it is under More, then Devices.</li>
         <li>Pick this {HERE} there. Both then show a number.</li>
       </ol>
       {host.address.length > 0 && <p>If it can't find this {HERE}, type {host.address.slice(0, 2).map((a, i) => <span key={a}>{i > 0 && " or "}<b className="spot">{a}{host.port !== 47475 && `:${host.port}`}</b></span>)}.</p>}
-      {!PHONE && <p>{MAC ? "Your Mac may ask whether Dotmind may find devices on your network. Allow it, or the other device can't reach this one." : long ? <>Still nothing? Windows Firewall may be blocking it. Search Windows for <b className="spot">Allow an app through Windows Firewall</b> and tick both boxes for Dotmind.</> : "Windows may ask whether Dotmind may use the network. Allow it, or the other device can't reach this one."}</p>}
-      {PHONE && <p>Keep Dotmind open here until it is done.</p>}
+      {!PHONE && <p>{MAC ? "Your Mac may ask whether Mindspeck may find devices on your network. Allow it, or the other device can't reach this one." : long ? <>Still nothing? Windows Firewall may be blocking it. Search Windows for <b className="spot">Allow an app through Windows Firewall</b> and tick both boxes for Mindspeck.</> : "Windows may ask whether Mindspeck may use the network. Allow it, or the other device can't reach this one."}</p>}
+      {PHONE && <p>Keep Mindspeck open here until it is done.</p>}
       <div className="row"><button className="line" onClick={close}>Cancel</button></div>
     </Steps>
   );
@@ -73,7 +73,7 @@ function Joining({ close }: { close: () => void }) {
   if (met && said) return (
     <Steps>
       <h3>{main?.id ? `Syncing with ${met.name}` : `Now press Yes on ${met.name}`}</h3>
-      {main?.id ? <><div className="bar"><i style={{ transform: `scaleX(${main.part ?? 0})` }} /></div><p>Keep Dotmind open on both.</p></> : <Number6 n={met.number} />}
+      {main?.id ? <><div className="bar"><i style={{ transform: `scaleX(${main.part ?? 0})` }} /></div><p>Keep Mindspeck open on both.</p></> : <Number6 n={met.number} />}
     </Steps>
   );
   if (met) return (
@@ -90,7 +90,7 @@ function Joining({ close }: { close: () => void }) {
       {wrong && <p className="err" role="alert">{wrong}</p>}
       {spots?.length ? <div className="spots">{spots.map((s) => <button key={s.id} className="line" disabled={busy} onClick={() => meet(s.host, s.port)}><b>{s.name}</b><span>{s.host}</span></button>)}</div> : (
         <ol className="todo">
-          <li>Open Dotmind on the device that has your notes.</li>
+          <li>Open Mindspeck on the device that has your notes.</li>
           <li>{PHONE ? <>On a computer press <b>More</b>, then <b>Connections</b>. On a phone press <b>More</b>, then <b>Devices</b>.</> : <>Go to <b>More</b>, then <b>Connections</b>.</>}</li>
           <li>Press <b>Connect a device</b>. It shows up here by itself.</li>
         </ol>
@@ -131,7 +131,7 @@ export function Devices() {
   return (
     <ul className="sources-list">
       {list.map((d) => <li key={d.id}><div><b>{d.name}</b><p>{d.seen ? `Synced ${when(d.seen)}.` : "Connected."}</p></div>{off(d.id, () => drop(d.id))}</li>)}
-      <li><div><b>Connect a device</b><p>{PHONE ? "Another phone gets everything that is on this one. Dotmind has to be open here while they sync." : "A phone or a laptop gets everything that is on this computer. They sync over your own Wi-Fi, and nothing goes online."}</p></div><button className={PHONE || list.length ? "line" : "solid"} onClick={() => set({ pairing: "host" })}>Connect</button></li>
+      <li><div><b>Connect a device</b><p>{PHONE ? "Another phone gets everything that is on this one. Mindspeck has to be open here while they sync." : "A phone or a laptop gets everything that is on this computer. They sync over your own Wi-Fi, and nothing goes online."}</p></div><button className={PHONE || list.length ? "line" : "solid"} onClick={() => set({ pairing: "host" })}>Connect</button></li>
       {!list.length && <li><div><b>Join another device</b><p>{PHONE ? "Your computer or another phone has your notes. They come here over your own Wi-Fi, and nothing goes online." : "Another computer or phone has your notes, and this one should have them too."}</p></div><button className={PHONE ? "solid" : "line"} onClick={() => set({ pairing: "join" })}>Join</button></li>}
     </ul>
   );

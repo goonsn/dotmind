@@ -12,7 +12,7 @@ const run = (home: string, code: string) => execFileSync(process.execPath, ["--i
 }).trim().split("\n").pop();
 const MOVE = `import { moveHome, moveNames } from "./server/move.ts"; import { Store } from "./server/store.ts"; import { HOME } from "./server/pipe.ts";
 const ok = moveHome(); const s = new Store(HOME + "/record.db"); moveNames(s);
-console.log(JSON.stringify({ ok, names: s.folders().map((f) => f.name), look: s.setting("look"), seals: s.verify() }));`;
+console.log(JSON.stringify({ ok, names: s.folders().map((f) => f.name), by: s.folders().map((f) => s.get("SELECT by FROM folders WHERE id = ?", f.id).by), look: s.setting("look"), seals: s.verify() }));`;
 
 test("a record from when the app was called Brainbow comes along once", () => {
   const home = mkdtempSync(join(tmpdir(), "dotmind-move-"));
@@ -23,7 +23,7 @@ test("a record from when the app was called Brainbow comes along once", () => {
     s.setSetting("look", '{"palette":"brainbow","vivid":0.5}');
     s.close();
     const first = JSON.parse(run(home, MOVE)!);
-    assert.deepEqual(first.names, ["Dotmind"]);
+    assert.deepEqual(first.names, ["Brainbow"]); assert.deepEqual(first.by, ["Mindspeck"]);
     assert.match(first.look, /"palette":"dotmind","vivid":0.5/);
     assert.equal(first.seals.ok, true);
     assert.ok(!existsSync(join(home, ".brainbow")) && existsSync(join(home, ".dotmind", "dotmind-agent")));
@@ -31,7 +31,7 @@ test("a record from when the app was called Brainbow comes along once", () => {
     // An old folder that turns up later never replaces the record in use.
     mkdirSync(join(home, ".brainbow"));
     writeFileSync(join(home, ".brainbow", "record.db"), "not this one");
-    assert.deepEqual(JSON.parse(run(home, MOVE)!).names, ["Dotmind"]);
+    assert.deepEqual(JSON.parse(run(home, MOVE)!).names, ["Brainbow"]);
     assert.ok(existsSync(join(home, ".brainbow", "record.db")));
   } finally { rmSync(home, { recursive: true, force: true }); }
 });

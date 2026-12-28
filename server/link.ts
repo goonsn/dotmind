@@ -29,7 +29,7 @@ export async function look(wire: Wire, find?: string): Promise<Spot[]> {
   for (const a of await wire.find(JSON.stringify({ dotmind: 1, find })).catch(() => [])) {
     try {
       const j = JSON.parse(a.text);
-      if (j.dotmind === 1 && /^[0-9a-f]{32}$/.test(j.id) && nearby(a.from) && Number.isInteger(j.port) && j.port > 0 && j.port < 65536) out.set(j.id, { id: j.id, name: String(j.name ?? "Dotmind").slice(0, 40), host: a.from, port: j.port });
+      if (j.dotmind === 1 && /^[0-9a-f]{32}$/.test(j.id) && nearby(a.from) && Number.isInteger(j.port) && j.port > 0 && j.port < 65536) out.set(j.id, { id: j.id, name: String(j.name ?? "Mindspeck").slice(0, 40), host: a.from, port: j.port });
     } catch { /* something else on the network */ }
   }
   return [...out.values()];
@@ -41,7 +41,7 @@ export async function greet(wire: Wire, host: string, port: number, phone: strin
   const say = async (body: object) => {
     const r = await wire.post(`${at(host, port)}/pair`, text.encode(JSON.stringify(body)) as Bytes, 8000).catch(() => null);
     if (!r) throw new Error("There is no answer. Check that both are on the same Wi-Fi.");
-    if (r.status !== 200) throw new Error("Press “Connect a device” in Dotmind on the other one first.");
+    if (r.status !== 200) throw new Error("Press “Connect a device” in Mindspeck on the other one first.");
     const j = JSON.parse(words.decode(r.bytes));
     if (j.error) throw new Error(j.error);
     return j;
@@ -51,7 +51,7 @@ export async function greet(wire: Wire, host: string, port: number, phone: strin
   if (its.length !== 16 || await promise(open, own.open, its) !== one.promise) throw new Error("Something is wrong on this network. Nothing was connected.");
   const { number, secret } = await meet(own, open, { open, nonce: its }, own);
   const pc: Pc = { id: String(one.id), name: String(one.name).slice(0, 40), secret, host, port, phone };
-  if (!/^[0-9a-f]{32}$/.test(pc.id)) throw new Error("That is not Dotmind.");
+  if (!/^[0-9a-f]{32}$/.test(pc.id)) throw new Error("That is not Mindspeck.");
   return { number, pc, answer: () => say({ step: 3, sid: one.sid }).then((r) => r.answer as "wait" | "yes" | "no") };
 }
 export const defaultPort = PORT;

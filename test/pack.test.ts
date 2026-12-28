@@ -102,7 +102,7 @@ test("what was corrected or forgotten on one side doesn't come back", async () =
 test("a wrong password, a damaged file and a strange one change nothing", async () => {
   const { s } = desk(), to = fresh(), locked = await pack(s, "secret"), plain = await pack(s);
   assert.ok(isPack(locked) && isPack(plain) && !isPack(new TextEncoder().encode("PK something else")));
-  assert.match(packName(new Date(2026, 0, 5)), /^Dotmind 2026-01-05\.dotmind$/);
+  assert.match(packName(new Date(2026, 0, 5)), /^Mindspeck 2026-01-05\.mindspeck$/);
   assert.ok(!Buffer.from(locked).includes("Boat"));
   assert.deepEqual(await unpack(to, locked), { locked: true });
   await assert.rejects(unpack(to, locked, "Secret"), /password/);

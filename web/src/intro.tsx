@@ -59,13 +59,13 @@ export function Intro() {
 
   const steps = { choose: files.choose, reading: files.reading, over };
   /** Programs on a computer can't be read from a phone, but the computer passes on what it saves. */
-  const away = (what: string) => <div className="callout"><p>{what} on your computer. Get Dotmind there too and connect it, and those chats come to this phone by themselves.</p><button className="line" onClick={join}>Connect your computer</button></div>;
+  const away = (what: string) => <div className="callout"><p>{what} on your computer. Get Mindspeck there too and connect it, and those chats come to this phone by themselves.</p><button className="line" onClick={join}>Connect your computer</button></div>;
   const show: Record<string, () => ReactNode> = {
     claude: () => <>
       <Head ref={top} title="Bring in Claude" />
       {PHONE ? has("claude-app", "claude-code") && away(has("claude-app") && has("claude-code") ? "The Claude app and Claude Code are" : has("claude-code") ? "Claude Code is" : "The Claude app is") : has("claude-app", "claude-code") && <><h2>Saved by itself from now on</h2><AutoSave only={["claude-code", "claude-app"].filter((w) => has(w))} /></>}
       {has("claude", "claude-app") && (PHONE ? <><h2>Your chats so far</h2><ol className="steps">
-        <li><span className="n">1</span><div><b>Do this one on your computer</b><p>Claude sends its export as a list of links, which only the computer version can follow. In Dotmind there, press Add. Your chats come to this phone once the two are connected.</p></div></li>
+        <li><span className="n">1</span><div><b>Do this one on your computer</b><p>Claude sends its export as a list of links, which only the computer version can follow. In Mindspeck there, press Add. Your chats come to this phone once the two are connected.</p></div></li>
       </ol></> : <ClaudeChats {...steps} title="Your chats so far" sorts={false} />)}
     </>,
     chatgpt: () => <>
@@ -89,14 +89,14 @@ export function Intro() {
     last: () => <Last top={top} />,
   };
   return (
-    <div className={`intro ${at ? "going" : ""}`} role="dialog" aria-modal="true" aria-label="Set up Dotmind"
+    <div className={`intro ${at ? "going" : ""}`} role="dialog" aria-modal="true" aria-label="Set up Mindspeck"
       onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={(e) => e.currentTarget === e.target && setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); void files.take(e.dataTransfer.files); }}>
       <div className="intro-side"><Fill part={at ? 0.22 + (0.78 * at) / pages.length : 0.07 + 0.03 * who.length} /></div>
       <div className="intro-main">
         <div className="intro-body" ref={body}>
           <div className={`intro-page ${calm() ? "" : back ? "from-left" : "from-right"}`} key={page}>
             {page === "ask" ? <>
-              <Head ref={top} title="Which AIs do you use?" text={`Pick all of them. Dotmind then shows you how to bring in your chats, step by step. Everything stays on this ${HERE}.`} />
+              <Head ref={top} title="Which AIs do you use?" text={`Pick all of them. Mindspeck then shows you how to bring in your chats, step by step. Everything stays on this ${HERE}.`} />
               <ul className="ais">
                 {ASK.map((a) => {
                   const on = who.includes(a.id);
@@ -131,14 +131,14 @@ const Head = ({ title, text, ref }: { title: string; text?: string; ref: React.R
 /** The settings other assistants want pasted in. */
 export function usePaste() {
   const found = useApp((a) => a.found);
-  return found && JSON.stringify({ mcpServers: { dotmind: { ...found.mcp, env: { ...found.mcp.env, DOTMIND_KEEP: "1" } } } }, null, 2);
+  return found && JSON.stringify({ mcpServers: { mindspeck: { ...found.mcp, env: { ...found.mcp.env, DOTMIND_KEEP: "1" } } } }, null, 2);
 }
 function Paste() {
   const text = usePaste(), [done, setDone] = useState(false);
   return (
     <ol className="steps">
-      <li className={done ? "done" : "now"}><span className="n">1</span><div><b>Copy the settings</b><p>They tell your assistant how to reach Dotmind on this computer.</p></div><button className={done ? "line" : "solid"} disabled={!text} onClick={() => navigator.clipboard.writeText(text!).then(() => setDone(true), () => fail(new Error("The clipboard is blocked here.")))}>{done ? "Copied" : "Copy settings"}</button></li>
-      <li className={done ? "now" : ""}><span className="n">2</span><div><b>Paste them in your assistant</b><p>In Cursor: Settings, then MCP. In Windsurf: Settings, then Cascade, then MCP servers. If there is already something in that file, add only the “dotmind” part to it.</p></div></li>
+      <li className={done ? "done" : "now"}><span className="n">1</span><div><b>Copy the settings</b><p>They tell your assistant how to reach Mindspeck on this computer.</p></div><button className={done ? "line" : "solid"} disabled={!text} onClick={() => navigator.clipboard.writeText(text!).then(() => setDone(true), () => fail(new Error("The clipboard is blocked here.")))}>{done ? "Copied" : "Copy settings"}</button></li>
+      <li className={done ? "now" : ""}><span className="n">2</span><div><b>Paste them in your assistant</b><p>In Cursor: Settings, then MCP. In Windsurf: Settings, then Cascade, then MCP servers. If there is already something in that file, add only the “mindspeck” part to it.</p></div></li>
       <li><span className="n">3</span><div><b>Start a new chat there</b><p>Your assistant is asked to save each chat here as you talk. If it wants to know whether it may, allow it.</p></div></li>
     </ol>
   );
@@ -169,8 +169,8 @@ function Last({ top }: { top: React.Ref<HTMLHeadingElement> }) {
     {PHONE && !s.main ? <p className="soft">Connect your computer under More, then Devices, and its Claude or Gemini answers here too. Until then plain commands work, like “show me everything about” a project.</p> : (
       <ul className="sources-list">
         {row("none", "No AI", `Understands plain commands. Nothing leaves this ${HERE}.`, null)}
-        {found?.claude && row("claude", "Claude", `${s.claude.in ? "On your own plan." : "Sign in on Claude's own page. Dotmind never sees your password."} What it reads to answer you is sent to Anthropic.`, !s.claude.in && !PHONE && <SignIn />)}
-        {found?.google.agy && row("gemini", "Gemini", `${s.gemini.in ? "On your own Google account." : "Sign in on Google's own page. Dotmind never sees your password."} What it reads to answer you is sent to Google.`, !s.gemini.in && !PHONE && <SignIn who="gemini" />)}
+        {found?.claude && row("claude", "Claude", `${s.claude.in ? "On your own plan." : "Sign in on Claude's own page. Mindspeck never sees your password."} What it reads to answer you is sent to Anthropic.`, !s.claude.in && !PHONE && <SignIn />)}
+        {found?.google.agy && row("gemini", "Gemini", `${s.gemini.in ? "On your own Google account." : "Sign in on Google's own page. Mindspeck never sees your password."} What it reads to answer you is sent to Google.`, !s.gemini.in && !PHONE && <SignIn who="gemini" />)}
         {found?.ollama.map((m) => row(m, engineName(m), `Runs on ${PHONE ? "your" : "this"} computer with Ollama.`, null))}
       </ul>
     )}

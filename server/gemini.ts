@@ -27,7 +27,7 @@ export const LIMITS = (cwd: string) => ({
   agentMode: "", toolPermission: "request-review", trustedWorkspaces: [cwd],
   permissions: {
     allow: ["mcp(dotmind-window/*)"], ask: [],
-    deny: ["command(*)", "read_file(*)", "write_file(*)", "read_url(*)", "execute_url(*)", "mcp(dotmind/*)"],
+    deny: ["command(*)", "read_file(*)", "write_file(*)", "read_url(*)", "execute_url(*)", "mcp(mindspeck/*)", "mcp(dotmind/*)"],
   },
 });
 
@@ -96,19 +96,19 @@ function readList(app: GoogleApp): any {
     const j = JSON.parse(text);
     if (j && typeof j === "object" && !Array.isArray(j) && (j.mcpServers === undefined || (typeof j.mcpServers === "object" && !Array.isArray(j.mcpServers)))) return j;
   } catch { /* said below */ }
-  throw new Error(`Dotmind can't read ${file}, so it left it alone. Use “Copy settings” and paste them in there.`);
+  throw new Error(`Mindspeck can't read ${file}, so it left it alone. Use “Copy settings” and paste them in there.`);
 }
 export function linkedTo(app: GoogleApp): boolean {
-  try { return !!readList(app).mcpServers?.dotmind; } catch { return false; }
+  try { const l = readList(app).mcpServers; return !!(l?.mindspeck ?? l?.dotmind); } catch { return false; }
 }
-/** Adds or takes out Dotmind's own line and leaves the rest of the file as it was. Only a press in the window leads here. */
+/** Adds or takes out Mindspeck's own line and leaves the rest of the file as it was. Only a press in the window leads here. */
 export function linkGoogle(app: GoogleApp, on: boolean) {
   const j = readList(app), file = listOf(app), b = bridge();
   // Antigravity's chats can't be read from disk, so it is asked to save them.
   const mine = app === "antigravity" ? { ...b, env: { ...b.env, DOTMIND_AGENT: "Antigravity", DOTMIND_KEEP: "1" } } : b;
-  const { dotmind: _, ...others } = j.mcpServers ?? {};
+  const { mindspeck: _, dotmind: _old, ...others } = j.mcpServers ?? {};
   mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(existsSync(file) ? realpathSync(file) : file, `${JSON.stringify({ ...j, mcpServers: on ? { ...others, dotmind: mine } : others }, null, 2)}\n`);
+  writeFileSync(existsSync(file) ? realpathSync(file) : file, `${JSON.stringify({ ...j, mcpServers: on ? { ...others, mindspeck: mine } : others }, null, 2)}\n`);
 }
 
 export function detectGoogle() {

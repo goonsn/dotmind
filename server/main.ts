@@ -17,7 +17,8 @@ import { air, wire } from "./air.ts";
 import { type Core, SHARED, core } from "./core.ts";
 import { Host } from "./host.ts";
 import { join as joining } from "./join.ts";
-import { OLD, moveHome, moveNames } from "./move.ts";
+import { NAME, OLD } from "./names.ts";
+import { moveHome, moveNames } from "./move.ts";
 import { HOME, PIPE, bridge } from "./pipe.ts";
 import { fillSample } from "./sample.ts";
 import { Replica } from "./replica.ts";
@@ -212,23 +213,23 @@ async function organise() {
   } finally { step(null); changed(); }
 }
 
-const linkClaude = (exe: string) => run(exe, ["mcp", "add-json", "--scope", "user", "dotmind", JSON.stringify({ type: "stdio", ...bridge() })]);
+const linkClaude = (exe: string) => run(exe, ["mcp", "add-json", "--scope", "user", NAME, JSON.stringify({ type: "stdio", ...bridge() })]);
 
 let claudeLinked: boolean | null = null;
 async function checkClaude() {
   const exe = findClaude();
   if (!exe) return (claudeLinked = false);
   const has = (name: string) => run(exe, ["mcp", "get", name]).then(() => true, () => false);
-  claudeLinked = await has("dotmind");
-  // A link made under the old name starts a program that is gone, so it is made again under the new one.
-  if (HOME === join(homedir(), ".dotmind") && mine.setting("relinked") !== "on") {
+  claudeLinked = await has(NAME);
+  // A link made under an older name is made again under this one.
+  if (HOME === join(homedir(), ".dotmind") && mine.setting("relinked") !== NAME) {
     try {
-      if (await has(OLD)) {
+      for (const old of OLD) if (await has(old)) {
         if (!claudeLinked) await linkClaude(exe);
-        await run(exe, ["mcp", "remove", "--scope", "user", OLD]);
         claudeLinked = true;
+        await run(exe, ["mcp", "remove", "--scope", "user", old]);
       }
-      mine.setSetting("relinked", "on");
+      mine.setSetting("relinked", NAME);
     } catch (e) { console.error(e); }
   }
   send("changed", {});
@@ -301,7 +302,7 @@ const routes: Record<string, (a: any, req: IncomingMessage) => unknown> = {
     if (action?.kind === "read" && mine.setting("reading") !== "on" && !onSample) {
       mine.logRequest(actor, a.name, "refused, reading is off", 0);
       send("asked", { by: actor });
-      return { text: "The person has not let assistants read their record yet. Ask them to open Dotmind, go to Connections and turn on “Let assistants read my record”. Saving with remember still works." };
+      return { text: "The person has not let assistants read their record yet. Ask them to open Mindspeck, go to Connections and turn on “Let assistants read my record”. Saving with remember still works." };
     }
     // The chat that is running may belong to another device. Its window moves then, not this one.
     const r = (a.window ? seat : here).perform(a.name, a.args, actor, !!a.window);
@@ -390,7 +391,7 @@ const routes: Record<string, (a: any, req: IncomingMessage) => unknown> = {
     changed();
     return {};
   },
-  "POST /api/unlink": async () => { await run(findClaude()!, ["mcp", "remove", "--scope", "user", "dotmind"]); claudeLinked = false; changed(); return {}; },
+  "POST /api/unlink": async () => { await run(findClaude()!, ["mcp", "remove", "--scope", "user", NAME]); claudeLinked = false; changed(); return {}; },
   "GET /api/tools": (a) => mcpTools(a.keep === "1"),
   // Only a person in the window can start this, and Claude asks them again before it installs anything.
   "POST /api/claude-app": async () => {
@@ -466,7 +467,7 @@ const server = createServer(answer);
 
 server.on("error", (e: NodeJS.ErrnoException) => {
   if (e.code !== "EADDRINUSE") throw e;
-  console.error("Dotmind is already running.");
+  console.error("Mindspeck is already running.");
   process.exit(1);
 });
 if (process.platform !== "win32") rmSync(PIPE, { force: true });

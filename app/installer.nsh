@@ -1,4 +1,4 @@
-; Closes every copy of Dotmind before its files are replaced. Assistants keep small bridges open that run from
+; Closes every copy of Mindspeck before its files are replaced. Assistants keep small bridges open that run from
 ; the same file. This runs as 32-bit, where Get-Process does not know the path of a 64-bit program. The usual check overlooks a single one of those, and the setup then fails without a word.
 !macro customCheckAppRunning
   System::Call 'Kernel32::SetEnvironmentVariable(t "DOTMIND_EXE", t "$INSTDIR\${APP_EXECUTABLE_FILENAME}")i.r0'
@@ -10,7 +10,7 @@
     Pop $R0
     Sleep 500
   ${elseIf} $R0 != 0
-    MessageBox MB_OK|MB_ICONEXCLAMATION "Dotmind is still open and could not be closed. Close it, then run this setup again." /SD IDOK
+    MessageBox MB_OK|MB_ICONEXCLAMATION "Mindspeck is still open and could not be closed. Close it, then run this setup again." /SD IDOK
     Quit
   ${endIf}
 !macroend

@@ -136,7 +136,7 @@ async function readClaudeCode(store: Store, path: string, mtime: number): Promis
     if (row.auto) {
       const project = projectOf(s.cwd, s.hits);
       if (project && (out.length || row.folder_id)) {
-        const want = store.makeFolder(project, "Dotmind");
+        const want = store.makeFolder(project, "Mindspeck");
         if (want !== folderId) { store.fileThread(threadId, want, true); folderId = want; }
       }
     }
@@ -170,7 +170,7 @@ async function readCodex(store: Store, path: string, mtime: number): Promise<num
   store.tx(() => {
     const project = projectOf(s.cwd, {});
     const row = store.threadRow(threadId)!;
-    const folderId = row.auto && project && out.length ? store.makeFolder(project, "Dotmind") : row.folder_id;
+    const folderId = row.auto && project && out.length ? store.makeFolder(project, "Mindspeck") : row.folder_id;
     if (folderId !== row.folder_id) store.fileThread(threadId, folderId, true);
     const first = out.find((o) => o.speaker === "me")?.text;
     if (!row.title && first) store.titleThread(threadId, first.replace(/\s+/g, " ").slice(0, 80));
@@ -218,7 +218,7 @@ async function readGemini(store: Store, path: string, mtime: number): Promise<nu
       const threadId = store.thread("gemini-cli", s.id || basename(path).replace(/\.jsonl?$/, "")), row = store.threadRow(threadId)!;
       const first = out.find((o) => o.speaker === "me")?.text;
       if (!row.title && first) store.titleThread(threadId, first.replace(/\s+/g, " ").slice(0, 80));
-      const project = cwd && row.auto ? projectOf(cwd, {}) : null, folderId = project ? store.makeFolder(project, "Dotmind") : row.folder_id;
+      const project = cwd && row.auto ? projectOf(cwd, {}) : null, folderId = project ? store.makeFolder(project, "Mindspeck") : row.folder_id;
       if (folderId !== row.folder_id) store.fileThread(threadId, folderId, true);
       for (const o of out) if (store.add({ source: "gemini-cli", sourceId: o.key, threadId, speaker: o.speaker, author: o.speaker === "me" ? "You" : "Gemini", ts: o.ts, text: o.text, folderId })?.fresh) kept++;
     }
@@ -257,7 +257,7 @@ function readNoteFile(store: Store, f: FollowedFolder, path: string, mtime: numb
       const folder = [title, ...dirs.toReversed()].map((n) => known.find((k) => [k.name, ...k.aliases].some((x) => x.toLowerCase() === pretty(n).toLowerCase()))).find(Boolean);
       const r = store.add({
         source: "folder", sourceId: path, kind: "file", speaker: f.whose, author: f.whose === "me" ? "You" : f.whose === "ai" ? "Assistant" : "Someone else",
-        ts: statSync(path).birthtimeMs > mtime ? mtime : statSync(path).birthtimeMs, text: `${title}\n\n${body}`, folderId: folder?.id ?? store.makeFolder(vaultFolder(f.path, dirs, title), "Dotmind"),
+        ts: statSync(path).birthtimeMs > mtime ? mtime : statSync(path).birthtimeMs, text: `${title}\n\n${body}`, folderId: folder?.id ?? store.makeFolder(vaultFolder(f.path, dirs, title), "Mindspeck"),
       });
       if (r?.fresh) kept++;
     }

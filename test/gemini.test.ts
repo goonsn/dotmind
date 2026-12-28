@@ -108,7 +108,7 @@ test("connecting adds one line to Google's settings and leaves the rest", () => 
   const file = join(home, ".gemini", "config", "mcp_config.json");
   linkGoogle("antigravity", true);
   assert.ok(linkedTo("antigravity"));
-  assert.equal(JSON.parse(readFileSync(file, "utf8")).mcpServers.dotmind.env.DOTMIND_KEEP, "1");
+  assert.equal(JSON.parse(readFileSync(file, "utf8")).mcpServers.mindspeck.env.DOTMIND_KEEP, "1");
   const mine = { theme: "dark", mcpServers: { other: { command: "x", args: ["1"] } } };
   writeFileSync(file, JSON.stringify(mine));
   linkGoogle("antigravity", true);

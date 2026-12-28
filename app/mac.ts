@@ -17,7 +17,7 @@ export function bundleOf(exe: string): string | null { const i = exe.indexOf(".a
 export async function swapIn(zip: string, exe: string, name: string) {
   const here = bundleOf(exe);
   // macOS runs an app that was never moved out of Downloads from a hidden place that can't be written to.
-  const stuck = new Error("Move Dotmind to your Applications folder, open it from there, and update again.");
+  const stuck = new Error("Move Mindspeck to your Applications folder, open it from there, and update again.");
   if (!here || here.includes("/AppTranslocation/")) throw stuck;
   try { accessSync(dirname(here), constants.W_OK); accessSync(here, constants.W_OK); } catch { throw stuck; }
   const to = join(dirname(zip), "new");

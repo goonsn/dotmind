@@ -50,11 +50,11 @@ export function Connections() {
           {found?.claude && <li><div><b>Claude in this window</b><p>{s.claude.in ? `Signed in${s.claude.plan && ` on Claude ${s.claude.plan}`}. Pick it at the bottom of the chat.` : "Answers in the chat, on your own plan."}</p></div>{!s.claude.in && <SignIn />}</li>}
           {g?.agy && <li><div><b>Gemini in this window</b><p>{s.gemini.in ? "Signed in to Google. Pick it at the bottom of the chat." : "Answers in the chat, on your own Google account."}</p></div>{!s.gemini.in && <SignIn who="gemini" />}</li>}
           <li>
-            <div><b>Claude Code</b><p>{!found ? "Looking" : !found.claude ? "Not installed on this computer." : found.claudeLinked ? "Can look things up here, in every project." : "Lets Claude Code look things up here, and saves its chats. It adds Dotmind to your Claude Code settings."}</p></div>
+            <div><b>Claude Code</b><p>{!found ? "Looking" : !found.claude ? "Not installed on this computer." : found.claudeLinked ? "Can look things up here, in every project." : "Lets Claude Code look things up here, and saves its chats. It adds Mindspeck to your Claude Code settings."}</p></div>
             {found?.claude && <button className={found.claudeLinked ? "line" : "solid"} disabled={linking} onClick={() => link(!found.claudeLinked)}>{linking ? "One moment" : found.claudeLinked ? "Disconnect" : "Connect"}</button>}
           </li>
           <li>
-            <div><b>Antigravity</b><p>{!g ? "Looking" : !g.antigravity ? "Google's app for Gemini. Not installed on this computer." : g.antigravityLinked ? "Can look things up here, and saves its chats." : "Lets Antigravity look things up here, and saves its chats. It adds Dotmind to your Antigravity settings."}</p></div>
+            <div><b>Antigravity</b><p>{!g ? "Looking" : !g.antigravity ? "Google's app for Gemini. Not installed on this computer." : g.antigravityLinked ? "Can look things up here, and saves its chats." : "Lets Antigravity look things up here, and saves its chats. It adds Mindspeck to your Antigravity settings."}</p></div>
             {g?.antigravity && <button className={g.antigravityLinked ? "line" : "solid"} disabled={linking} onClick={() => google("antigravity", !g.antigravityLinked)}>{g.antigravityLinked ? "Disconnect" : "Connect"}</button>}
           </li>
           {g?.geminiCli && <li>
@@ -62,7 +62,7 @@ export function Connections() {
             <button className={g.geminiCliLinked ? "line" : "solid"} disabled={linking} onClick={() => google("gemini-cli", !g.geminiCliLinked)}>{g.geminiCliLinked ? "Disconnect" : "Connect"}</button>
           </li>}
           <li><div><b>Cursor, Windsurf and others</b><p>Paste this into the app's MCP settings. It is asked to save its chats here too.</p></div><button className="line" disabled={!config} onClick={() => copy(config!, "Settings")}>Copy settings</button></li>
-          <li><div><b>Codex</b><p>Run one command in a terminal.</p></div><button className="line" disabled={!found} onClick={() => copy(`codex mcp add dotmind ${Object.entries(found!.mcp.env ?? {}).map(([k, v]) => `--env ${k}=${v} `).join("")}-- "${found!.mcp.command}" "${found!.mcp.args[0]}"`, "Command")}>Copy command</button></li>
+          <li><div><b>Codex</b><p>Run one command in a terminal.</p></div><button className="line" disabled={!found} onClick={() => copy(`codex mcp add mindspeck ${Object.entries(found!.mcp.env ?? {}).map(([k, v]) => `--env ${k}=${v} `).join("")}-- "${found!.mcp.command}" "${found!.mcp.args[0]}"`, "Command")}>Copy command</button></li>
         </ul>
 
         <h2>What they asked for</h2>
@@ -77,7 +77,7 @@ export function Connections() {
         )}
 
         <h2>Seals</h2>
-        <ul className="sources-list"><li><div><b>Check that nothing was altered</b><p>{seal ? seal.ok ? `All ${num(seal.seals)} seals fit. The latest is ${seal.head.slice(0, 16)}.` : `The chain breaks after ${num(seal.seals)} seals. Something changed the file outside Dotmind.` : "Each entry is sealed to the one before it when it comes in, so a quiet edit to the file would show."}</p></div><button className="line" onClick={() => api("verify").then(setSeal).catch(fail)}>Check</button></li></ul>
+        <ul className="sources-list"><li><div><b>Check that nothing was altered</b><p>{seal ? seal.ok ? `All ${num(seal.seals)} seals fit. The latest is ${seal.head.slice(0, 16)}.` : `The chain breaks after ${num(seal.seals)} seals. Something changed the file outside Mindspeck.` : "Each entry is sealed to the one before it when it comes in, so a quiet edit to the file would show."}</p></div><button className="line" onClick={() => api("verify").then(setSeal).catch(fail)}>Check</button></li></ul>
         {found?.home && <p className="soft small">Your record is one file: {found.home.replaceAll("/", "\\")}\record.db</p>}
       </div>
     </section>
