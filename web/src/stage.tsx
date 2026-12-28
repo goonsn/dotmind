@@ -3,7 +3,7 @@ import { tinting } from "./brain/arrange.ts";
 import { type Air, BrainScene } from "./brain/scene.ts";
 import { BODIES, type BodyName } from "../../shared/look.ts";
 import type { BrainData } from "../../shared/types.ts";
-import { SMALLER } from "./brain/closer.ts";
+import { FURTHER, SMALLER } from "./brain/closer.ts";
 import { SPACES } from "../../shared/spaces.ts";
 import type { Cast } from "./cast.ts";
 import { FolderKey } from "./folder-key.tsx";
@@ -39,7 +39,7 @@ export function Heading({ title, close, back, step, burst, explode, children }: 
   const on = isFiltered(f), space = SPACES.find((s) => s.id === at);
   return (
     <div className={`heading ${back ? "close-up" : ""}`}>
-      {back && <button className="line" onClick={() => filterBy(f.small ? { ids: f.ids, label: f.label, part: f.part } : {})}><svg width="14" height="10" viewBox="0 0 14 10" aria-hidden="true"><path d="M14 5H1.5M5.5 1l-4 4 4 4" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg>{f.small ? f.label : "Whole body"}</button>}
+      {back && <button className="line" onClick={() => filterBy(f.small ? { ids: f.ids, label: f.label, part: f.part, ...(f.via && { small: f.via }) } : {})}><svg width="14" height="10" viewBox="0 0 14 10" aria-hidden="true"><path d="M14 5H1.5M5.5 1l-4 4 4 4" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg>{f.via ? BODIES[f.via as BodyName] : f.small ? f.label : "Whole body"}</button>}
       <h1>{f.small && back ? BODIES[f.small as BodyName] : on ? filterName(f) || "A selection" : title ?? (space?.hint ? space.about : "Everything")}</h1>
       <span>{count(lit)}</span>
       {on && !back && <button className="line" onClick={() => filterBy({})}>Clear</button>}
@@ -49,7 +49,7 @@ export function Heading({ title, close, back, step, burst, explode, children }: 
         <button className="line icon" aria-label="Previous part" title="Previous part" onClick={() => step(-1)}><svg width="8" height="12" viewBox="0 0 8 12"><path d="M7 1L2 6l5 5" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg></button>
         <button className="line icon" aria-label="Next part" title="Next part" onClick={() => step(1)}><svg width="8" height="12" viewBox="0 0 8 12"><path d="M1 1l5 5-5 5" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg></button>
       </span>}
-      {back && !f.small && SMALLER[f.part!]?.map((b) => <button key={b} className="line" title={`Look closer: ${BODIES[b]}`} onClick={() => filterBy({ ...f, small: b })}><svg width="13" height="13" viewBox="0 0 13 13" aria-hidden="true"><path d="M8.7 8.7L12.4 12.4M5.4 3.4v4M3.4 5.4h4" fill="none" stroke="currentColor" strokeWidth="1.3" /><circle cx="5.4" cy="5.4" r="4.6" fill="none" stroke="currentColor" strokeWidth="1.3" /></svg>{BODIES[b]}</button>)}
+      {back && (f.small ? FURTHER[f.small] : SMALLER[f.part!])?.map((b) => <button key={b} className="line" title={`Look closer: ${BODIES[b]}`} onClick={() => filterBy({ ...f, small: b, via: f.small })}><svg width="13" height="13" viewBox="0 0 13 13" aria-hidden="true"><path d="M8.7 8.7L12.4 12.4M5.4 3.4v4M3.4 5.4h4" fill="none" stroke="currentColor" strokeWidth="1.3" /><circle cx="5.4" cy="5.4" r="4.6" fill="none" stroke="currentColor" strokeWidth="1.3" /></svg>{BODIES[b]}</button>)}
       {close && <button className="quiet icon shut" aria-label="Close" title="Close" onClick={close}><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" strokeWidth="1.4" /></svg></button>}
       {children}
     </div>

@@ -3,7 +3,7 @@ import { BodyIcon, KindIcon } from "./kind-icons.tsx";
 import { useMemo, useRef, useState } from "react";
 import { calledIn, groupNames, homeOf } from "../../shared/groups.ts";
 import { BODIES, PULSING, type BodyName, type DotForm, FORMS, type Look, ONES, RANGES, THEMES, inkOn, LINKS, type LinkStyle, drifting } from "../../shared/look.ts";
-import { REAL, SCANNED } from "./brain/scans.ts";
+import { needs, REAL, SCANNED } from "./brain/scans.ts";
 import { PALETTES, type PaletteName, colorOf, soften, stripOf } from "../../shared/palette.ts";
 import { DIMS, KINDS, type KindName, type Order, type Sight, type Tint, kindOf } from "../../shared/sight.ts";
 import type { Dim } from "../../shared/types.ts";
@@ -115,7 +115,7 @@ function DataColours() {
 /** The parts of the body, and what belongs to the one that is showing. */
 function Anatomy() {
   const [at, setAt] = useState<BodyName | null>(null), rest = useRef(0);
-  const look = useApp((a) => a.look), hearts = look.body === "heart" || look.body === "grown", pulses = PULSING.includes(look.body) && !(look.body === "heart" && look.heartbeat), strings = !SCANNED.includes(look.body) || look.body === "liver";
+  const inEye = useApp((a) => a.view.filter.small) === "eye", look = useApp((a) => a.look), hearts = look.body === "heart" || look.body === "grown", pulses = PULSING.includes(look.body) && !(look.body === "heart" && look.heartbeat), strings = !SCANNED.includes(look.body) || look.body === "liver";
   return (
     <>
       <h3 className="named">Forms<span>{BODIES[at ?? look.body]}</span></h3>
@@ -123,11 +123,13 @@ function Anatomy() {
         {(Object.entries(BODIES) as [BodyName, string][]).map(([k, name]) => <button key={k} title={name} aria-label={name} aria-pressed={k === look.body} onPointerEnter={() => { setAt(k); rest.current = window.setTimeout(() => ahead.of?.(k), 70); }} onPointerLeave={() => clearTimeout(rest.current)} onFocus={() => setAt(k)} onBlur={() => setAt(null)} onClick={() => { setLook({ body: k, ...(["nerves", "spine", "eye", "lungs"].includes(k) && { limit: true }) }); setSight({ mix: 0 }); set({ picked: get().picked + 1 }); }}><BodyIcon of={k} /></button>)}
       </div>
       {look.body === "brain" && <><div style={{ height: 6 }} /><Toggle label="Brain stem" on={look.stem} set={(stem) => setLook({ stem })} /></>}
+      {(look.body === "eye" || inEye) && <><div style={{ height: 6 }} /><Toggle label={PHONE ? "Looks at your finger" : "Looks at your mouse"} on={look.follow} set={(follow) => setLook({ follow })} /><Toggle label="Blinks and reacts to light" on={look.blink} set={(blink) => setLook({ blink })} /></>}
+      {look.body === "skeleton" && <><div style={{ height: 6 }} /><Toggle label="Points to grab" on={look.grab} set={(grab) => setLook({ grab })} /></>}
       {look.body === "nerves" && <><div style={{ height: 6 }} /><Toggle label="Notes all over the back" on={look.back} set={(back) => setLook({ back })} /></>}
       {look.body === "grown" && <><div style={{ height: 6 }} /><Toggle label="Whole body now" on={look.whole} set={(whole) => setLook({ whole })} /><p className="small">{look.whole ? "Every bone and organ holds some of your notes. Click one to go in, or zoom in to open single notes." : "Chats fill the brain. Notes and files fill the stem and the spine. When one is full, a skeleton grows around them, and then its organs."}</p></>}
       {look.body !== "brain" && (
         <>
-          {hearts && <><h3>Heart</h3><Toggle label="Real heartbeat" on={look.heartbeat} set={(heartbeat) => setLook({ heartbeat })} /><Drop open={look.heartbeat}><Knob label="Beats a minute" k="heartRate" show={String(Math.round(look.heartRate))} /><div className="set"><span>Sound</span><Choices label="Heartbeat sound" value={look.heartSound ? "on" : "off"} of={[["on", "Enabled"], ["off", "Disabled"]]} set={(v) => setLook({ heartSound: v === "on" })} /></div><Drop open={look.heartSound}><Knob label="Volume" k="heartLoud" /></Drop></Drop></>}
+          {hearts && <><h3>Heart</h3><Toggle label="Real heartbeat" on={look.heartbeat} set={(heartbeat) => setLook({ heartbeat })} /><Drop open={look.heartbeat}><Knob label="Beats a minute" k="heartRate" show={String(Math.round(look.heartRate))} /><Toggle label="Faster on busy days" on={look.busy} set={(busy) => setLook({ busy })} /><div className="set"><span>Sound</span><Choices label="Heartbeat sound" value={look.heartSound ? "on" : "off"} of={[["on", "Enabled"], ["off", "Disabled"]]} set={(v) => setLook({ heartSound: v === "on" })} /></div><Drop open={look.heartSound}><Knob label="Volume" k="heartLoud" /></Drop></Drop></>}
           <h3>{pulses ? "Nerves" : "Detail"}</h3>
           {pulses && <Toggle label="Pulses" on={look.pulse} set={(pulse) => setLook({ pulse })} />}
           {pulses && look.pulse && <Knob label="Pulse speed" k="pulseSpeed" />}
@@ -137,7 +139,7 @@ function Anatomy() {
           {strings && <Choose label="Drawn as" value={look.nerveStyle} of={[["dots", "Strings of dots"], ["lines", "Smooth lines"]]} set={(nerveStyle) => setLook({ nerveStyle })} />}
         </>
       )}
-      {(look.body === "grown" || REAL.includes(look.body)) && <p className="small soft" style={{ marginTop: 14 }}>Made from BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International.</p>}
+      {(REAL.includes(look.body) || needs(look.body).includes("folds")) && <p className="small soft" style={{ marginTop: 14 }}>Made from BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International.</p>}
     </>
   );
 }

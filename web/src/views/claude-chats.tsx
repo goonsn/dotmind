@@ -1,16 +1,12 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { SignIn } from "../chat.tsx";
-import { api, count, day, fail, get, go, num, refresh, toast, useApp } from "../store.ts";
-
-interface Waiting { exports: { path: string; name: string; at: number }[]; links: { name: string; url: string }[]; chats: number; projects: number; words: number; claude: number }
+import { api, count, day, fail, get, go, num, useApp } from "../store.ts";
+import { Step, importAll, useWaiting } from "./steps.tsx";
 
 /** Bringing in what was said to Claude, one step at a time, and having it put in order. */
-export function ClaudeChats({ choose, reading, over }: { choose: () => void; reading: string; over: boolean }) {
+export function ClaudeChats({ choose, reading, over, title = "Bring in your Claude chats", sorts = true }: { choose: () => void; reading: string; over: boolean; title?: string; sorts?: boolean }) {
   const s = useApp((a) => a.server)!;
-  const [w, setW] = useState<Waiting | null>(null), [busy, setBusy] = useState(false), [opened, setOpened] = useState(false), [got, setGot] = useState(false);
-  const look = () => api<Waiting>("waiting").then(setW).catch(() => {});
-  // The export turns up in Downloads whenever the browser is done with it.
-  useEffect(() => { void look(); const t = setInterval(look, 5000); return () => clearInterval(t); }, [s.ownCount, s.sorting === null, reading]);
+  const { w, look } = useWaiting(reading), [busy, setBusy] = useState(false), [opened, setOpened] = useState(false), [got, setGot] = useState(false);
   const organise = async () => {
     try {
       const r = await api<{ start: number | null }>("arrange", {});
@@ -18,32 +14,16 @@ export function ClaudeChats({ choose, reading, over }: { choose: () => void; rea
     } catch (e) { fail(e as Error); }
     await look();
   };
-  const files = w?.exports ?? [], links = w?.links ?? [], job = s.sorting, own = s.record === "mine", some = !!w && w.chats + w.projects > 0;
-  const take = async () => {
-    setBusy(true);
-    try {
-      let kept = 0;
-      for (const f of files) kept += (await api<{ kept: number }>("export", { path: f.path })).kept;
-      toast(kept ? `${count(kept)} came in` : "Everything in there was already in your record.");
-      await refresh();
-    } catch (e) { fail(e as Error); }
-    await look();
-    setBusy(false);
-  };
+  const files = (w?.exports ?? []).filter((f) => f.from === "claude"), links = w?.links ?? [], job = s.sorting, own = sorts && s.record === "mine", some = !!w && w.chats + w.projects > 0;
+  const take = async () => { setBusy(true); await importAll(files); await look(); setBusy(false); };
   const came = !!w?.claude, past = came || files.length + links.length > 0;
-  const at = files.length ? 5 : reading ? links.length ? 5 : 3 : links.length ? got ? 5 : 4 : came ? some ? 6 : 0 : opened ? 2 : 1;
+  const at = files.length ? 5 : reading ? links.length ? 5 : 3 : links.length ? got ? 5 : 4 : came ? some && own ? 6 : 0 : opened ? 2 : 1;
   const drop = (what: string) => <button className={`drop ${over ? "over" : ""}`} disabled={!!reading} onClick={choose}><b>{reading ? `Reading ${reading}` : what}</b></button>;
   const plan = w && [w.chats && `sorts ${count(w.chats, "chat", "chats")} into folders`, `writes linked notes for ${w.projects && !w.chats ? count(w.projects, "project", "projects") : "every project"}`].filter(Boolean).join(", then ");
-  const step = (n: number, done: boolean, title: string, text: ReactNode, right?: ReactNode, below?: ReactNode) => (
-    <li className={at === n ? "now" : done ? "done" : ""} aria-current={at === n ? "step" : undefined}>
-      <span className="n">{done && at !== n ? <svg width="11" height="9" viewBox="0 0 11 9" role="img" aria-label="Done"><path d="M1 4.5l3 3L10 1" fill="none" stroke="currentColor" strokeWidth="1.6" /></svg> : n}</span>
-      <div><b>{title}</b><p>{text}</p>{below}</div>
-      {right}
-    </li>
-  );
+  const step = (n: number, done: boolean, title: string, text: ReactNode, right?: ReactNode, below?: ReactNode) => <Step key={n} {...{ n, at, done, title, text, right, below }} />;
   return (
     <>
-      <h2>Bring in your Claude chats</h2>
+      <h2>{title}</h2>
       <ol className="steps">
         {step(1, past, "Ask Claude for your chats", "Open Claude's privacy settings and press “Export data”.",
           <a className={`btn ${at === 1 ? "solid" : "line"}`} href="https://claude.ai/settings/data-privacy-controls" target="_blank" rel="noreferrer" onClick={() => setOpened(true)}>Open Claude's settings</a>)}

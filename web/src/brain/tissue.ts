@@ -4,7 +4,17 @@ import type { BodyName } from "../../../shared/look.ts";
 /** One stop on the way down: `apart` is how far its copies stay from each other, in units of their own size. */
 export interface Stop { of: BodyName; apart: number }
 /** How far it is from an organ to what it is made of. `deep` is about how many times smaller that is, `real` how wide the window is there in metres. */
-export interface Journey { deep: number; secs: number; real: number; stops: Stop[]; at?: [number, number]; /** It lies in a hole, so what is in front of the rest doesn't matter. */ hollow?: boolean }
+export interface Journey {
+  deep: number; secs: number; real: number; stops: Stop[]; at?: [number, number];
+  /** Where it really lies, in the model of what holds it, and which point of its own belongs there. It grows out of that place from the first moment. */
+  place?: V; core?: V;
+  /** How what holds it turns on the way, so the place faces you. */
+  face?: [number, number];
+  /** What you leave grows this much faster, so it is out of the way, and how wide the window is there. */
+  rush?: number; wide?: number;
+  /** The middles of the cells in the network. The one at `place` turns into the nerve cell, speck by speck. */
+  spots?: V[]; at0?: number;
+}
 
 const down = (of: BodyName, real: number, apart: number): Journey => ({ deep: 180, secs: 4.4, real, stops: [{ of, apart }] });
 /** Not the true sizes, which nobody could sit through. Every speck of an organ turns out to be a cell, so how far it is depends on how close its specks are. */
@@ -14,8 +24,10 @@ export const JOURNEYS: Partial<Record<BodyName, Journey>> = {
   dna: { deep: 15000, secs: 7, real: 9e-9, stops: [{ of: "cell", apart: 2.25 }, { of: "dna", apart: 2.1 }] },
   virus: { deep: 15000, secs: 7, real: 1.2e-7, stops: [{ of: "cell", apart: 2.25 }, { of: "virus", apart: 2.6 }], at: [0.45, -0.1] },
   // What you can see with the naked eye is only a step away.
-  eye: { deep: 7, secs: 2.8, real: 0.026, stops: [], at: [-0.17, -0.12], hollow: true }, ear: { deep: 5, secs: 2.6, real: 0.045, stops: [], at: [0.45, -0.05] }, airways: { deep: 1.5, secs: 2, real: 0.24, stops: [] },
+  eye: { deep: 7.3, secs: 2.9, real: 0.026, stops: [], place: [-0.283, -0.06, 0.63], core: [0, 0, 0.626], face: [0.04, 0.2] }, ear: { deep: 10, secs: 3.2, real: 0.022, stops: [], place: [0.37, -0.26, -0.04], face: [0.06, -1.25] }, airways: { deep: 1.5, secs: 2, real: 0.24, stops: [] },
 };
+/** From one small thing straight into another. A cell of the network is as large as the nerve cell that opens there. */
+export const HOPS: Record<string, Journey> = { "net>neuron": { deep: 1.59, secs: 2.7, real: 1.2e-4, wide: 3e-4, stops: [], place: [0.234, -0.074, 0.306], core: [-0.466, 0.172, -0.062], rush: 2, at0: 4, spots: [[-0.768, 0.459, 0.13], [-0.082, 0.696, -0.294], [0.741, 0.507, 0.189], [-0.467, -0.371, -0.198], [0.237, -0.075, 0.316], [0.943, -0.429, -0.122], [0.175, -0.747, -0.052]] } };
 /** How long a way down takes. It always goes about as fast, only the longest ones hurry a little. */
 export const lasts = (deep: number) => Math.min(7, 0.4 + Math.log(deep) / 1.28);
 /** How wide the window is in metres while an organ fills it. */

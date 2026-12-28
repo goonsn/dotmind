@@ -101,7 +101,7 @@ export function understand(input: string, c: Ctx, pending?: string): Reply {
   if ((m = text.match(/^(?:remember|note|keep|save|jot down)(?: that|:| this:?)? (.{3,})$/is)) && !/^out\b/i.test(m[1]) && !/out of (?:my |the )?record/i.test(text)) return one("remember", { text: m[1].trim() });
   if ((m = text.match(/^keep (.+?) out(?: of (?:my |the )?record)?$/i))) {
     const v = clean(m[1]).replace(/^my /i, "").replace(/ (?:chats|messages|conversations|sessions)$/i, "");
-    const isSource = /^(?:claude code|codex|chatgpt|claude|notes folder|files)$/i.test(v);
+    const isSource = /^(?:claude code|codex|chatgpt|claude|gemini(?: cli)?|antigravity|notes folder|files)$/i.test(v);
     return one("keep_out", { kind: isSource ? "source" : "word", value: v });
   }
 

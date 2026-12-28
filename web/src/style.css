@@ -101,7 +101,7 @@ kbd { font: inherit; }
 .ball-names { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 .ball-names span { position: absolute; left: 0; top: 0; white-space: nowrap; font-size: 13px; font-weight: 500; text-shadow: 0 0 6px var(--bg), 0 0 2px var(--bg), 0 1px 3px var(--bg); will-change: transform; transform-origin: 0 0; pointer-events: auto; cursor: var(--p-arrow); touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .ball-names.held span, .ball-names.follow span { pointer-events: none !important; }
-.ball-names.parts span { font-weight: 600; transition: opacity .2s; }
+.ball-names.parts span { font-weight: 600; }
 .ball-names.charged span:not(.live) { filter: opacity(.35); }
 .ball-names.held span:not(.live) { pointer-events: none; }
 .ball-names.parts.close span { padding: 2px 7px; border: 1px solid var(--edge); background: var(--bg); text-shadow: none; }
@@ -109,13 +109,19 @@ kbd { font: inherit; }
 .ball-names.parts i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
 .ball-names .soft { font-size: 12px; font-weight: 450; }
 .ball-names .box { font-size: 12px; line-height: 15px; padding: 0 5px; border: 1px solid var(--edge); background: var(--bg); text-shadow: none; }
-.ball-names.marks span { transition: opacity .2s, color .3s, border-color .3s; cursor: var(--p-hand); }
+.ball-names.marks span { transition: color .3s, border-color .3s; cursor: var(--p-hand); }
 .ball-names.marks .far { color: color-mix(in srgb, var(--ink) 55%, var(--bg)); border-color: color-mix(in srgb, var(--edge) 45%, var(--bg)); }
 .ball-names.marks span:hover { color: var(--ink); border-color: var(--ink); }
 .ball-names .big { font-size: 34px; font-weight: 600; line-height: 1; }
 /* How long things really are, while you look at what an organ is made of. */
 .ruler { position: absolute; left: 50%; bottom: 26px; width: var(--long, 100px); transform: translateX(-50%); height: 6px; border: 1px solid var(--ink); border-top: 0; pointer-events: none; opacity: 0; transition: opacity .5s; }
 .ruler.on { opacity: 1; }
+.grips { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .35s; }
+.grips.on { opacity: 1; }
+.grips i { position: absolute; left: -6px; top: -6px; width: 11px; height: 11px; will-change: transform; }
+.grips i::before { content: ""; position: absolute; inset: 0; border: 1px solid var(--ink); background: var(--bg); transition: transform .14s; }
+.grips i.near::before { background: var(--ink); transform: scale(1.35); }
+.grips i.held::before { background: var(--here); transform: scale(1.35); }
 .ruler span { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); font-size: 12px; font-weight: 600; line-height: 16px; white-space: nowrap; font-variant-numeric: tabular-nums; padding: 0 5px; background: var(--bg); }
 .organs { position: absolute; inset: 0; pointer-events: none; overflow: hidden; visibility: hidden; }
 .organs svg { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -819,3 +825,70 @@ a.btn.solid { color: var(--bg); }
 .heading .burst kbd { margin-left: 10px; padding-left: 9px; border-left: 1px solid var(--edge); color: var(--ink2); font-size: 12px; }
 .organs.at-parts button { font-size: 11px; line-height: 14px; padding: 2px 4px; text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg), 0 0 5px var(--bg); }
 .organs.at-parts button i { display: none; }
+
+/* Steps for something not everyone needs. */
+.page > h2.steps-more { margin-top: 34px; }
+.page > h2.steps-more + h2.steps-more { margin-top: 0; }
+.steps-more button { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 40px; font-weight: 600; }
+.steps-more button:hover { text-decoration: underline; text-underline-offset: 4px; }
+.steps-more [aria-expanded="true"] svg { transform: scaleY(-1); }
+.steps .sub { display: grid; gap: 5px; margin-top: 8px; }
+.steps .sub > span { padding-left: 14px; position: relative; }
+.steps .sub > span::before { content: ""; position: absolute; left: 0; top: 0.72em; width: 6px; height: 1px; background: var(--ink); }
+.steps p b { color: var(--ink); font-weight: 500; }
+
+/* ---- the first start ---- */
+.intro { position: fixed; z-index: 55; inset: 0; background: var(--bg); display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); animation: appear 0.25s ease-out; }
+.desktop .intro { top: 32px; }
+@keyframes appear { from { opacity: 0; } }
+.intro-side { display: grid; place-items: center; border-right: 1px solid var(--edge); padding: 32px; min-height: 0; }
+.fill { width: min(78%, 380px); height: auto; max-height: 100%; }
+.fill circle { fill: var(--ink); opacity: 0.17; transition: opacity 0.35s ease-out; }
+.fill .lit { opacity: 1; transition-delay: var(--late); }
+.intro-main { display: grid; grid-template-rows: minmax(0, 1fr) auto; min-height: 0; }
+.intro-body { overflow: hidden auto; display: grid; }
+.intro-page { width: 100%; max-width: 688px; margin: auto; padding: 40px 48px; }
+.intro-page > header { margin-bottom: 26px; }
+.intro-page h1 { font-size: 30px; outline: 0; }
+.intro-page header p { color: var(--ink2); margin-top: 8px; max-width: 54ch; font-size: 14.5px; }
+.intro-page > h2 { font-size: 15px; margin: 28px 0 8px; }
+.intro-page > header + h2 { margin-top: 0; }
+.intro-page .sources-list div > b, .intro-page .steps div > b { font-size: 14.5px; }
+.intro-note { margin-top: 16px; max-width: 60ch; }
+.from-right { animation: from-right 0.32s cubic-bezier(0.2, 0.7, 0.2, 1); }
+.from-left { animation: from-left 0.32s cubic-bezier(0.2, 0.7, 0.2, 1); }
+@keyframes from-right { from { opacity: 0; transform: translateX(56px); } }
+@keyframes from-left { from { opacity: 0; transform: translateX(-56px); } }
+.intro footer { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 16px; padding: 14px max(48px, calc((100% - 592px) / 2)); border-top: 1px solid var(--edge); }
+.intro footer span { font-size: 13px; text-align: center; font-variant-numeric: tabular-nums; }
+.intro footer button { min-width: 84px; min-height: 38px; text-align: center; justify-self: start; }
+.intro footer button:last-child { justify-self: end; }
+.ais { display: grid; }
+.ais li { border: 1px solid var(--edge); margin-top: -1px; position: relative; }
+.ais li.on { border-color: var(--ink); z-index: 1; }
+.ais li > button { width: 100%; display: grid; grid-template-columns: minmax(0, 150px) minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 14px 16px; min-height: 54px; }
+.ais li > button b { font-size: 16px; }
+.ais li > button span { color: var(--ink2); }
+.ais li > button:hover .ai-tick { border-color: var(--ink); }
+.ai-tick { width: 20px; height: 20px; border: 1px solid var(--edge); display: grid; place-items: center; }
+.on .ai-tick { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+.ways { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 0.22s ease-out; }
+.on .ways { grid-template-rows: 1fr; }
+.ways > div { overflow: hidden; display: flex; flex-wrap: wrap; gap: 8px; padding: 0 16px; }
+.ways > div::after { content: ""; flex-basis: 100%; height: 8px; }
+.ways button { border: 1px solid var(--edge); padding: 6px 12px; min-height: 34px; }
+.ways button:hover { border-color: var(--ink); }
+.ways button[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+/* Above the buttons, under what is being read. */
+body:has(.intro) .toast { position: fixed; z-index: 58; top: auto; bottom: 86px; left: 70.83%; }
+.sources-list.allow { margin-top: 26px; animation: appear 0.3s ease-out; }
+@media (max-width: 900px) {
+  .intro { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .intro-side { border-right: 0; padding: 22px 20px 0; justify-items: start; }
+  .fill { width: 84px; }
+  .intro-page { padding: 22px 20px 28px; margin: 0 auto; }
+  .intro-page h1 { font-size: 25px; }
+  .intro footer { padding: 12px 20px; }
+  body:has(.intro) .toast { left: 50%; bottom: 80px; }
+}
+@media (prefers-reduced-motion: reduce) { .intro, .fill circle, .ways { animation: none; transition: none; } }

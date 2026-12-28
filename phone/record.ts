@@ -46,7 +46,7 @@ export function record({ store: mine, wire, air, name, id, send, hand }: Options
   // ---- chat ----
 
   let chatting = false;
-  const engine = () => (main.link && main.about && (main.about.engine !== "none" || main.about.claude.in) ? copy.kv("engine", main.about.engine) : "none");
+  const engine = () => (main.link && main.about && (main.about.engine !== "none" || main.about.claude.in || main.about.gemini?.in) ? copy.kv("engine", main.about.engine) : "none");
   function plain(id: number, text: string, why = "") {
     const reply = here.reads(text);
     if (why && (!reply.steps.length || reply.guess)) { send("chat", { id, error: why }); return; }
@@ -96,13 +96,14 @@ export function record({ store: mine, wire, air, name, id, send, hand }: Options
     ...here.routes, ...main.routes,
     "GET /api/state": () => ({
       ...here.state(), record: onSample ? "sample" : "mine", working: null, importing: null, sorting: null, claudeModel: cleanModel(copy.kv("model") || main.about?.claudeModel || "haiku"),
-      live: { "claude-code": false, codex: false, "claude-app": false }, claudeApp: { met: 0, saved: 0 }, follow: [], reading: false,
-      engine: engine(), claude: { in: false, plan: "", known: true, ...main.about?.claude, signing: false }, greeted: true, spaces: onSample ? "" : mine.setting("spaces", ""), main: main.state(),
+      live: { "claude-code": false, codex: false, "claude-app": false }, claudeApp: { met: 0, saved: 0 }, antigravity: { met: 0, saved: 0 }, gemini: { in: !!main.about?.gemini?.in, known: true, signing: false }, follow: [], reading: false,
+      engine: engine(), claude: { in: false, plan: "", known: true, ...main.about?.claude, signing: false }, greeted: copy.kv("greeted") === "on", spaces: onSample ? "" : mine.setting("spaces", ""), main: main.state(),
     }),
-    "GET /api/detect": () => ({ claudeCode: 0, codex: 0, vaults: [], claude: !!main.about?.found.claude, claudeLinked: false, claudeApp: false, ollama: main.about?.found.ollama ?? [], home: "", mcp: { command: "", args: [] } }),
+    "GET /api/detect": () => ({ claudeCode: 0, codex: 0, gemini: 0, google: { agy: !!main.about?.found.gemini, antigravity: false, antigravityLinked: false, geminiCli: false, geminiCliLinked: false }, vaults: [], claude: !!main.about?.found.claude, claudeLinked: false, claudeApp: false, ollama: main.about?.found.ollama ?? [], home: "", mcp: { command: "", args: [] } }),
     "GET /api/requests": () => [],
     "POST /api/setting": (a) => {
-      if (a.key === "engine") copy.set("engine", String(a.value));
+      if (a.key === "greeted") copy.set("greeted", String(a.value));
+      else if (a.key === "engine") copy.set("engine", String(a.value));
       else if (a.key === "claudeModel") copy.set("model", cleanModel(a.value));
       else if (a.key === "look" || a.key === "sight") { mine.setSetting(a.key, a.value); return {}; }
       else if (a.key === "sample") { mine.setSetting("sample", a.value); onSample = a.value === "on"; here.reset(); send("view", { view: here.view, before: here.view, by: "You", chip: "" }); }

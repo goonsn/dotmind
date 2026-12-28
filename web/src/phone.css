@@ -163,3 +163,15 @@
 /* After a tap a phone keeps the look of pointing at it, and this button stays where it is. */
 .phone .stage .heading .burst:hover { background: none; color: var(--ink); }
 .phone .checking { width: min(420px, 94%); padding-top: env(safe-area-inset-top); padding-bottom: var(--foot); z-index: 47; }
+
+/* The first start: one column, with the steps' buttons under the words. */
+.phone .intro { padding: var(--top) 0 var(--foot); }
+.phone .intro footer button { min-height: 46px; }
+.phone .intro footer .quiet { min-width: 0; padding-inline: 0; }
+.phone body:has(.intro) .toast { z-index: 58; bottom: calc(var(--foot) + 84px); }
+.phone .ways button { min-height: 44px; }
+.phone .ais li > button { grid-template-columns: minmax(0, 1fr) auto; row-gap: 0; padding: 13px 16px; }
+.phone .ais li > button span { grid-column: 1; font-size: 14px; }
+.phone .ais .ai-tick { grid-column: 2; grid-row: 1 / 3; }
+.phone .steps li > :is(a.btn, button, .parts) { grid-column: 2; justify-self: start; margin-top: 10px; }
+.phone .intro .callout { display: grid; justify-items: start; }

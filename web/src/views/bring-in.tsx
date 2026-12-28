@@ -1,50 +1,38 @@
-import { useEffect, useRef, useState } from "react";
-import { api, count, detect, fail, importVault, num, refresh, toast, useApp } from "../store.ts";
+import { type ReactNode, useEffect, useState } from "react";
+import { api, count, detect, fail, importVault, set, toast, useApp } from "../store.ts";
 import { Switch } from "../ui.tsx";
 import { HERE, PHONE } from "../device.ts";
-import { OneFile, isOneFile } from "../one-file.tsx";
+import { OneFile } from "../one-file.tsx";
 import { AutoSave } from "./auto-save.tsx";
 import { ClaudeChats } from "./claude-chats.tsx";
+import { useFiles } from "./files.tsx";
+import { Export } from "./steps.tsx";
 
 const nameOf = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
+
+/** Steps for something not everyone needs, opened with a press. */
+function Fold({ title, children }: { title: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return <>
+    <h2 className="steps-more"><button aria-expanded={open} onClick={() => setOpen(!open)}>{title}<svg width="10" height="7" viewBox="0 0 10 7" aria-hidden="true"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.5" /></svg></button></h2>
+    {open && children}
+  </>;
+}
 
 export function BringIn() {
   const s = useApp((a) => a.server)!;
   const found = useApp((a) => a.found);
   const [over, setOver] = useState(false);
-  const [busy, setBusy] = useState("");
+  const { reading: busy, pack, setPack, take, choose, input } = useFiles();
   const [path, setPath] = useState("");
-  const files = useRef<HTMLInputElement>(null), [pack, setPack] = useState<File>();
   useEffect(() => { void detect(); }, []);
-  const live = (key: string, on: boolean) => api("setting", { key: `live:${key}`, value: on ? "on" : "off" }).catch(fail);
-
-  const take = async (all: FileList | File[]) => {
-    const list = [...all].filter((f) => !isOneFile(f)), whole = [...all].find(isOneFile);
-    if (whole) setPack(whole);
-    if (!list.length) return;
-    let kept = 0;
-    let bad = "", parts = false;
-    for (const f of list) {
-      setBusy(f.name);
-      try {
-        const r = await fetch(`/api/file?name=${encodeURIComponent(f.name)}&ts=${f.lastModified}`, { method: "POST", headers: { "x-dotmind": "1", "x-from": encodeURIComponent(window.desktop?.pathOf(f) ?? "") }, body: f });
-        const j = await r.json();
-        if (!r.ok) throw new Error(j.error);
-        parts ||= !!j.links;
-        kept += typeof j === "number" ? j : j.kept ?? 0;
-      } catch (e) { bad = `${f.name}: ${(e as Error).message}`; }
-    }
-    setBusy("");
-    toast(bad || (parts && !kept ? "That is Claude's list of links. Step 4 now has the one with your chats." : kept ? `${count(kept)} came in` : "Everything in there was already in your record."));
-    void refresh();
-  };
   const vaults = (found?.vaults ?? []).filter((v) => !s.follow.some((f) => f.path.toLowerCase() === v.path.toLowerCase()));
   return (
     <section className="view" onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={(e) => e.currentTarget === e.target && setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); void take(e.dataTransfer.files); }}>
       <div className="page">
-        <header className="page-head"><div><h1>Add</h1><p>Kept on this {HERE}. Text only goes to an AI when you use one. Your own record holds {count(s.ownCount)}.</p></div></header>
+        <header className="page-head"><div><h1>Add</h1><p>Kept on this {HERE}. Text only goes to an AI when you use one. Your own record holds {count(s.ownCount)}.</p></div><button className="line" onClick={() => set({ intro: true })}>Set up step by step</button></header>
 
-        {!PHONE && <><ClaudeChats choose={() => files.current!.click()} reading={busy} over={over} />
+        {!PHONE && <><ClaudeChats choose={choose} reading={busy} over={over} />
 
         <h2>Saved by itself</h2>
         <AutoSave website={false} />
@@ -75,18 +63,18 @@ export function BringIn() {
           </li>
         </ul></>}
 
+        <Fold title="Bring in your ChatGPT chats"><Export from="chatgpt" choose={choose} reading={busy} over={over} /></Fold>
+        <Fold title="Bring in your Gemini chats"><Export from="gemini" choose={choose} reading={busy} over={over} /></Fold>
+
         <h2>From your other device</h2>
         <OneFile saves={false} given={pack} done={() => setPack(undefined)} />
 
         <h2>Exports and files</h2>
-        <button className={`drop ${over ? "over" : ""}`} onClick={() => files.current!.click()} disabled={!!busy}>
+        <button className={`drop ${over ? "over" : ""}`} onClick={choose} disabled={!!busy}>
           <b>{busy ? `Reading ${busy}` : PHONE ? "Choose files" : "Drop files here, or choose them"}</b>
-          <span>A ChatGPT export as it arrived (.zip), or any .md, .txt or .json file. Dropping the same export again only adds what is new.</span>
+          <span>An export from ChatGPT or Gemini as it arrived (.zip), or any .md, .txt or .json file. Dropping the same export again only adds what is new.</span>
         </button>
-        <input ref={files} type="file" multiple hidden accept={PHONE ? undefined : ".zip,.json,.md,.txt,.dotmind"} onChange={(e) => { if (e.target.files?.length) void take(e.target.files); e.target.value = ""; }} />
-        <div className="howto">
-          <div><b>From ChatGPT</b><p>Settings, Data controls, Export data. The file comes by email.</p></div>
-        </div>
+        {input}
 
         <h2>Try it first</h2>
         <ul className="sources-list"><li><div><b>Sample record</b><p>An invented person's year. It is kept apart from yours.</p></div><Switch on={s.record === "sample"} label="Show the sample record" onChange={(v) => api("setting", { key: "sample", value: v ? "on" : "off" }).catch(fail)} /></li></ul>

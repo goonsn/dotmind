@@ -15,11 +15,14 @@ export function isPlace(p: string) { return /^https:\/\/[^\s]+$/.test(p) || (isA
 const onWeb = (place: string) => place.startsWith("https://");
 const inside = (place: string, name: string) => (onWeb(place) ? `${place.replace(/\/+$/, "")}/${encodeURIComponent(name)}` : join(place, name));
 
+/** Windows, and each kind of Mac, has a list of its own. */
+const MAC = process.platform === "darwin", LIST = MAC ? `latest-mac-${process.arch}.json` : "latest.json", KIND = MAC ? "zip" : "exe";
+
 export async function latest(place: string): Promise<Latest> {
-  if (!onWeb(place)) return readLatest(await readFile(inside(place, "latest.json"), "utf8"));
-  const r = await fetch(inside(place, "latest.json"), { signal: AbortSignal.timeout(15_000), cache: "no-store" });
+  if (!onWeb(place)) return readLatest(await readFile(inside(place, LIST), "utf8"), KIND);
+  const r = await fetch(inside(place, LIST), { signal: AbortSignal.timeout(15_000), cache: "no-store" });
   if (!r.ok || !r.url.startsWith("https://")) throw new Error("The update list could not be reached.");
-  return readLatest(await r.text());
+  return readLatest(await r.text(), KIND);
 }
 
 /** Setup files that have done their work. One still in use stays until the next time. */
@@ -29,7 +32,7 @@ export async function sweep() {
 
 /** Brings the setup file over. It is only handed on when it is exactly the file that was announced. */
 export async function bring(place: string, l: Latest, told: (part: number) => void): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), "dotmind-update-")), to = join(dir, "Dotmind Setup.exe");
+  const dir = await mkdtemp(join(tmpdir(), "dotmind-update-")), to = join(dir, MAC ? "Dotmind.zip" : "Dotmind Setup.exe");
   try {
     let from: Readable;
     if (onWeb(place)) {

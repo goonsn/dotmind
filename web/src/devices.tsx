@@ -1,6 +1,6 @@
 /** Your other devices: connecting them, and how far they are in step. */
 import { type ReactNode, useEffect, useState } from "react";
-import { HERE, PHONE } from "./device.ts";
+import { HERE, MAC, PHONE } from "./device.ts";
 import { type MainState, api, clock, count, day, fail, set, toast, useApp } from "./store.ts";
 
 interface Spot { id: string; name: string; host: string; port: number }
@@ -44,7 +44,7 @@ function Hosting({ close }: { close: () => void }) {
         <li>Pick this {HERE} there. Both then show a number.</li>
       </ol>
       {host.address.length > 0 && <p>If it can't find this {HERE}, type {host.address.slice(0, 2).map((a, i) => <span key={a}>{i > 0 && " or "}<b className="spot">{a}{host.port !== 47475 && `:${host.port}`}</b></span>)}.</p>}
-      {!PHONE && <p>{long ? <>Still nothing? Windows Firewall may be blocking it. Search Windows for <b className="spot">Allow an app through Windows Firewall</b> and tick both boxes for Dotmind.</> : "Windows may ask whether Dotmind may use the network. Allow it, or the other device can't reach this one."}</p>}
+      {!PHONE && <p>{MAC ? "Your Mac may ask whether Dotmind may find devices on your network. Allow it, or the other device can't reach this one." : long ? <>Still nothing? Windows Firewall may be blocking it. Search Windows for <b className="spot">Allow an app through Windows Firewall</b> and tick both boxes for Dotmind.</> : "Windows may ask whether Dotmind may use the network. Allow it, or the other device can't reach this one."}</p>}
       {PHONE && <p>Keep Dotmind open here until it is done.</p>}
       <div className="row"><button className="line" onClick={close}>Cancel</button></div>
     </Steps>

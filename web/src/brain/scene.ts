@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { BESIDE, CLOSER, Closer, closerUni, partOf, SMALLER, TIGHT } from "./closer.ts";
-import { around, between, field, type Journey, JOURNEYS, lasts, measure, room, seeds, type Seeds, spot, type Stop, type Tissue, WIDTH } from "./tissue.ts";
+import { around, between, field, HOPS, type Journey, JOURNEYS, lasts, measure, room, seeds, type Seeds, spot, type Stop, type Tissue, WIDTH } from "./tissue.ts";
 import type { Part as BodyPart } from "./grown.ts";
 import type { BodyName, Look } from "../../../shared/look.ts";
 import { PULSING, drifting, inkOn, worn } from "../../../shared/look.ts";
@@ -10,10 +10,11 @@ import { type BrainData, CHATS, type Folder } from "../../../shared/types.ts";
 import { type Arrangement, type Ink, type Tinting, type Way, warm, arrange, strings } from "./arrange.ts";
 import { charge } from "./charge.ts";
 import { type Body, bodyOf, grownBody, nearest } from "./bodies.ts";
-import { BRAIN, HEART, PARTS, SPINE, toBody, toReal } from "./anatomy.ts";
+import { BRAIN, HEART, PARTS, SKULL, SPINE, toBody, toReal } from "./anatomy.ts";
 import { grownNeeds } from "./grown.ts";
-import { fetchScan, ready, scanOf } from "./scans.ts";
+import { fetchScan, needs, ready, scanOf } from "./scans.ts";
 import { gone, order as rows, pairs } from "./pour.ts";
+import { type Sprout, sprout } from "./sprout.ts";
 import { helped, here, make, share, tie, untie, lay, readyPlanets } from "./maker.ts";
 import { random } from "./shape.ts";
 import type { Bolts } from "./bolts.ts";
@@ -22,6 +23,8 @@ import { hubs, KNOTS, rankOf, ranks, ROUND, type Streams, within } from "./strea
 import { type Field, shared, tied, type Tied, type Ties, type Want } from "./work.ts";
 import { PHONE } from "../device.ts";
 import { PUMP, pumped } from "./pump.ts";
+import { HOLDS, Limbs, STILL, brightness, zoneOf } from "./limbs.ts";
+import { dayOf, days, rush } from "./pace.ts";
 import { BURST, CARRIED, FUSE, OPENED } from "./burst.ts";
 import { SOUNDS, sounds } from "../sounds.ts";
 import { Thud } from "./thud.ts";
@@ -60,14 +63,14 @@ const DEEP = /* glsl */ `
 const PLACE = /* glsl */ `
   attribute vec3 from, to, alt, was2, apart, tint; attribute vec3 fan; attribute vec4 kind; attribute vec3 part; attribute vec3 state;
   uniform float uTime, uGrow, uMove, uMix, uSwap, uSplit, uBreathe, uPx, uDist, uDepth, uFront, uGap, uBeat, uFan;
-  uniform vec3 uPage, uInk, uPulse, uFromO; uniform float uFromS;
+  uniform vec3 uPage, uInk, uPulse, uFromO; uniform float uFromS; uniform mat3 uFromR;
   float beatAt(float d) { float x = mod(uFront - d, uGap); return exp(-x * 2.6) * smoothstep(0., .14, x); }
   vec3 place(out float k, out float mv, out float sw) {
     float turn = fract(kind.z * 7.31);
     k = smoothstep(0., 1., clamp(uMix * 1.5 - turn * .5, 0., 1.));
     mv = smoothstep(0., 1., clamp(uMove * 1.4 - turn * .4, 0., 1.));
     sw = smoothstep(0., 1., clamp(uSwap * 1.4 - turn * .4, 0., 1.));
-    vec3 a = mix(from * uFromS + uFromO, to, mv) + apart * uSplit;
+    vec3 a = mix(uFromR * from * uFromS + uFromO, to, mv) + apart * uSplit;
     a *= 1. + .0035 * uBreathe * mix(min(uFromS, 1.), 1., mv) * sin(uTime * .9 + kind.z * 40.);
     // Dots travel on a slight arc instead of straight through each other.
     vec3 p = mix(a, mix(was2, alt + vec3(fan.xy * uFan, 0.), sw), k);
@@ -81,7 +84,7 @@ const VERT = /* glsl */ `
   varying vec3 vCol; varying float vA, vPx;
   void main() {
     float k, mv, sw;
-    vec3 p = place(k, mv, sw), tint = turned(tint), up = mine() > .5 && uTwBy != 0. ? spun(lie.xyz) : lie.xyz; p = mix(mix(p, twist(p), mv), p, k); float thump; p = pump(p, (uHeartOf < -8. ? 1. : step(abs(zone - uHeartOf), .5)) * (1. - k) * (1. - sin(mv * 3.14159)), thump); p += (burst(zone, p) + flung(zone, to)) * (1. - k);
+    vec3 p = place(k, mv, sw), tint = turned(tint), up = faced(lie.xyz, p); p = mix(mix(p, twist(p), mv), p, k); float thump; p = pump(p, (uHeartOf < -8. ? 1. : step(abs(zone - uHeartOf), .5)) * (1. - k) * (1. - sin(mv * 3.14159)), thump); p += (burst(zone, p) + flung(zone, to)) * (1. - k);
     float real = kind.x, was = kind.y;
     float born = smoothstep(0., 1., clamp((uGrow * 1.25 - kind.z) * 5., 0., 1.));
     float lit = clamp(state.x, 0., 1.), here = clamp(state.x + 1., 0., 1.), pulse = state.y, sel = state.z;
@@ -119,7 +122,7 @@ const VERT = /* glsl */ `
     vA = (pulse * 2. + sel * 1.6 + beat * .5 * real) * (1. - gone);
     gl_Position = projectionMatrix * view;
     // With one part open the others are gone.
-    float away = uPartOn * (1. - mine()) * (1. - k); size *= 1. - away; vCol = mix(vCol, uPage, away); vA *= 1. - away;
+    float away = fled(to) * (1. - mine()) * (1. - k); size *= 1. - away; vCol = mix(vCol, uPage, away); vA *= 1. - away;
     gl_PointSize = size * born * uPx / -view.z * (uHalo ? 5.2 : 1.);
     if (!uHalo) gl_PointSize = max(gl_PointSize, mix(mix(1.9, 4.2 * step(.0001, body), here), 2.2 * step(.0001, laid), k) * real * born * waits);
     // The nearest ones never cover what is behind them.
@@ -180,16 +183,19 @@ const NERVE_FILL = /* glsl */ `
 // Specks of nerve. Faint at rest, white as the beat passes, then slowly faint again.
 const DUST = /* glsl */ `
   ${TURN} ${CLOSER} ${PUMP}
-  uniform float uSelf, uPour, uEbb, uSome;
-  attribute vec3 speck, face, own, wasAt, wasFace, wasOwn; attribute float kind; uniform float uOwn, uHush, uPx, uWide, uFront, uGap, uFaint, uShow, uDist, uDepth, uBeatOn, uSpeck, uStir, uYield; uniform vec3 uNerve, uPulse;
+  uniform float uSelf, uPour, uEbb, uSome, uKin, uLess; uniform vec3 uFromO; uniform float uFromS; uniform mat3 uFromR;
+  attribute vec3 speck, face, own, wasAt, wasFace, wasOwn; attribute float kind; attribute vec2 seed; uniform float uOwn, uHush, uPx, uWide, uFront, uGap, uFaint, uShow, uDist, uDepth, uBeatOn, uSpeck, uStir, uYield; uniform vec3 uNerve, uPulse;
   varying vec3 vCol; varying float vA;
   void main() {
     // Coming from another shape, a speck starts where a dot of that one was and swings out a little on its way.
     float turn = fract(speck.y * 91.7 + speck.z * 37.3), mv = uSelf > .5 ? 1. : smoothstep(0., 1., clamp(uPour * 1.4 - turn * .4, 0., 1.));
     vec3 at = position, face = face, own = own;
     if (mv < 1.) { at = mix(wasAt, at, mv); at += (normalize(at + .001) * .1 + .07 * sin(vec3(5.1, 6.3, 4.7) * at.yzx + turn * 1.5)) * sin(mv * 3.14159); face = mix(wasFace, face, mv); own = mix(wasOwn, own, mv); }
+    // One cell of the network grows into the nerve cell: its specks move apart, and more and more come out of each.
+    float bud = 1., far = uKin >= 0. ? smoothstep(0., 1., clamp(uKin * 1.3 - turn * .16 - .07, 0., 1.)) : 1.;
+    if (uKin >= 0.) { vec3 old = uFromR * wasAt * uFromS + uFromO; at = mix(old, position, far); at += sin(vec3(3.1, 4.3, 3.7) * position.yzx + turn * 2.) * .035 * sin(far * 3.14159); face = mix(uFromR * wasFace, face, far); own = mix(wasOwn, own, far); bud = mix(seed.x, 1., smoothstep(.08 + .5 * turn, .3 + .6 * turn, uKin)); }
     float thump; at = pump(at, (uHeartOf < -8. ? 1. : max(step(abs(zone - uHeartOf), .5), step(.5, uSelf) * step(abs(uPart - uHeartOf), .5))) * mv, thump);
-    float part = mine(); vec4 view = modelViewMatrix * vec4(twist(at) + burst(zone, at) + flung(zone, position), 1.); face = part > .5 && uTwBy != 0. ? spun(face) : face; vec3 speck = vec3(speck.xy, speck.z * mix(1., uLift, part * uPartOn));
+    float part = mine(); vec4 view = modelViewMatrix * vec4(twist(at) + burst(zone, at) + flung(zone, position), 1.); face = faced(face, at); vec3 speck = vec3(speck.xy, mix(uKin >= 0. ? seed.y : speck.z, speck.z, far) * mix(1., uLift, part * uPartOn));
     float x = mod(uFront - speck.x, uGap);
     // The signal runs through the cord. The bones round it only catch a little of its light.
     float bone = step(1.5, kind) * step(abs(mix(zone, uPart, step(.5, uSelf)) - 1.), .5);
@@ -213,14 +219,16 @@ const DUST = /* glsl */ `
     gl_Position = projectionMatrix * view;
     // The part under the pointer lights up. Of an open part its own fine picture takes over.
     float hot = step(abs(zone - uHotPart), .5); vA = min(1., vA * (1. + 1.1 * hot)); vCol = mix(vCol, vec3(1.) * dot(uNerve, vec3(.333)), .35 * hot);
-    vA *= uSelf > .5 ? uDetail : mix(1. - uPartOn, 1. - uDetail, part);
+    vA *= uSelf > .5 ? uDetail : mix(1. - fled(at), 1. - uDetail, part);
+    // The cell that opens is drawn by what it turns into.
+    vA *= bud * (1. - uLess * step(abs(zone + 3.), .5));
     // A small one is drawn with fewer specks, as many as it has room for.
     vA *= 1. - smoothstep(uSome, uSome * 1.3, turn);
     gl_PointSize = max(2., speck.y * .0082 * uWide * (1. + beat * .55) * uPx / -view.z * uSpeck) * (1. + .28 * uStir);
     vA = min(1., vA * (1. + .2 * uStir)) * (1. - uEbb * smoothstep(.45, 1., mv));
   }`;
 /** What hides the far side of a shape is never seen itself, but it has to beat along, or it would cover what moves inwards. */
-export const INSIDE = { vertexShader: `${PUMP}${BURST}\n  attribute float beats, zone;\n  void main() { float glow; vec3 p = pump(position, beats, glow); gl_Position = projectionMatrix * modelViewMatrix * vec4(p + burst(zone, p), 1.); }`, fragmentShader: `void main() { gl_FragColor = vec4(0.); }`, colorWrite: false, polygonOffset: true, polygonOffsetFactor: 1.5, polygonOffsetUnits: 4 };
+export const INSIDE = { vertexShader: `${PUMP}${CLOSER}\n  attribute float beats;\n  void main() { float glow; vec3 p = twist(pump(position, beats, glow)); gl_Position = projectionMatrix * modelViewMatrix * vec4(p + burst(zone, p), 1.); }`, fragmentShader: `void main() { gl_FragColor = vec4(0.); }`, colorWrite: false, polygonOffset: true, polygonOffsetFactor: 1.5, polygonOffsetUnits: 4 };
 const DUST_FILL = /* glsl */ `
   varying vec3 vCol; varying float vA;
   void main() { float a = (1. - smoothstep(.55, 1., length(gl_PointCoord - .5) * 2.)) * vA; if (a < .004) discard; gl_FragColor = vec4(vCol, a); }`;
@@ -256,7 +264,7 @@ const STRING = /* glsl */ `
   float home(float i) { int o = int(i + .5); return texelFetch(uTint, ivec2(o & 1023, o >> 10), 0).a; }
   float lit(float i) { int o = int(i + .5); return texelFetch(uState, ivec2(o & 1023, o >> 10), 0).r; }
   void main() {
-    float glow; vec4 view = modelViewMatrix * vec4(pump(position, 1., glow) + carried(home(fibre.x), position), 1.);
+    float glow; vec4 view = modelViewMatrix * vec4(pump(position, 1., glow) + borne(home(fibre.x), home(fibre.y), fibre.z, position), 1.);
     // In flight what counts is how far off a line is, so looking round doesn't change it.
     float depth = smoothstep(-uDist - .62, -uDist + .5, mix(view.z, -length(view.xyz), uFly)), on = min(lit(fibre.x), lit(fibre.y));
     // From afar only some of them are drawn. The others come in with the zoom.
@@ -282,7 +290,7 @@ const FIBRE = /* glsl */ `
   float lit(float i) { int o = int(i + .5); return texelFetch(uState, ivec2(o & 1023, o >> 10), 0).r; }
   void main() {
     float here = smoothstep(fibre.z - .05, fibre.z, uReach), on = min(lit(fibre.x), lit(fibre.y)), s = mix(run.x, run.y, position.x), glow;
-    float part = home(fibre.x); vec4 va = modelViewMatrix * vec4(pump(a, 1., glow) + carried(part, a), 1.), vb = modelViewMatrix * vec4(pump(b, 1., glow) + carried(part, b), 1.);
+    float part = home(fibre.x), other = home(fibre.y); vec4 va = modelViewMatrix * vec4(pump(a, 1., glow) + borne(part, other, run.x, a), 1.), vb = modelViewMatrix * vec4(pump(b, 1., glow) + borne(part, other, run.y, b), 1.);
     if (here < .01 || on < .21 || max(va.z, vb.z) > -.02) { gl_Position = vec4(2., 2., 2., 1.); return; }
     vec2 d = vb.xy / -vb.z - va.xy / -va.z; d = length(d) > 1e-7 ? normalize(d) : vec2(1., 0.);
     vec4 p = mix(va, vb, position.x);
@@ -317,7 +325,7 @@ function mingled(own: Int16Array, zone?: Uint8Array) {
 const STREAM = /* glsl */ `
   ${TURN} ${DEEP} ${PUMP} ${CARRIED}
   attribute float seed; attribute float tone; attribute vec2 ends, pass;
-  uniform sampler2D uState, uTint; uniform highp sampler2D uWays; uniform float uFine, uPale, uPick, uFlow, uFew, uDist, uDepth, uFly, uPx, uThick, uOn, uCalm, uPeek, uPart, uPartOn, uTop; uniform vec3 uInk, uPage;
+  uniform sampler2D uState, uTint; uniform highp sampler2D uWays; uniform float uHead, uFine, uPale, uPick, uFlow, uFew, uDist, uDepth, uFly, uPx, uThick, uOn, uCalm, uPeek, uPart, uPartOn, uTop; uniform vec3 uInk, uPage;
   varying vec3 vC; varying float vA, vPx, vCore, vGlow, vSoft;
   vec3 hue(float i) { int o = int(i + .5); return turned(texelFetch(uTint, ivec2(o & 1023, o >> 10), 0).rgb); }
   float home(float i) { int o = int(i + .5); return texelFetch(uTint, ivec2(o & 1023, o >> 10), 0).a; }
@@ -334,8 +342,8 @@ const STREAM = /* glsl */ `
     // Everyone keeps a little to one side, so dots with the same way never line up.
     p += (vec3(odd(1.), odd(2.), odd(3.)) - .5) * mix(.0016, 0., stem) * sin(s * 3.14159) * (1. - .7 * fan);
     // Most of what fills the stem is loose grey grain. The signals still shoot through it.
-    float grain = stem * (1. - head) * uPale * step(odd(7.), .84); p += (vec3(odd(8.), odd(9.), odd(10.)) - .5) * vec3(.075, .06, .075) * grain;
-    float glow; vec4 view = modelViewMatrix * vec4(pump(p, 1., glow) + carried(mix(home(ends.x), ${SPINE + 1}. / 255., stem), p), 1.);
+    float grain = stem * (1. - head) * uPale * step(odd(7.), .84); p += (vec3(odd(8.), odd(9.), odd(10.)) - .5) * vec3(.075, .06, .075) * mix(1., .36, uHead * step(home(ends.x), 1.5 / 255.)) * grain;
+    float glow; vec4 view = modelViewMatrix * vec4(pump(p, 1., glow) + borne(mix(home(ends.x), ${SPINE + 1}. / 255., stem), mix(home(ends.y), ${SPINE + 1}. / 255., stem), s, p), 1.);
     float depth = smoothstep(-uDist - .62, -uDist + .5, mix(view.z, -length(view.xyz), uFly));
     // It comes up slowly, goes again and comes back, each in its own time.
     float wave = .5 + .5 * sin(6.28318 * (uFlow * floor(mix(.13, .42, odd(4.)) * ${ROUND.toFixed(1)}) + odd(5.))), seen = mix(smoothstep(.12, .8, wave), .75, uCalm);
@@ -371,7 +379,8 @@ const STREAM = /* glsl */ `
     vA *= mix(mix(.6 + .25 * seen + .7 * after, step(turn, pass.y) * 1.5, head), mix(.1 + .4 * after, step(turn, pass.y) * .95, head) * (1. - .45 * uPale * (1. - grain)), stem);
     vA *= mix(1., step(odd(12.), .5) * (.9 + 3.6 * odd(11.) * odd(11.)), grain); vCore *= 1. + .55 * grain;
     // The brain of a whole body, opened: its connections come forward with it.
-    float open = uPartOn * step(abs(uPart), .5) * (1. - stem); vCore *= 1. + .5 * open; vA *= 1. + .8 * open;
+    float open = uPartOn * step(abs(uPart), .5) * (1. - stem); vCore *= 1. - .25 * open; vA *= 1. + 1.1 * open;
+    float under = uPartOn * step(abs(uPart), .5) * stem * uHead * step(home(ends.x), 1.5 / 255.); vCore *= 1. + .6 * under; vA *= 1. + 1.6 * under;
     // What leads out of an opened part would hang in the air.
     vA *= 1. - uPartOn * smoothstep(uTop - .05, uTop, p.y);
     // Close up the trunk is left alone, so its own dots can be seen.
@@ -519,7 +528,7 @@ type V = RGB;
 /** What the specks of one thing turn into: how many times smaller those are, and the spot of the middle one you go on to. */
 interface Laid { seeds: Seeds; by: number; off: V }
 /** One fall into an organ, or the way up. */
-interface Dive { points: THREE.Points; inner: THREE.Points | null; glow: number; hold: THREE.Group; own: { uShow: { value: number }; uSome: { value: number } }; deep: number; dir: 1 | -1; size: number; show: number; trip: Journey; m: V; aim: V; turn: THREE.Quaternion; near: THREE.Group; stops: Sheet[]; wide: number; f?: number; organ?: number; out?: number }
+interface Dive { points: THREE.Points; inner: THREE.Points | null; glow: number; hold: THREE.Group; own: { uShow: { value: number }; uSome: { value: number }; uKin: { value: number }; uLess: { value: number }; uFromS: { value: number }; uFromO: { value: THREE.Vector3 }; uFromR: { value: THREE.Matrix3 } }; /** One of the two is a cell of the other. */ kin?: boolean; deep: number; dir: 1 | -1; size: number; show: number; trip: Journey; m: V; aim: V; turn: THREE.Quaternion; near: THREE.Group; stops: Sheet[]; wide: number; f?: number; organ?: number; out?: number; /** How what holds the place turns while you go in: from this to that, seen from how the rest ends up. */ sway?: { from: THREE.Quaternion; to: THREE.Quaternion; end: THREE.Quaternion; turn: THREE.Quaternion } }
 const VIEW = 4.65, TALL = 2 * VIEW * Math.tan((27 * Math.PI) / 360);
 
 export interface Hooks {
@@ -543,17 +552,20 @@ export interface Air { near: { id: number; x: number; y: number; close: number }
 /** Words that belong to the picture, for a film of it. */
 export interface Word { text: string; x: number; y: number; w: number; h: number; ax: number; turn: number; kind: string; color: string; seen: number; /** The colour of the dot before it. */ dot?: string }
 /** A part of the body and the name beside it. */
-interface Part { el: HTMLElement; mid: THREE.Vector3; at: THREE.Vector3; pull: THREE.Vector3; own: number[]; color: string; w: number; h: number; on: number; seen: number; off: number; to: number; x: number; y: number; ink?: string }
+interface Part extends Unfolds { el: HTMLElement; mid: THREE.Vector3; at: THREE.Vector3; pull: THREE.Vector3; own: number[]; color: string; w: number; h: number; on: number; seen: number; off: number; to: number; x: number; y: number; ink?: string }
 interface Reel { w: number; h: number; dpr: number; draw: (picture: HTMLCanvasElement, words: Word[]) => void }
 interface Flight { p: THREE.Vector3; v: THREE.Vector3; yaw: number; pitch: number; toYaw: number; toPitch: number; roll: number; pace: number; keys: Set<string>; leaving: boolean; near: number[]; aim: number; at: number; inside: number; mid: { id: number; p: THREE.Vector3 }[]; press: number[] | null; size: THREE.Vector3; /** Through an arrangement instead of the body. */ laid: boolean }
 export interface Edges { l: number; r: number; t: number; b: number; /** Whether what stands on the left is as tall as the window, so nothing can be seen behind it. */ wall?: boolean }
-interface Tag { ids?: number[]; out: number; at?: number; el: HTMLElement; x: number; y: number; z: number; w: number; h: number; ax: number; ay: number; turn: number; seen: number; color?: string; /** Something stands in front of it. */ hid?: boolean }
+/** A name that opens and closes: how far it is open, how long it still waits and how strong it is. */
+interface Unfolds { el: HTMLElement; seen: number; here?: number; wait?: number; level?: number; drawn?: boolean }
+interface Tag extends Unfolds { ids?: number[]; ink?: Ink; out: number; at?: number; el: HTMLElement; x: number; y: number; z: number; w: number; h: number; ax: number; ay: number; turn: number; seen: number; color?: string; /** Something stands in front of it. */ hid?: boolean }
 interface Sand { soft: boolean; points: THREE.Points; on: { value: number }; out: { value: number }; deep: { value: number } }
 
 /** How many places a shape gets for so many entries. */
 const placesFor = (name: BodyName, count: number) => (count > 0 && ["brain", "spine", "nerves", "grown"].includes(name) ? Math.ceil((count * 1.05) / 200) * 200 : Math.ceil((count * 1.12 + Math.max(count * 0.1, 2800 - count * 2)) / 400) * 400);
 
 const TMP = new THREE.Vector3();
+const OFF = new THREE.Vector3(), SWAY = new THREE.Quaternion(), UNDO = new THREE.Quaternion(), TURNED = new THREE.Matrix4();
 /** How far the entries step back behind the strands of the topics in other shapes than the brain, which have to stay readable by themselves. */
 const PALE = 0.4;
 export class BrainScene {
@@ -565,7 +577,7 @@ export class BrainScene {
   private uni = {
     ...closerUni(),
     uHeart: { value: new THREE.Vector4(0, 0, 0, 1) }, uThump: { value: new THREE.Vector3(0, 1, 0) }, uHeartOf: { value: -9 },
-    uFromS: { value: 1 }, uFromO: { value: new THREE.Vector3() }, uPour: { value: 1 }, uEbb: { value: 0 }, uSome: { value: 2 }, uCome: { value: 1 }, uTurn: { value: 0 }, uLean: { value: 0.5 }, uFew: { value: 0.5 }, uNote: { value: 0.95 }, uTurned: { value: 0 }, uFold: { value: 0 }, uTime: { value: 0 }, uThin: { value: 0 }, uFine: { value: 0 }, uPale: { value: 0 }, uYield: { value: 0 }, uPick: { value: 0 }, uRich: { value: new THREE.Vector3(1, 0.14, 0) }, uMixed: { value: 0 }, uCss: { value: 1 }, uGrow: { value: 0 }, uMove: { value: 1 }, uMix: { value: 0 }, uSwap: { value: 1 }, uSplit: { value: 0 }, uBreathe: { value: 1 }, uPx: { value: 1 }, uDist: { value: 5 }, uDepth: { value: 1 },
+    uFromS: { value: 1 }, uFromO: { value: new THREE.Vector3() }, uFromR: { value: new THREE.Matrix3() }, uPour: { value: 1 }, uKin: { value: -1 }, uLess: { value: 0 }, uEbb: { value: 0 }, uSome: { value: 2 }, uCome: { value: 1 }, uTurn: { value: 0 }, uLean: { value: 0.5 }, uFew: { value: 0.5 }, uNote: { value: 0.95 }, uTurned: { value: 0 }, uFold: { value: 0 }, uHead: { value: 0 }, uTime: { value: 0 }, uThin: { value: 0 }, uFine: { value: 0 }, uPale: { value: 0 }, uYield: { value: 0 }, uPick: { value: 0 }, uRich: { value: new THREE.Vector3(1, 0.14, 0) }, uMixed: { value: 0 }, uCss: { value: 1 }, uGrow: { value: 0 }, uMove: { value: 1 }, uMix: { value: 0 }, uSwap: { value: 1 }, uSplit: { value: 0 }, uBreathe: { value: 1 }, uPx: { value: 1 }, uDist: { value: 5 }, uDepth: { value: 1 },
     uFront: { value: 0 }, uGap: { value: 3 }, uBeat: { value: 0 }, uPage: { value: new THREE.Vector3() }, uInk: { value: new THREE.Vector3(1, 1, 1) }, uPulse: { value: new THREE.Vector3(1, 1, 1) },
     uNear: { value: 1 }, uPeek: { value: 0 }, uClose: { value: 1 }, uSift: { value: 1 }, uFan: { value: 0 }, uFly: { value: 0 }, uReach: { value: 0.3 }, uFlow: { value: 0 }, uCalm: { value: 0 }, uWays: { value: null as THREE.DataTexture | null }, uSoft: { value: 0 }, uDot: { value: 0.03 }, uAlt: { value: 0.01 }, uAltWas: { value: 0.01 }, uBare: { value: 0 }, uSpare: { value: 1 }, uForm: { value: 0 }, uGlow: { value: 0.3 }, uLight: { value: 0 },
     uAway: { value: 0 }, uAlone: { value: 0 }, uWide: { value: 1 }, uThick: { value: 1 }, uDeep: { value: 0 }, uStir: { value: 0 }, uOwn: { value: 1 }, uGrain: { value: 0.0026 }, uHush: { value: 1 }, uState: { value: null as THREE.DataTexture | null }, uTint: { value: null as THREE.DataTexture | null }, uFaint: { value: 0.24 }, uShow: { value: 0 }, uSpeck: { value: 1 }, uBeatOn: { value: 1 }, uNerve: { value: new THREE.Vector3(1, 1, 1) },
@@ -687,7 +699,7 @@ export class BrainScene {
     this.core = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.ShaderMaterial({ ...INSIDE, uniforms: this.uni }));
     this.core.frustumCulled = false; this.core.renderOrder = -1; this.core.visible = false;
     this.rig.add(this.core);
-    this.scene.add(this.rig, this.outside); this.ruler.className = "ruler"; this.ruler.append(document.createElement("span")); called.after(this.ruler);
+    this.scene.add(this.rig, this.outside); this.ruler.className = "ruler"; this.ruler.append(document.createElement("span")); called.after(this.ruler); this.grips.className = "grips"; called.after(this.grips);
     if (this.calm) this.uni.uGrow.value = 1;
     this.setLook(look);
 
@@ -697,6 +709,8 @@ export class BrainScene {
     canvas.addEventListener("pointercancel", this.onDrop);
     canvas.addEventListener("pointerleave", this.onLeave);
     canvas.addEventListener("wheel", this.onWheel, { passive: false });
+    for (const n of ["pointerdown", "pointermove"] as const) window.addEventListener(n, this.onGaze);
+    for (const n of ["pointerup", "pointercancel", "pointerout"] as const) window.addEventListener(n, this.onAway);
     canvas.addEventListener("contextmenu", this.onMenu);
     canvas.addEventListener("mousedown", this.onMiddle);
     for (const names of [this.labels, this.called, this.marks]) {
@@ -724,6 +738,8 @@ export class BrainScene {
     cancelAnimationFrame(this.raf);
     clearTimeout(this.late); clearTimeout(this.wider); clearTimeout(this.spinTimer); clearTimeout(this.quietly); untie();
     this.watch.disconnect();
+    for (const n of ["pointerdown", "pointermove"] as const) window.removeEventListener(n, this.onGaze);
+    for (const n of ["pointerup", "pointercancel", "pointerout"] as const) window.removeEventListener(n, this.onAway);
     for (const [n, f] of [["pointerdown", this.onDown], ["pointermove", this.onMove], ["pointerup", this.onUp], ["pointercancel", this.onDrop], ["pointerleave", this.onLeave], ["wheel", this.onWheel], ["contextmenu", this.onMenu], ["mousedown", this.onMiddle]] as const) this.canvas.removeEventListener(n, f as EventListener);
     this.unhand();
     for (const names of [this.labels, this.called]) {
@@ -769,7 +785,8 @@ export class BrainScene {
     u.uSoft.value = l.linkStyle === "lightning" ? 0 : 1;
     this.sizes();
     this.settle();
-    if (redraw && this.layout) this.draw();
+    // An arrangement nobody sees is painted when it is asked for.
+    if (redraw && this.layout) { if (this.mixGoal > 0 || u.uMix.value > 0.001) this.tinge(); else this.due = true; }
   }
   /** Specks have the colour of the text or of the projects, until you choose one. */
   private tone() { this.uni.uOwn.value = this.look.nerveColor ? 0 : 1; this.uni.uNerve.value.set(...rgb(this.look.nerveColor || this.look.rest || this.look.text || inkOn(this.look.page))); }
@@ -806,7 +823,7 @@ export class BrainScene {
     const mids = t.keys.map(() => new THREE.Vector3()), all = new THREE.Vector3(), own: number[][] = t.keys.map(() => []);
     for (let i = 0; i < n; i++) { const v = new THREE.Vector3(to[i * 3], to[i * 3 + 1], to[i * 3 + 2]); mids[t.of[i]]?.add(v); all.add(v); own[t.of[i]]?.push(i); }
     all.divideScalar(Math.max(1, n));
-    this.rehand(); this.called.replaceChildren(); this.parts = [];
+    this.rehand(); this.farewell(this.called); this.parts = [];
     this.called.classList.toggle("many", t.keys.length > 12);
     t.keys.map((k, g) => ({ k, g })).filter(({ g }) => own[g].length).sort((a, b) => own[b.g].length - own[a.g].length).forEach(({ k, g }) => {
       const mid = mids[g].divideScalar(own[g].length), out = mid.clone().sub(all);
@@ -825,7 +842,8 @@ export class BrainScene {
   private callOut(dt: number, now: number, flat: number) {
     const near = (k: number) => 1 - Math.exp(-dt * k), want = this.look.names && !this.flight ? 1 : 0;
     this.calling += (want - this.calling) * near(6);
-    const shown = this.calling * Math.max(0, 1 - flat * 3) * Math.min(1, this.uni.uMove.value * 1.5) * Math.min(1, this.uni.uGrow.value);
+    // The names of a new shape come once its dots have nearly arrived.
+    const shown = this.calling * Math.max(0, 1 - flat * 3) * (this.uni.uMove.value > 0.8 ? 1 : 0) * Math.min(1, this.uni.uGrow.value);
     this.called.style.visibility = shown > 0.01 ? "visible" : "hidden";
     if (shown <= 0.01) return;
     this.called.style.opacity = String(Math.round(shown * 100) / 100);
@@ -847,7 +865,7 @@ export class BrainScene {
       if (to !== null && p.on) taken.push([x0, y0 + to, x0 + p.w, y0 + to + p.h]);
       p.to = to ?? p.to; p.off += (p.to - p.off) * near(7);
       const off = x < -40 || x > w + 40 || y < 20 || y > h - 60, seen = to === null || off || this.focus ? 0 : p.on * (this.hot ? 0.3 : 1);
-      if (seen !== p.seen) { p.seen = seen; p.el.style.opacity = String(seen); p.el.style.pointerEvents = seen ? "" : "none"; }
+      this.unfold(p, seen, 0, dt);
       p.x = x0; p.y = y0 + p.off;
       p.el.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px)`;
     }
@@ -865,7 +883,7 @@ export class BrainScene {
   setData(d: BrainData, folders: Folder[], t: Tinting, newest: boolean, size: Sight["size"]) {
     const name = this.look.body, turn = ++this.asked;
     // A shape from a file: what is on screen stays until it has been read.
-    if (!helped() && !ready(name)) { fetchScan(name).then(() => { if (turn === this.asked && !this.ended) this.setData(d, folders, t, newest, size); }, (e) => console.error(e)); return; }
+    if (!helped() && !needs(name).every(ready)) { Promise.all(needs(name).map(fetchScan)).then(() => { if (turn === this.asked && !this.ended) this.setData(d, folders, t, newest, size); }, (e) => console.error(e)); return; }
     // So does what you pass on the way down.
     const past = this.closer.part && name !== "grown" ? (JOURNEYS[name]?.stops ?? []).filter((s) => s.of !== name && !ready(s.of)) : [];
     if (past.length && !this.calm) { Promise.all(past.map((s) => fetchScan(s.of))).then(() => { if (turn === this.asked && !this.ended) this.setData(d, folders, t, newest, size); }, (e) => console.error(e)); return; }
@@ -877,6 +895,9 @@ export class BrainScene {
     let n = placesFor(name, count);
     const more = name === "nerves" ? this.look.back : name === "brain" && this.look.stem, shaped = (many: number) => bodyOf(name, many, more);
     const again = () => { if (turn === this.asked && !this.ended) this.setData(d, folders, t, newest, size); };
+    // Only the colours are different: every dot stays where it is.
+    const like = [name, this.look.stem, this.look.back, this.look.whole, this.look.mixed && !this.look.names, newest, size, !!this.within].join(), p = this.painted;
+    if (p && p.like === like && d === this.data && folders === this.folders && this.body && !this.dive && !this.closer.moving && !this.after && this.uni.uPour.value >= 1 && t.keys.length === p.t.keys.length && t.keys.every((k, i) => k.n === p.t.keys[i].n && k.label === p.t.keys[i].label) && t.of.every((g, i) => g === p.t.of[i])) { this.repaint(t); return; }
     // A new entry or colour in the middle of a dive waits until it is over. Both ends of the way have to stay where they are.
     if (this.dive && name === this.shown) { this.after = again; return; }
     /** Shapes are made beside the page, and what is on screen keeps moving meanwhile. True while one is on its way. */
@@ -898,28 +919,36 @@ export class BrainScene {
     // The stem is for what has no project yet, with something else in between now and then.
     const loose = d.ids.map((_, i) => i).filter((i) => !d.folder[i]), deal = random(5);
     let body: Body, stem: number[] = [], room = 0, edge = 0, rims = 0, odd = 0;
+    /** How the stem and the outline are shared out among those without a project, and how many others are mixed in. */
+    const plan = (bare: number, others: number) => {
+      // The outline is for them as well. When there are too few for both, each gets half.
+      rims = Math.min(edge, Math.max(bare - stem.length, bare >> 1));
+      odd = stem.length ? Math.min(others, Math.ceil(stem.length / 8), Math.max(3, Math.ceil(bare / 5))) : 0;
+      room = Math.min(stem.length, bare - rims + odd);
+    };
     for (;;) {
       if (grown) { body = grownBody(chats, count - chats, whole); n = body.n; break; }
       if (waits({ name, n, more })) return;
       body = shaped(n); if (!only) { n = body.n; break; }
       stem = body.trunk ? within(body.pos, n, body.trunk).map((q) => q.e) : [];
-      // The outline is for them as well. When there are too few for both, each gets half.
-      edge = body.rim && count > body.rim * 2 ? body.rim : 0; rims = Math.min(edge, Math.max(loose.length - stem.length, loose.length >> 1));
-      odd = stem.length ? Math.min(count - loose.length, Math.ceil(stem.length / 8), Math.max(3, Math.ceil(loose.length / 5))) : 0;
-      room = Math.min(stem.length, loose.length - rims + odd);
+      edge = body.rim && count > body.rim * 2 ? body.rim : 0; plan(loose.length, count - loose.length);
       if (n - stem.length + room >= count) break;
       n += Math.max(200, Math.ceil((count - n + stem.length - room) * 1.2 / 200) * 200);
     }
     const mix = <T,>(a: T[]) => { for (let k = a.length - 1; k > 0; k--) { const j = Math.floor(deal() * (k + 1)); [a[k], a[j]] = [a[j], a[k]]; } return a; };
     const early = new Map<number, number>(), held = new Set(stem);
-    if (stem.length) {
-      const others = mix(d.ids.map((_, i) => i).filter((i) => d.folder[i])), spread = mix([...stem]);
-      mix(loose);
-      for (const e of [...others.slice(0, odd), ...loose.slice(rims)]) { const w = spread.pop(); if (w === undefined) break; early.set(e, w); }
-    }
-    // They stand evenly along the outline, and a few of every project close the gaps, so none of it stays open.
-    if (rims) loose.filter((e) => !early.has(e)).slice(0, rims).forEach((e, i) => { const w = Math.floor((i * edge) / rims); if (!held.has(w)) { early.set(e, w); held.add(w); } });
-    if (edge) { const some = mix(d.ids.map((_, i) => i).filter((i) => !early.has(i))); for (let w = 0; w < edge && some.length; w++) if (!held.has(w)) { early.set(some.pop()!, w); held.add(w); } }
+    /** Gives the stem and the outline to `bare`, the entries without a project, out of all that go into the brain. */
+    const line = (bare: number[], all: number[]) => {
+      if (stem.length) {
+        const others = mix(all.filter((i) => d.folder[i])), spread = mix([...stem]);
+        mix(bare);
+        for (const e of [...others.slice(0, odd), ...bare.slice(rims)]) { const w = spread.pop(); if (w === undefined) break; early.set(e, w); }
+      }
+      // They stand evenly along the outline, and a few of every project close the gaps, so none of it stays open.
+      if (rims) bare.filter((e) => !early.has(e)).slice(0, rims).forEach((e, i) => { const w = Math.floor((i * edge) / rims); if (!held.has(w)) { early.set(e, w); held.add(w); } });
+      if (edge) { const some = mix(all.filter((i) => !early.has(i))); for (let w = 0; w < edge && some.length; w++) if (!held.has(w)) { early.set(some.pop()!, w); held.add(w); } }
+    };
+    if (!grown) line(loose, d.ids.map((_, i) => i));
     const G = Math.max(1, t.keys.length);
     const sizes = Array.from({ length: G }, (_, k) => (t.keys[k]?.n ?? 0) + Math.max(12, count * 0.012));
     const melt = this.look.mixed && !this.look.names;
@@ -936,7 +965,13 @@ export class BrainScene {
       if (whole) {
         // The head and the spine show some of every project. Each organ and bone holds mostly one of them.
         const some = (list: number[], many: number) => { const step = Math.max(1, list.length / Math.max(1, many)); return new Set(Array.from({ length: Math.min(many, list.length) }, (_, i) => list[Math.floor(i * step)])); };
-        const inHead = some(talks, Math.min(at[BRAIN].length, Math.floor(count * 0.34))), inBack = some(notes, Math.min(at[SPINE].length, Math.floor(count * 0.16)));
+        const want = Math.min(at[BRAIN].length, Math.floor(count * 0.34)), [a, b] = body.stalk ?? [0, 0]; stem = Array.from({ length: b - a }, (_, i) => a + i); for (const w of stem) held.add(w);
+        edge = want > body.rim! * 1.5 ? body.rim! : 0;
+        // What has no project yet goes to the head first, as many as its outline and its stem have room for.
+        const bare = mix([...loose].sort((x, y) => (said[d.source[y]] ? 1 : 0) - (said[d.source[x]] ? 1 : 0)).slice(0, Math.min(want >> 1, edge + stem.length))), sorted = talks.filter((e) => d.folder[e]);
+        plan(bare.length, sorted.length);
+        const inHead = new Set([...bare, ...some(sorted, Math.min(want, at[BRAIN].length - stem.length + room) - bare.length)]), inBack = some(notes.filter((e) => !inHead.has(e)), Math.min(at[SPINE].length, Math.floor(count * 0.16)));
+        line(bare, [...inHead]);
         const big = new Map<number, number>(); for (const f of d.folder) big.set(f, (big.get(f) ?? 0) + 1);
         const rest = order.filter((e) => !inHead.has(e) && !inBack.has(e)).sort((a, b) => (d.folder[a] ? 0 : 1) - (d.folder[b] ? 0 : 1) || big.get(d.folder[b])! - big.get(d.folder[a])! || d.folder[a] - d.folder[b]);
         const go = mix(rest.map((_, i) => i)).slice(0, Math.floor(rest.length * 0.4)), was = go.map((i) => rest[i]); mix([...was]).forEach((e, k) => { rest[go[k]] = e; });
@@ -945,12 +980,14 @@ export class BrainScene {
         parts.push(...PARTS.map((_, z) => ({ who: z === BRAIN ? [...inHead] : z === SPINE ? [...inBack] : [] as number[], where: at[z] })));
         let done = 0, sum = 0; for (const z of turnOf) { sum += at[z].length; const till = Math.min(rest.length, Math.round((rest.length * sum) / space)); parts[z].who = rest.slice(done, till); done = till; }
       } else {
+      const inHead = talks.slice(0, at[0].length); edge = inHead.length > body.rim! * 1.5 ? body.rim! : 0;
+      { const bare = inHead.filter((e) => !d.folder[e]); plan(bare.length, 0); line(bare, inHead); }
       const inCord = notes.slice(0, at[1].length), top = at[1].sort((a, b) => body.along[a] - body.along[b]);
       // Notes without a project stay highest, in the stem.
       const bare = inCord.filter((e) => !d.folder[e]), high = mix(top.slice(0, Math.min(top.length, Math.ceil(bare.length * 1.3))));
       for (const e of bare) early.set(e, high.pop()!);
       for (const w of early.values()) held.add(w);
-      parts.push({ who: talks.slice(0, at[0].length), where: at[0] }, { who: inCord, where: at[1] });
+      parts.push({ who: inHead, where: at[0] }, { who: inCord, where: at[1] });
       const over = [...talks.slice(at[0].length), ...notes.slice(at[1].length)].sort((a, b) => (newest ? d.ts[b] - d.ts[a] : d.ts[a] - d.ts[b])); let done = 0;
       for (let z = 2; z < PARTS.length; z++) { parts.push({ who: over.slice(done, done + at[z].length), where: at[z] }); done += at[z].length; }
       }
@@ -960,14 +997,14 @@ export class BrainScene {
     if (melt) own = mingled(own, body.zone);
     for (const [e, w] of early) place[e] = w;
     const free = new Set<number>();
-    for (const { who, where: open } of parts) {
+    parts.forEach(({ who, where: open }, z) => {
       const spots: number[][] = Array.from({ length: G }, () => []), members: number[][] = Array.from({ length: G }, () => []), left = new Set<number>();
       for (const w of open) if (!held.has(w)) spots[own[w]].push(w);
       for (const e of who) if (!early.has(e)) members[t.of[e]].push(e);
       const spill: [number, number][] = [];
       members.forEach((list, g) => {
         // With room to spare, entries spread through the patch so its colour fills it.
-        const where = spots[g].sort(body.rim === undefined ? (a, b) => body.along[a] - body.along[b] : (a, b) => a - b);
+        const where = spots[g].sort(body.rim === undefined || (grown && z !== BRAIN) ? (a, b) => body.along[a] - body.along[b] : (a, b) => a - b);
         const step = Math.max(1, where.length / Math.max(1, list.length));
         const used = new Set<number>();
         list.forEach((e, j) => {
@@ -987,7 +1024,7 @@ export class BrainScene {
         place[e] = best;
       }
       for (const w of left) free.add(w);
-    }
+    });
 
     // Split pulls the patches away from the middle.
     const mid = Array.from({ length: G }, () => [0, 0, 0, 0]);
@@ -1006,8 +1043,13 @@ export class BrainScene {
       const z = this.closer.part.zone; this.home = new Map([...this.home].filter(([id]) => this.zones?.[this.at.get(id) ?? -1] === z).map(([id, p]) => { const q = this.closer.outward(p); return [id, [q[0], q[1], q[2]]]; }));
       const was = this.owns; this.home = this.leave(1, body, null, this.home, this.body!, (w) => was?.(w) ?? [200, 200, 200]);
     }
+    // From the network straight into one of its cells, and back.
+    else if (!grown && this.within && this.was && this.body && this.body !== body && (HOPS[`${this.shown}>${name}`] ?? HOPS[`${name}>${this.shown}`])) {
+      const was = this.owns, down = HOPS[`${this.shown}>${name}`]; this.home = this.leave(down ? 1 : -1, body, null, this.home, this.body, (w) => (down ? was?.(w) : (colors[own[w]] ?? grey).map((v) => Math.round(v * 255)) as RGB) ?? [200, 200, 200], down ?? HOPS[`${name}>${this.shown}`]);
+    }
     // Taken apart, everything sets off from where it is.
     else if (this.body?.parts && !body.parts && this.closer.burst.clock > 0) this.home = new Map([...this.home].map(([id, p]) => { const o = this.closer.burst.of(this.zones?.[this.at.get(id) ?? -1], ...p); return [id, [p[0] + o[0], p[1] + o[1], p[2] + o[2]]]; }));
+    else if (this.joints && this.body !== body) this.home = new Map([...this.home].map(([id, p]) => { const b = this.joints![this.at.get(id) ?? -1] ?? STILL; return [id, b === STILL ? p : (this.limbs.of(b, p).toArray() as RGB)]; }));
     const into = grown && !this.body?.parts && this.body ? partOf(body, this.openKey) : null;
     if (into) this.home = this.calm ? new Map() : this.leave(-1, body, into, this.home, body, (w) => (colors[own[w]] ?? grey).map((v) => Math.round(v * 255)) as RGB);
     this.shown = name;
@@ -1040,7 +1082,7 @@ export class BrainScene {
     this.geo.dispose();
     const set = (name: string, a: Float32Array, k: number) => { const b = new THREE.BufferAttribute(a, k); this.geo.setAttribute(name, b); return b; };
     set("position", to, 3); set("from", from, 3); set("to", to, 3); set("alt", alt, 3); set("was2", was2, 3); set("fan", fan, 3); set("apart", apart, 3); set("tint", tint, 3); set("lie", lie, 4); set("kind", kind, 4); set("part", part, 3);
-    set("zone", Float32Array.from({ length: total }, (_, i) => (i < count && body.parts?.length ? body.zone![Math.max(0, place[i])] : -2)), 1);
+    set("zone", Float32Array.from({ length: total }, (_, i) => (i < count && body.parts?.length ? body.zone![Math.max(0, place[i])] + 0.25 * (body.turns?.at[Math.max(0, place[i])] ?? 0) : i < count && body.bones ? zoneOf(body.bones.at[Math.max(0, place[i])]) : -2)), 1);
     set("state", state, 3).setUsage(THREE.DynamicDrawUsage);
 
     // Specks still on their way to a body that is gone have nowhere to go.
@@ -1052,14 +1094,18 @@ export class BrainScene {
       this.dust.geometry.setAttribute("own", new THREE.BufferAttribute(paint, 3, true));
     }
     if (this.dive?.dir === 1 && !grown) { const own = this.dust.geometry.getAttribute("own"); this.sow(this.dive, name, body, own ? (own.array as Uint8Array) : null, new THREE.Quaternion().setFromEuler(new THREE.Euler(0.1, this.front0(), 0, "XYZ"))); }
+    if (this.dive?.trip.spots) this.bud(this.dive);
     if (came) this.pourIn(came, body, to.subarray(0, count * 3));
+    this.painted = { like, t, own, ghosts };
     const picked = this.selected >= 0 ? this.ids[this.selected] : this.wants ?? -1; this.wants = null;
     // New colours alone leave the fibres where they are.
     const still = this.body === body && this.home.size === home.size && d.ids.every((id) => { const a = this.home.get(id), b = home.get(id)!; return !!a && a[0] === b[0] && a[1] === b[1] && a[2] === b[2]; }) && d.ids.every((id, i) => this.ids[i] === id);
-    this.body = body; this.findHeart(body);
+    if (this.body !== body) this.limbs.still(); this.body = body; this.findHeart(body);
     // While nearly everything is outline, the outline has the connections too.
     this.zones = body.parts?.length ? Uint8Array.from(place, (w) => body.zone![Math.max(0, w)]) : undefined;
-    this.rim = body.rim && count > body.rim * 2 ? Uint8Array.from(place, (w) => (w >= 0 && w < body.rim! ? 1 : 0)) : undefined;
+    this.joints = body.bones ? Uint8Array.from(place, (w) => body.bones!.at[Math.max(0, w)]) : undefined;
+    this.stalk = body.stalk ? Uint8Array.from(place, (w) => (w >= body.stalk![0] && w < body.stalk![1] ? 1 : 0)) : undefined;
+    this.rim = edge ? Uint8Array.from(place, (w) => (w >= 0 && w < body.rim! ? 1 : 0)) : undefined;
     const inks = colors.map((c) => c.map((v) => Math.round(v * 255)) as RGB), plain = rgb(this.look.rest || this.look.text || inkOn(this.look.page)).map((v) => Math.round(v * 255)) as RGB;
     const whose = own; this.owns = (w) => inks[whose[w]] ?? plain;
     this.holds = new Int32Array(n).fill(-1); place.forEach((w, e) => { if (w >= 0) this.holds[w] = e; }); this.felt.of = null;
@@ -1082,6 +1128,7 @@ export class BrainScene {
     for (let i = 0; i < count; i++) for (let k = 0; k < 3; k++) dye[i * 4 + k] = Math.round(tint[i * 3 + k] * 255);
     // What it is part of travels in the same picture, for the connections.
     if (this.zones) for (let i = 0; i < count; i++) dye[i * 4 + 3] = this.zones[i] + 1;
+    else if (this.joints) for (let i = 0; i < count; i++) dye[i * 4 + 3] = this.joints[i] === STILL ? 0 : 101 + this.joints[i];
     this.uni.uTint.value?.dispose();
     this.uni.uTint.value = new THREE.DataTexture(dye, 1024, lanes);
     this.uni.uTint.value.needsUpdate = true;
@@ -1089,7 +1136,7 @@ export class BrainScene {
     this.nameParts(t);
     const many = new Map<number, number>(); this.zones?.forEach((z) => many.set(z, (many.get(z) ?? 0) + 1));
     this.closer.want = grown ? { chats, notes: count - chats, whole } : null;
-    this.tellBurst(); this.closer.label(body.parts ?? [], many); { const open = this.openKey; if (!into || this.calm) this.closer.goal = null; if (open && partOf(body, open)) { if (into && this.calm) this.closer.jump(into, body, this.dye, 0.01); this.setPart(open); if (into) this.closer.go(into, body, this.dye); this.enter(partOf(body, open)!, true); } else if (this.closer.part && !partOf(body, this.closer.part.key)) this.closer.drop(0.01); }
+    this.tellBurst(); this.closer.label(body.parts ?? [], many); { const open = this.openKey; if (!into || this.calm) this.closer.goal = null; if (open && partOf(body, open)) { if (into && this.calm) this.closer.jump(into, body, this.dye, 0.01); this.setPart(open, true); if (into) this.closer.go(into, body, this.dye); this.enter(partOf(body, open)!, true); } else if (this.closer.part && !partOf(body, this.closer.part.key)) this.closer.drop(0.01); }
     this.uni.uBare.value = count ? Math.max(0, 0.55 - count / 500) : 1;
     this.uni.uMove.value = moved && !this.calm ? 0 : 1; this.flown = came ? 1.9 : 1.3; if (came) this.patter(1.9);
     if (this.unstood) { this.unstood = false; if (this.dive) { const yaw = this.closer.face ?? this.front0(), pitch = into ? 0.04 : 0.1; this.yaw = yaw; this.pitch = pitch; this.sweep(yaw, pitch); } else this.stand(); }
@@ -1105,13 +1152,28 @@ export class BrainScene {
       this.quietly = window.setTimeout(quiet, 2600);
     });
   }
+  /** What the dots were painted by. */
+  private painted: { like: string; t: Tinting; own: Int16Array; ghosts: number[] } | null = null;
+  /** New colours on dots that stay where they are. Quick enough to follow a hand that drags through the colours. */
+  private repaint(t: Tinting) {
+    const { own, ghosts } = this.painted!, count = this.ids.length, bytes = (c: RGB) => c.map((v) => Math.round(v * 255)) as RGB; this.painted!.t = t;
+    const colors = t.keys.map((g) => rgb(colorOf(g.color))), grey = rgb(colorOf(-1)), inks = colors.map(bytes), plain = bytes(rgb(this.look.rest || this.look.text || inkOn(this.look.page)));
+    const tint = this.geo.getAttribute("tint") as THREE.BufferAttribute, dye = this.uni.uTint.value!.image.data as Uint8Array;
+    for (let i = 0; i < count + ghosts.length; i++) { const g = i < count ? t.of[i] : own[ghosts[i - count]], c = colors[g] ?? grey; tint.setXYZ(i, c[0], c[1], c[2]); if (i < count) for (let k = 0; k < 3; k++) dye[i * 4 + k] = Math.round(c[k] * 255); }
+    tint.needsUpdate = true; this.uni.uTint.value!.needsUpdate = true; this.owns = (w) => inks[own[w]] ?? plain;
+    const coat = (g: THREE.BufferGeometry, near: Int32Array | null | undefined) => { const a = g.getAttribute("own") as THREE.BufferAttribute | undefined; if (!a || !near) return; const to = a.array as Uint8Array; for (let j = 0; j < near.length; j++) { if (near[j] < 0) continue; const c = inks[own[near[j]]] ?? plain; to[j * 3] = c[0]; to[j * 3 + 1] = c[1]; to[j * 3 + 2] = c[2]; } a.needsUpdate = true; };
+    coat(this.dust.geometry, nearest(this.body!)); this.closer.repaint(coat, this.body!);
+    for (const p of this.parts) { const color = colorOf(t.keys[t.of[p.own[0]]].color), dot = p.el.firstElementChild as HTMLElement; p.color = color; dot.style.setProperty("--c", color); dot.style.background = color; }
+    if (this.layout && !this.due) this.tinge(); else this.due = true;
+    if (this.selected >= 0) this.string(this.links, this.selected, this.near);
+  }
   private quietly = 0; private wornAs = ""; /** The shape the dots are in, and when another one was asked for. */ private dressed = ""; private wished = -1e9; private ebb: THREE.Points | null = null; private flown = 1.3;
   /** Every dot on screen: where it is now, which way it faces and its colour. */
   private cloud() {
     const g = this.dust.geometry, at = (n: string) => g.getAttribute(n)?.array as Float32Array | undefined, p = at("position"), face = at("face"), own = at("own"), speck = at("speck"), was = at("wasAt"), n = p ? p.length / 3 : 0, t = this.uni.uPour.value;
     // Entries find their own way. Only where there is hardly anything else do specks come out of them.
     const real = n < 500 ? [...this.home.values()] : [], ink = this.geo.getAttribute("tint")?.array, all = n + real.length, pos = new Float32Array(all * 3), turn = new Float32Array(all * 3), dye = new Uint8Array(all * 3);
-    if (p) { pos.set(p); const z = at("zone"); if (z && this.body?.parts && this.closer.burst.clock > 0) for (let i = 0; i < n; i++) { const o = this.closer.burst.of(z[i], p[i * 3], p[i * 3 + 1], p[i * 3 + 2]); for (let c = 0; c < 3; c++) pos[i * 3 + c] += o[c]; } if (face) turn.set(face); if (own) dye.set(own); }
+    if (p) { pos.set(p); const z = at("zone"); if (z && this.joints && (this.limbs.moving || this.look.follow)) for (let i = 0; i < n; i++) if (z[i] < -9.5) this.limbs.of(-10 - z[i], [p[i * 3], p[i * 3 + 1], p[i * 3 + 2]]).toArray(pos, i * 3); if (z && this.body?.parts && this.closer.burst.clock > 0) for (let i = 0; i < n; i++) { const o = this.closer.burst.of(Math.round(z[i]), p[i * 3], p[i * 3 + 1], p[i * 3 + 2]); for (let c = 0; c < 3; c++) pos[i * 3 + c] += o[c]; } if (face) turn.set(face); if (own) dye.set(own); }
     if (p && was && t < 1) for (let i = 0; i < n; i++) { const a = speck![i * 3 + 1] * 91.7 + speck![i * 3 + 2] * 37.3, k = gone(t, a - Math.floor(a)); for (let c = 0; c < 3; c++) pos[i * 3 + c] = was[i * 3 + c] + (p[i * 3 + c] - was[i * 3 + c]) * k; }
     real.forEach((q, i) => { pos.set(q, (n + i) * 3); if (ink) for (let c = 0; c < 3; c++) dye[(n + i) * 3 + c] = ink[i * 3 + c] * 255; });
     return { n, pos, turn, dye, order: p && !real.length ? rows(p) : rows(pos), speck: speck?.slice(0, n * 3), kind: at("kind")?.slice(0, n) };
@@ -1132,7 +1194,7 @@ export class BrainScene {
   }
   private dry() { if (!this.ebb) return; this.rig.remove(this.ebb); this.ebb.geometry.dispose(); (this.ebb.material as THREE.Material).dispose(); this.ebb = null; }
   /** Which entries draw the outline of the brain. */
-  private rim: Uint8Array | undefined;
+  private rim: Uint8Array | undefined; private stalk: Uint8Array | undefined;
   private owed = false; private patches: { body: Body; key: string; own: Int16Array }[] = [];
   /** Has the places shared out beside the page if it can, and then `again` is called. */
   private deal(body: Body, key: string, fields: Field[], join: (own: Int16Array[]) => Int16Array, again: () => void) {
@@ -1163,14 +1225,14 @@ export class BrainScene {
     this.dust.geometry.dispose();
     this.dust.geometry = new THREE.BufferGeometry();
     this.dust.geometry.setAttribute("position", new THREE.BufferAttribute(body.dust.pos, 3)); this.dust.geometry.setAttribute("speck", new THREE.BufferAttribute(body.dust.speck, 3)); this.dust.geometry.setAttribute("face", new THREE.BufferAttribute(body.dust.face, 3)); this.dust.geometry.setAttribute("kind", new THREE.BufferAttribute(body.dust.kind, 1));
-    this.dust.geometry.setAttribute("zone", new THREE.BufferAttribute(body.dust.zone ? Float32Array.from(body.dust.zone) : new Float32Array(body.dust.n).fill(-2), 1));
+    this.dust.geometry.setAttribute("zone", new THREE.BufferAttribute(body.bones ? Float32Array.from(body.bones.dust, zoneOf) : body.dust.zone ? Float32Array.from(body.dust.zone, (z, i) => z + 0.25 * (body.turns?.dust[i] ?? 0)) : new Float32Array(body.dust.n).fill(-2), 1));
     this.dust.visible = body.dust.n > 0;
     this.core.geometry.dispose(); this.core.geometry = new THREE.BufferGeometry();
     this.back = true;
     if (body.core) {
       this.core.geometry.setAttribute("position", new THREE.BufferAttribute(body.core, 3));
       const beats = new Float32Array(body.core.length / 3); if (!body.parts) beats.fill(1); else for (const c of body.cores ?? []) if (c.zone === HEART) beats.fill(1, c.from, c.to);
-      const zone = new Float32Array(beats.length).fill(-2); if (body.parts) for (const c of body.cores ?? []) zone.fill(c.zone, c.from, c.to); this.core.geometry.setAttribute("zone", new THREE.BufferAttribute(zone, 1));
+      const zone = body.bones?.core.length ? Float32Array.from(body.bones.core, zoneOf) : new Float32Array(beats.length).fill(-2); if (body.parts) for (const c of body.cores ?? []) zone.fill(c.zone, c.from, c.to); body.turns?.core.forEach((on, i) => { if (on) zone[i] += 0.25; }); this.core.geometry.setAttribute("zone", new THREE.BufferAttribute(zone, 1));
       this.core.geometry.setAttribute("beats", new THREE.BufferAttribute(beats, 1));
     }
     this.spare = body.spare ?? 0; this.drawAs();
@@ -1296,12 +1358,21 @@ export class BrainScene {
     this.tie(null);
   }
 
+  /** New colours for an arrangement that stays as it is. */
+  private tinge() {
+    const a = this.layout!, l = this.look, ink = rgb(l.rest || l.lines || l.text || inkOn(l.page)), c = this.drawn.geometry.getAttribute("ink") as THREE.BufferAttribute | undefined;
+    if (c) { a.inks.forEach((k, i) => { const [r, g, b] = this.inkOf(k, ink); c.setXYZ(i, r, g, b); }); c.needsUpdate = true; }
+    for (const t of this.tags) { t.color = undefined; if (t.ink !== undefined) t.el.style.color = this.wordOf(t.ink, ink); }
+    const hue = this.sand?.points.geometry.getAttribute("hue") as THREE.BufferAttribute | undefined, tint = this.geo.getAttribute("tint")?.array, line = this.uni.uInk.value.toArray();
+    if (hue && tint && hue.count === a.grainOf.length) { for (let j = 0; j < hue.count; j++) { const i = a.grainOf[j]; if (i === -1 || i === -2) continue; for (let k = 0; k < 3; k++) hue.array[j * 3 + k] = Math.round((i < 0 ? line[k] : tint[i * 3 + k]) * 255); } hue.needsUpdate = true; }
+  }
+  private inkOf(k: Ink, ink: RGB): RGB { return k === "ink" ? ink : k === "up" ? rgb("#2fd07a") : k === "down" ? rgb("#ff5a4e") : rgb(colorOf(k)); }
+  private wordOf(k: Ink, ink: RGB) { const [r, g, b] = this.inkOf(k, ink).map((v) => Math.round((v + (ink[0] - v) * 0.25) * 255)); return `rgb(${r}, ${g}, ${b})`; }
   /** The thin lines and the words of an arrangement. */
   private draw() {
     const a = this.layout!, l = this.look, ink = rgb(l.rest || l.lines || l.text || inkOn(l.page));
-    const of = (k: Ink) => (k === "ink" ? ink : k === "up" ? rgb("#2fd07a") : k === "down" ? rgb("#ff5a4e") : rgb(colorOf(k)));
     const n = a.strength.length, c = new Float32Array(n * 4), g = new THREE.InstancedBufferGeometry();
-    a.strength.forEach((v, i) => c.set([...of(a.inks[i]), Math.min(1, v)], i * 4));
+    a.strength.forEach((v, i) => c.set([...this.inkOf(a.inks[i], ink), Math.min(1, v)], i * 4));
     g.setAttribute("position", new THREE.Float32BufferAttribute([0, -1, 0, 1, -1, 0, 1, 1, 0, 0, 1, 0], 3));
     g.setIndex([0, 1, 2, 0, 2, 3]);
     const ends = new THREE.InstancedInterleavedBuffer(new Float32Array(a.lines), 6);
@@ -1313,13 +1384,13 @@ export class BrainScene {
 
     this.rehand();
     this.tags = [];
-    this.labels.replaceChildren();
+    this.farewell(this.labels);
     // In order of weight: where two labels would overlap, the one for more entries stays.
     for (const t of [...a.labels].sort((x, y) => y.rank - x.rank).slice(0, 160)) {
       const el = document.createElement("span");
       el.className = t.kind;
       el.textContent = t.text;
-      if (t.ink !== undefined && t.ink !== "ink") { const [r, g, b] = of(t.ink).map((v) => Math.round((v + (ink[0] - v) * 0.25) * 255)); el.style.color = `rgb(${r}, ${g}, ${b})`; }
+      if (t.ink !== undefined && t.ink !== "ink") el.style.color = this.wordOf(t.ink, ink);
       if (t.ids) { const own = new Set(t.ids); 
         // Only a hand that points at a name counts, not a name that drifts under a resting one.
         let on = false;
@@ -1327,7 +1398,7 @@ export class BrainScene {
         el.onmouseleave = () => { if (on) { on = false; if (this.grip?.rest) this.unhand(); if (!this.grip?.on) this.hint(null); } };
       }
       this.labels.append(el);
-      this.tags.push({ el, ids: t.ids, x: t.x, y: t.y, z: t.z, out: t.out, w: 0, h: 0, ax: t.a === 0 ? 0.5 : t.a < 0 ? 1 : 0, ay: t.up === 1 ? 1 : t.up === -1 ? 0 : 0.5, turn: t.turn, seen: -1 });
+      this.tags.push({ el, ink: t.ink === "ink" ? undefined : t.ink, ids: t.ids, x: t.x, y: t.y, z: t.z, out: t.out, w: 0, h: 0, ax: t.a === 0 ? 0.5 : t.a < 0 ? 1 : 0, ay: t.up === 1 ? 1 : t.up === -1 ? 0 : 0.5, turn: t.turn, seen: -1 });
     }
     for (const t of this.tags) { t.w = t.el.offsetWidth; t.h = t.el.offsetHeight; }
     this.veil.clear();
@@ -1534,38 +1605,66 @@ export class BrainScene {
   }
 
   /** Every connection there is, as pairs of entries. */
-  private marks: HTMLElement; private marked: { el: HTMLElement; name: string; hub: number; own: number[]; w: number; h: number; seen: number; side: number; at?: number; far: boolean; x: number; y: number }[] = []; private marking = 0;
+  private marks: HTMLElement; private marked: { here?: number; wait?: number; level?: number; drawn?: boolean; el: HTMLElement; name: string; hub: number; own: number[]; w: number; h: number; seen: number; side: number; at?: number; far: boolean; x: number; y: number }[] = []; private marking = 0; private unmarked = 0;
   /** Writes the name of a topic where its strands meet. The ones that say most go first, and come closer for more. */
   private label(dt: number, flat: number) {
-    const l = this.look, want = l.tags && l.links && !l.names && !this.flight && !this.focus && !this.closer.part && !this.fading && this.spun && !(this.whole() && !this.reading()) ? 1 : 0;
-    this.marking = this.calm ? want : Math.max(0, Math.min(1, this.marking + (want ? dt * 1.6 : -dt * 5)));
-    const shown = this.marking * Math.max(0, 1 - flat * 8) * (this.uni.uMove.value >= 0.98 ? 1 : 0) * Math.min(1, this.uni.uGrow.value);
+    const l = this.look; let want = l.tags && l.links && !l.names && !this.flight && !this.focus && (!this.closer.part || (this.closer.part.zone === BRAIN && this.closer.settled)) && !this.dive && !this.fading && this.spun && this.uni.uMove.value >= 0.98 && !(this.whole() && !this.reading()) ? 1 : 0;
+    // Between two shapes there is a moment when everything seems ready. The names wait until it is over.
+    const now = performance.now(); if (!want) this.unmarked = now; else if (now - this.unmarked < 450) want = 0;
+    this.marking = this.calm ? want : Math.max(0, Math.min(1, this.marking + (want ? dt * 8 : -dt * 5)));
+    const shown = this.marking * Math.max(0, 1 - flat * 8) * Math.min(1, this.uni.uGrow.value);
     this.marks.style.visibility = shown > 0.01 ? "visible" : "hidden";
-    if (shown <= 0.01) return;
+    if (shown <= 0.01) { for (const m of this.marked) if (m.here) { m.here = 0; m.seen = -1; m.drawn = false; } return; }
     this.marks.style.opacity = String(Math.round(shown * 100) / 100);
+    // On the way out they stay where they were.
+    if (!want) return;
     if (this.marked.length !== this.knot.length || this.marked.some((m, i) => m.name !== this.knot[i].name)) {
       this.marks.replaceChildren();
       this.marked = this.knot.map((k) => { const el = document.createElement("span"); el.className = "box"; el.textContent = k.name; el.style.opacity = "0"; this.marks.append(el); return { ...k, el, w: 0, h: 0, seen: -1, side: 1, far: false, x: 0, y: 0 }; });
     } else this.marked.forEach((m, i) => { m.hub = this.knot[i].hub; m.own = this.knot[i].own; });
     const { w, h } = this.size, e = this.eased, v = new THREE.Vector3(), taken: number[][] = [], ts = this.data!.ts, room = Math.round((PHONE || w < 700 ? 7 : 15) * Math.max(1, this.zoom) ** 1.3);
-    let out = 0;
+    let out = 0; const part = this.closer.part, half = part ? v.set(...part.mid).applyMatrix4(this.rig.matrixWorld).z : 0;
     for (const m of this.marked) {
       if (!m.w) { m.w = m.el.offsetWidth; m.h = m.el.offsetHeight; }
-      v.copy(this.where(m.hub)).applyMatrix4(this.rig.matrixWorld); const deep = v.z; v.project(this.cam);
+      v.copy(this.where(m.hub)).applyMatrix4(this.rig.matrixWorld); const deep = v.z - half; v.project(this.cam);
       const x = (v.x * 0.5 + 0.5) * w, y = (0.5 - v.y * 0.5) * h, mid = (w + e.l - e.r) / 2;
       // It stands beside the point, on the outside. In the middle it stays on the side it is on, so it never jumps back and forth.
       if (Math.abs(x - mid) > 40) m.side = x < mid ? -1 : 1;
       m.at = (m.at ?? (m.side < 0 ? 1 : 0)) + ((m.side < 0 ? 1 : 0) - (m.at ?? 0)) * (1 - Math.exp(-dt * 6));
       const x0 = x + 9 - m.at * (m.w + 18), y0 = y - m.h / 2, gap = m.seen > 0 ? 3 : 9, there = ts[m.hub] <= this.until && this.lit[m.hub] >= 0.5;
-      const ok = !!m.name && there && out < room + (m.seen > 0 ? 2 : 0) && x0 > e.l + 4 && x0 + m.w < w - e.r - 4 && y0 > 58 && y0 + m.h < h - 24 && !taken.some((q) => x0 < q[2] + gap && x0 + m.w + gap > q[0] && y0 < q[3] + gap && y0 + m.h + gap > q[1]);
+      const ok = !!m.name && there && (!this.closer.part || this.zones?.[m.hub] === this.closer.part.zone) && out < room + (m.seen > 0 ? 2 : 0) && x0 > e.l + 4 && x0 + m.w < w - e.r - 4 && y0 > 58 && y0 + m.h < h - 24 && !taken.some((q) => x0 < q[2] + gap && x0 + m.w + gap > q[0] && y0 < q[3] + gap && y0 + m.h + gap > q[1]);
       if (ok) { taken.push([x0, y0, x0 + m.w, y0 + m.h]); out++; }
       const far = deep < (m.far ? 0.12 : -0.02); if (far !== m.far) { m.far = far; m.el.classList.toggle("far", far); }
       const seen = !ok ? 0 : this.hot ? 0.25 : 1;
-      if (seen !== m.seen) { m.seen = seen; m.el.style.opacity = String(seen); m.el.style.pointerEvents = seen ? "" : "none"; }
+      this.unfold(m, seen, m.at, dt);
       m.x = x0; m.y = y0; m.el.style.transform = `translate(${x0.toFixed(1)}px, ${y0.toFixed(1)}px)`;
     }
   }
   private topics: [name: string, ids: number[]][] = [];
+  /** A name opens out of its dot and closes back into it. Several at once come one after another. `from` is the side its dot is on: 0 left, 1 right. */
+  private unfold(n: Unfolds, seen: number, from: number, dt: number) {
+    if (seen !== n.seen) { if (seen > 0 && !((n.here ?? 0) > 0)) { n.wait = this.calm ? 0 : Math.min(0.45, 0.03 * this.coming++); n.level = seen; } n.seen = seen; n.el.style.pointerEvents = seen ? "" : "none"; }
+    const was = n.here ?? 0, level = n.level ?? 0;
+    if (seen > 0 && (n.wait ?? 0) > 0) { n.wait! -= dt; this.waiting++; }
+    else n.here = this.calm ? (seen ? 1 : 0) : Math.max(0, Math.min(1, was + (seen > 0 ? dt / 0.42 : -dt / 0.18)));
+    if (seen > 0) n.level = this.calm || Math.abs(seen - level) < 0.01 ? seen : level + (seen - level) * (1 - Math.exp(-dt * 10));
+    if (n.here === was && n.level === level && n.drawn) return;
+    n.drawn = true; const k = 1 - (1 - n.here!) ** 3, shut = ((1 - k) * 100).toFixed(1);
+    n.el.style.opacity = String(Math.round(k * n.level! * 100) / 100);
+    n.el.style.clipPath = n.here! >= 1 ? "" : from <= 0.25 ? `inset(-4px ${shut}% -4px -4px)` : from >= 0.75 ? `inset(-4px -4px -4px ${shut}%)` : `inset(-4px ${((1 - k) * 50).toFixed(1)}%)`;
+  }
+  /** How many names are waiting for their turn. */
+  private coming = 0; private waiting = 0;
+  /** Names of a picture that is gone go out where they are. */
+  private farewell(box: HTMLElement) {
+    if (!this.calm && box.style.visibility !== "hidden") for (const el of [...box.children] as HTMLElement[]) {
+      if (!(+el.style.opacity > 0.02) || el.classList.contains("gone")) continue;
+      const last = el.cloneNode(true) as HTMLElement; last.classList.remove("live"); last.classList.add("gone"); last.style.pointerEvents = "none"; box.after(last);
+      const lid = document.createElement("div"); lid.className = box.className; lid.style.opacity = box.style.opacity; lid.style.pointerEvents = "none"; last.replaceWith(lid); lid.append(last);
+      last.animate([{ opacity: last.style.opacity }, { opacity: 0 }], { duration: 200, easing: "ease-out", fill: "forwards" }).finished.catch(() => {}).then(() => lid.remove());
+    }
+    box.replaceChildren();
+  }
   /** The topics on screen, and the entry each of them hangs on. */
   private knot: { name: string; hub: number; own: number[] }[] = [];
   setTopics(list: [name: string, ids: number[]][]) { const same = (t: typeof list) => t.map(([n, ids]) => n + ids.length + ids[0]).join(); if (same(list) !== same(this.topics)) { this.topics = list; this.spun = ""; this.spinning = ""; } }
@@ -1599,9 +1698,9 @@ export class BrainScene {
     // Every topic hangs on one of its entries, and from there a strand goes out to each of the others.
     let fans = 0; this.knot = [];
     if (!flat && this.topics.length) {
-      const brain = this.look.body === "brain", clear = brain ? null : filled(this.body!.dust.n ? this.body!.dust.pos : pos);
+      const brain = this.look.body === "brain", small = this.look.body === "grown" ? 0.27 : 1, clear = brain ? null : filled(this.body!.dust.n ? this.body!.dust.pos : pos);
       const low = trunk ? new Set(within(pos, this.ids.length, trunk).map((x) => x.e)) : null;
-      const lists = this.topics.map(([name, ids]) => ({ name, ids: ids.map((id) => this.at.get(id)).filter((i): i is number => i !== undefined && !rim?.[i] && !low?.has(i)) })).filter((t) => t.ids.length > 2);
+      const lists = this.topics.map(([name, ids]) => ({ name, ids: ids.map((id) => this.at.get(id)).filter((i): i is number => i !== undefined && !rim?.[i] && !low?.has(i) && !(!flat && this.stalk?.[i])) })).filter((t) => t.ids.length > 2);
       // In a whole body a topic keeps to the one organ that holds most of it.
       if (zone) for (const t of lists) {
         const many = new Map<number, number[]>(); for (const i of t.ids) { const z = zone[i]; if (z === BRAIN || z >= HEART) many.set(z, [...many.get(z) ?? [], i]); }
@@ -1615,7 +1714,7 @@ export class BrainScene {
         const own = lists[k].ids.filter((e) => e !== h && !apart(h, e) && (!clear || clear(pos, h, e))); if (own.length < (brain ? 1 : 3)) return;
         const long = own.reduce((a, e) => a + Math.hypot(pos[e * 3] - pos[h * 3], pos[e * 3 + 1] - pos[h * 3 + 1], pos[e * 3 + 2] - pos[h * 3 + 2]), 0);
         // A name where nothing much meets would only be in the way.
-        this.knot.push({ name: brain || long > 0.9 ? lists[k].name : "", hub: h, own: lists[k].ids }); for (const e of own) { pairs.push(h, e); fans++; }
+        this.knot.push({ name: brain || long > (zone?.[h] === BRAIN ? 0.9 * small : 0.9) ? lists[k].name : "", hub: h, own: lists[k].ids }); for (const e of own) { pairs.push(h, e); fans++; }
       });
     }
     const data = this.data, at = (this.geo.getAttribute(flat ? "alt" : "to").array as Float32Array).slice(), sharp = this.look.linkStyle === "lightning", under = !flat && this.body?.gaps ? this.body.floor ?? this.body.dust.pos : null, plain = !flat && this.look.body === "brain";
@@ -1640,6 +1739,7 @@ export class BrainScene {
     // With every colour in the picture at once a mere turn would not show, so they also gather around a hue that wanders.
     if (on && !u.uAway.value) { u.uTurn.value = (u.uTurn.value + (dt * l.shift * 2 * Math.PI) / 75) % (2 * Math.PI); u.uLean.value = (u.uLean.value + (dt * l.shift * 2 * Math.PI) / 40) % (2 * Math.PI); }
     u.uTurned.value = Math.max(0, Math.min(1, u.uTurned.value + (on ? dt : -dt) / 1.5, 1 - u.uMix.value * 1.6));
+    u.uHead.value = l.body === "grown" ? 1 : 0;
     u.uFold.value += ((l.body === "brain" || l.body === "grown" || l.body === "nerves" ? 1 : 0) - u.uFold.value) * (1 - Math.exp(-dt * 5));
     // The key beside it goes along.
     if (now - this.turnedAt < 200) return;
@@ -1663,13 +1763,13 @@ export class BrainScene {
   /** What was built for the last way down, for the way back. */
   private sown: { of: Body; key: string; stops: Sheet[] } | null = null;
   /** Begins one, with everything as it is in the window now. `here` is where the entries are there. */
-  private leave(dir: 1 | -1, to: Body, into: BodyPart | null, here: Map<number, RGB>, all: Body, ink: (w: number) => RGB): Map<number, RGB> {
-    const small = dir > 0 ? this.look.body : this.shown, trip = JOURNEYS[small] ?? { deep: 5, secs: 2.4, real: 0.05, stops: [] }, c = this.closer, part = c.part, half = this.dive ? 1 - c.spent : 0, aim0 = this.dive?.aim, kept = this.dive?.trip === trip && this.sown ? this.dive.deep : 0;
+  private leave(dir: 1 | -1, to: Body, into: BodyPart | null, here: Map<number, RGB>, all: Body, ink: (w: number) => RGB, hop?: Journey): Map<number, RGB> {
+    const small = dir > 0 ? this.look.body : this.shown, trip = hop ?? JOURNEYS[small] ?? { deep: 5, secs: 2.4, real: 0.05, stops: [] }, c = this.closer, part = c.part, half = this.dive ? 1 - c.spent : 0, aim0 = this.dive?.aim, kept = this.dive?.trip === trip && this.sown ? this.dive.deep : 0;
     this.surface(); if (this.calm) { c.drop(0.01); return here; }
     // The cells already have the colours of the organ you come back to.
     if (dir < 0) this.owns = ink;
     const fine = part ? c.yield() : null, u = this.uni, held = <T,>(v: T) => ({ value: v }), size = part ? c.stands.s : 1, m = part ? c.stands.m : [0, 0, 0];
-    const own = { ...u, uShow: held(u.uShow.value), uPour: held(1), uHotPart: held(-9), uPart: held(part ? u.uPart.value : -9), uPartOn: held(part ? 1 : 0), uDetail: held(fine ? 1 : 0), uSelf: held(fine ? 1 : 0), uLift: held(u.uLift.value), uTwBy: held(u.uTwBy.value), uSome: held(2) };
+    const own = { ...u, uShow: held(u.uShow.value), uPour: held(1), uKin: held(-1), uLess: held(0), uFromS: held(1), uFromO: held(new THREE.Vector3()), uFromR: held(new THREE.Matrix3()), uHotPart: held(-9), uPart: held(part ? u.uPart.value : -9), uPartOn: held(part ? 1 : 0), uDetail: held(fine ? 1 : 0), uSelf: held(fine ? 1 : 0), uLift: held(u.uLift.value), uTwBy: held(u.uTwBy.value), uArmOn: held(part ? 1 : 0), uSwing: held(u.uSwing.value.clone()), uSome: held(2), uJoint: held(u.uJoint.value.map((m) => m.clone())), uBall: held(u.uBall.value.clone()), uLid: held(u.uLid.value.clone()) };
     const points = new THREE.Points(fine?.geometry ?? this.dust.geometry, new THREE.ShaderMaterial({ uniforms: own, vertexShader: DUST, fragmentShader: DUST_FILL, transparent: true, depthWrite: false })), hold = new THREE.Group();
     const skin = this.dust.geometry.getAttribute("own"), paint = skin ? (skin.array as Uint8Array) : null, zones = this.dust.geometry.getAttribute("zone");
     if (!fine) this.dust.geometry = new THREE.BufferGeometry();
@@ -1688,7 +1788,10 @@ export class BrainScene {
     // What comes already stands the way it will, and what goes keeps the way it stood.
     const from = this.rig.quaternion.clone(), end = new THREE.Quaternion().setFromEuler(new THREE.Euler(into ? 0.04 : 0.1, into ? Closer.front(into) : this.front0(), 0, "XYZ")), turn = end.clone().invert().multiply(from), v = new THREE.Vector3();
     let aim: V = [0, 0, 0], deep = kept || trip.deep; const laid: Laid[] = [];
-    if (trip.stops.length || trip.deep > 2) {
+    if (trip.place) {
+      const p = into ?? part, k = into ? c.sizeOf(into) : size, a = into ? into.mid.map((x) => x * k) : m, q = p ? toBody(toReal(PARTS[p.zone].model!, trip.place), p.zone === SKULL) : trip.place;
+      const h = (p && all.heart) || [0, 0, 0]; aim = [(q[0] - h[0]) * k - a[0], (q[1] - h[1]) * k - a[1], (q[2] - h[2]) * k - a[2]];
+    } else if (trip.stops.length || trip.deep > 2) {
       const way = dir > 0 ? from : end, tip = (p: V): V => { v.set(p[0], p[1], p[2]).applyQuaternion(way); return [v.x, v.y, v.z]; };
       // The specks of the organ, and how each of them stands in front of you.
       let src: Parameters<typeof seeds>[0], put: (p: V) => V, turned = tip, only: ((i: number) => boolean) | undefined;
@@ -1709,7 +1812,7 @@ export class BrainScene {
         const z = all.zone, k = into ? c.sizeOf(into) : size, a = into ? into.mid.map((x) => x * k) : m, own = new Uint8Array(all.n * 3); for (let i = 0; i < all.n; i++) if (z[i] === wanted) own.set(ink(i), i * 3);
         src = { n: all.n, pos: all.pos, own }; only = (i) => z[i] === wanted; put = (p) => tip([p[0] * k - a[0], p[1] * k - a[1], p[2] * k - a[2]]);
       }
-      const seen: V = aim0 ? tip(aim0) : spot(src.pos, src.n, put, trip.at, only, trip.hollow ? 0 : 1);
+      const seen: V = aim0 ? tip(aim0) : spot(src.pos, src.n, put, trip.at, only);
       if (aim0) aim = aim0; else { v.set(...seen).applyQuaternion(way.clone().invert()); aim = [v.x, v.y, v.z]; }
       if (trip.stops.length && !kept) {
         const most = window.dotmindPhone ? 7000 : 16000, stand = dir > 0 ? end : from; let s = seeds(src, put, turned, seen, { finest: trip.stops[0].apart / 260, most, only }); deep = 1;
@@ -1721,13 +1824,28 @@ export class BrainScene {
         });
       }
     }
-    const d: Dive = { points, inner, glow: inner ? (inner.material as THREE.ShaderMaterial).uniforms.uOn.value : 0, hold, own, dir, size, show: Math.max(0.6, u.uShow.value), trip, deep, m: m as V, aim, turn, near: new THREE.Group(), stops: [], wide: (into ? WIDTH[into.key] : part && WIDTH[part.key]) || 0.2 };
+    const d: Dive = { points, inner, glow: inner ? (inner.material as THREE.ShaderMaterial).uniforms.uOn.value : 0, hold, own, dir, size, show: Math.max(0.6, u.uShow.value), trip, deep, m: m as V, aim, turn, near: new THREE.Group(), stops: [], wide: (into ? WIDTH[into.key] : part && WIDTH[part.key]) || trip.wide || 0.2 };
+    if (trip.face) d.sway = { from: dir > 0 ? from.clone() : end.clone(), to: new THREE.Quaternion().setFromEuler(new THREE.Euler(trip.face[0], trip.face[1], 0, "XYZ")), end: end.clone().invert(), turn: turn.clone() };
     this.dive = d; this.outside.add(hold); this.scene.add(d.near); this.strewn = laid; const secs = trip.stops.length ? lasts(deep) : trip.secs;
     if (into) c.jump(into, to, this.dye, secs); else c.drop(secs);
-    c.since(half); if (this.raf) sounds.play(dir > 0 ? "down" : "up", { secs, from: half * SOUNDS.down.lasts });
+    c.since(half); if (this.raf) if (hop) sounds.play(dir > 0 ? "into" : "out", { secs: secs * 0.85 }); else sounds.play(dir > 0 ? "down" : "up", { secs, from: half * SOUNDS.down.lasts });
     if (dir < 0 && this.body) this.sow(d, small, this.body, paint, from);
     // From here on they are counted in how what comes is turned.
     return new Map([...here].map(([id, p]) => { v.set(...p).applyQuaternion(turn); return [id, [v.x, v.y, v.z] as RGB]; }));
+  }
+  private sprouted: { net: ArrayLike<number>; cell: ArrayLike<number>; as: Sprout } | null = null;
+  /** Gives every speck of the nerve cell the place in the network it comes out of, or goes back into. */
+  private bud(d: Dive) {
+    const [net, cell] = d.dir > 0 ? [d.points.geometry, this.dust.geometry] : [this.dust.geometry, d.points.geometry], at = (g: THREE.BufferGeometry, n: string) => g.getAttribute(n)?.array as Float32Array | undefined, a = at(net, "position"), b = at(cell, "position"); if (!a || !b) return;
+    if (this.sprouted?.net !== a || this.sprouted.cell !== b) this.sprouted = { net: a, cell: b, as: sprout(a, b, d.trip.spots!, d.trip.at0 ?? 0, d.trip.core ?? [0, 0, 0]) };
+    const { own, from, first } = this.sprouted.as, n = from.length, pick = (l: ArrayLike<number> | undefined, out: Float32Array | Uint8Array) => { if (l) for (let i = 0; i < n; i++) for (let c = 0; c < 3; c++) out[i * 3 + c] = l[from[i] * 3 + c]; return out; };
+    // Going down, places are counted in how the network stood. On the way back the frame works that out.
+    const was = pick(a, new Float32Array(n * 3)) as Float32Array, face = pick(at(net, "face"), new Float32Array(n * 3)) as Float32Array, speck = at(net, "speck")!, seed = new Float32Array(n * 2), v = new THREE.Vector3();
+    if (d.dir > 0) for (const l of [was, face]) for (let i = 0; i < n; i++) { v.set(l[i * 3], l[i * 3 + 1], l[i * 3 + 2]).applyQuaternion(d.turn); l[i * 3] = v.x; l[i * 3 + 1] = v.y; l[i * 3 + 2] = v.z; }
+    for (let i = 0; i < n; i++) { seed[i * 2] = first[i]; seed[i * 2 + 1] = speck[from[i] * 3 + 2]; }
+    cell.setAttribute("wasAt", new THREE.BufferAttribute(was, 3)); cell.setAttribute("wasFace", new THREE.BufferAttribute(face, 3)); cell.setAttribute("seed", new THREE.BufferAttribute(seed, 2)); cell.setAttribute("wasOwn", new THREE.BufferAttribute(pick(at(net, "own"), new Uint8Array(n * 3)), 3, true));
+    net.setAttribute("zone", new THREE.BufferAttribute(Float32Array.from(own, (o) => (o ? -3 : -2)), 1));
+    d.kin = true;
   }
   private strewn: Laid[] = [];
   /** The cells for a way down, or the ones that are still there from it, each where a speck was. */
@@ -1760,18 +1878,20 @@ export class BrainScene {
   private fall(d: Dive, flat: number) {
     const u = this.uni, w = this.closer.way, { deep, stops } = d, all = Math.log(deep);
     // Everything grows at the same pace, as many times a second at the start as at the end. `cell` and `organ` are how large those two are drawn.
-    const cell = Math.exp(all * (d.dir > 0 ? w - 1 : -w)), organ = cell * deep, long = d.trip.stops.length > 0;
+    const cell = Math.exp(all * (d.dir > 0 ? w - 1 : -w)), organ = cell * deep, big = organ ** (d.trip.rush ?? 1), long = d.trip.stops.length > 0;
     // Next to an organ of nearly the same size there is no time to lose: the two overlap all the way.
     const near = deep < 3, thick = 1 - (long ? between(organ, 2.2, 10) : near ? between(organ, deep ** 0.3, deep ** 0.95) : between(organ, 1 + (deep - 1) * 0.3, deep * 0.9)), seen = long ? between(cell, 0.3, 0.8) : near ? between(organ, deep ** 0.08, deep ** 0.7) : between(organ, 1 + (deep - 1) * 0.06, deep * 0.5), sees = Math.max(0, 1 - flat * 2.4) * (1 - u.uAlone.value);
-    const leaves = d.dir > 0 ? thick : seen, comes = d.dir > 0 ? seen : thick, out = d.dir > 0 ? organ : cell, into = d.dir > 0 ? cell : organ;
-    d.own.uShow.value = d.show * leaves; d.points.visible = leaves > 0.004;
+    const leaves = d.dir > 0 ? thick : seen, comes = d.dir > 0 ? seen : thick, out = d.dir > 0 ? big : cell, into = d.dir > 0 ? cell : big;
+    // The nerve cell was one of the network all along, so it is there from the first moment to the last.
+    const grows = d.kin ? (d.dir > 0 ? this.uni : d.own) : null, stays = d.kin ? (d.dir > 0 ? d.own : this.uni) : null;
+    d.own.uShow.value = d.show * (grows === d.own ? 1 : leaves); d.points.visible = d.own.uShow.value > 0.004;
     if (d.inner) { (d.inner.material as THREE.ShaderMaterial).uniforms.uOn.value = d.glow * leaves; d.inner.visible = leaves > 0.004; }
-    u.uShow.value = sees * comes;
+    u.uShow.value = sees * (grows === u ? 1 : comes);
     // The one in the middle has as many specks as its neighbours, until it is all there is.
     const some = long ? 1.05 * cell * cell : 2; if (d.dir > 0) { u.uSome.value = some; d.own.uSome.value = 2; } else { d.own.uSome.value = some; u.uSome.value = 2; } u.uCome.value = long ? d.dir * cell : 1;
     // First the spot you go down to comes to the middle.
-    const f = between(organ, 1, Math.min(6, deep * 0.8)), a = d.aim;
-    d.f = f; d.organ = organ; const g = d.dir > 0 ? f : 0; d.hold.position.set(-(d.m[0] + a[0] * g) / d.size, -(d.m[1] + a[1] * g) / d.size, -(d.m[2] + a[2] * g) / d.size); this.outside.scale.setScalar(d.size * out);
+    const f = between(organ, 1, d.trip.place && near ? deep : Math.min(6, deep * 0.8)), a = d.aim;
+    d.f = f; d.organ = big; const g = d.dir > 0 ? f : 0; d.hold.position.set(-(d.m[0] + a[0] * g) / d.size, -(d.m[1] + a[1] * g) / d.size, -(d.m[2] + a[2] * g) / d.size); this.outside.scale.setScalar(d.size * out);
     stops.forEach((s, i) => {
       // `from` is how large what it grows out of is drawn.
       const z = cell * s.size, from = z * s.grew; s.uni.uZoom.value = z; s.points.scale.setScalar(z);
@@ -1782,13 +1902,14 @@ export class BrainScene {
       s.uni.uMid.value = s.last ? 1 - seen : 1; s.points.visible = n > 0 && s.uni.uShow.value > 0.004;
     });
     const m = long ? between(organ, 1.3, 11) : Math.min(1, Math.log(organ) / Math.log(Math.min(22, deep))); u.uMove.value = d.dir > 0 ? m : 1 - m; d.out = out;
+    if (grows && stays) { grows.uKin.value = m; stays.uLess.value = 1; }
     return into;
   }
   /** What leaves is drawn on its own, turned like the rest but not zoomed with it. */
   private outside = new THREE.Group();
   private surface() {
     const d = this.dive; if (!d) return; this.outside.remove(d.hold); d.near.removeFromParent(); for (const p of [d.points, d.inner]) if (p) { p.geometry.dispose(); (p.material as THREE.Material).dispose(); } this.dive = null;
-    this.uni.uFromS.value = 1; this.uni.uFromO.value.set(0, 0, 0); this.uni.uMove.value = 1; this.uni.uSome.value = 2; this.uni.uCome.value = 1; this.nerveIn = 1;
+    this.uni.uFromS.value = 1; this.uni.uFromO.value.set(0, 0, 0); this.uni.uFromR.value.identity(); this.uni.uMove.value = 1; this.uni.uSome.value = 2; this.uni.uCome.value = 1; this.uni.uKin.value = -1; this.uni.uLess.value = 0; this.nerveIn = 1;
   }
   /** How long things are in the window, while you are down among the cells. */
   private ruler = document.createElement("div"); private ruled = ""; private shown: BodyName = "brain";
@@ -1818,12 +1939,13 @@ export class BrainScene {
     if (this.mixGoal < 0.5 && !this.flight && !this.calm) this.sweep(this.front0(), 0.1); else { this.faced = null; if (this.mixGoal < 0.5) this.goal = [this.front0(), 0.1]; }
   }
   /** Goes up close to one part of the body, or back out. */
-  setPart(key: string | null) {
+  setPart(key: string | null, still = false) {
     this.openKey = key;
     const p = this.look.body === "grown" ? partOf(this.body, key) : null, was = this.closer.goal;
     if (was?.key === p?.key && (!p || was === p)) return;
     this.closer.go(p, this.body, this.dye);
     if (was?.key === p?.key) return;
+    if (!still && !this.calm && this.raf && !this.dive && this.look.body === "grown" && this.mixGoal < 0.5) sounds.play(!p ? "out" : this.closer.part && this.closer.part.key !== p.key ? "across" : "into", { secs: !p ? 1.3 : this.closer.part && this.closer.part.key !== p.key ? 1.1 : 1.55 });
     this.over = this.aim = null; this.tie(null);
     // What the part is made of is read ahead, so looking closer starts without a wait.
     if (p) window.setTimeout(() => { if (this.openKey === key && !this.ended) for (const b of SMALLER[key!] ?? []) for (const s of JOURNEYS[b]?.stops ?? []) { if (s.of !== b && !ready(s.of)) fetchScan(s.of).catch(() => undefined); } }, 2200);
@@ -2008,6 +2130,7 @@ export class BrainScene {
     const g = this.geo, k = this.uni.uMix.value, s = this.uni.uSplit.value;
     const to = g.getAttribute("to").array, alt = g.getAttribute("alt").array, ap = g.getAttribute("apart").array, fan = g.getAttribute("fan").array, wide = this.uni.uFan.value;
     const p = [0, 1, 2].map((c) => (to[i * 3 + c] + ap[i * 3 + c] * s) * (1 - k) + (alt[i * 3 + c] + (c < 2 ? fan[i * 3 + c] * wide : 0)) * k) as RGB;
+    const bone = this.joints?.[i] ?? STILL; if (k < 0.5 && bone !== STILL) return this.limbs.of(bone, p);
     const v = new THREE.Vector3(...(k < 0.5 && this.zones?.[i] === this.closer.part?.zone ? this.closer.turned(p) : p));
     if (this.zones && k < 1 && this.closer.burst.clock > 0) { const o = this.closer.burst.of(this.zones[i], ...p); v.x += o[0] * (1 - k); v.y += o[1] * (1 - k); v.z += o[2] * (1 - k); }
     return v;
@@ -2030,10 +2153,14 @@ export class BrainScene {
     this.back = this.zoom <= 1 && s.d < p.from * 0.9;
     this.pinch = { ...s, from: p.from };
   }
+  /** Half the height and half the width of what is showing. */
+  private extent: [number, number] = [1.1, 1.1];
   private shift(dx: number, dy: number) {
     if (this.mixGoal > 0.5 && !this.solid()) { const px = TALL / this.size.h / this.zoom; this.panX += dx * px; this.panY -= dy * px; return; }
     const px = (this.cam.position.z * TALL) / VIEW / this.size.h;
-    this.at0.add(new THREE.Vector3(-dx * px, dy * px, 0).applyQuaternion(this.rig.quaternion.clone().invert())).clampLength(0, 1.1);
+    this.at0.add(new THREE.Vector3(-dx * px, dy * px, 0).applyQuaternion(this.rig.quaternion.clone().invert()));
+    // As far as the shape goes, so its head and its feet can both be brought to the middle.
+    const [up, out] = this.extent, a = this.at0, r = Math.hypot(a.x, a.z), far = Math.max(1.1, out); a.y = Math.max(-up, Math.min(up, a.y)); if (r > far) { a.x *= far / r; a.z *= far / r; }
     this.back = false; this.rest = 0; this.goal = null;
   }
 
@@ -2054,6 +2181,7 @@ export class BrainScene {
     if (this.flight) { this.flight.press = [e.clientX, e.clientY]; return; }
     if (this.dive) { this.closer.hurry = true; return; }
     if (e.button > 2) return;
+    if (e.button === 0 && this.take(e)) return;
     this.down = { x: e.clientX, y: e.clientY, moved: false, slide: e.button > 0 };
     this.spin = this.tilt = 0;
     this.canvas.setPointerCapture(e.pointerId);
@@ -2076,16 +2204,20 @@ export class BrainScene {
     const x = e.clientX - box.left, y = e.clientY - box.top;
     if (this.mouse?.x !== x || this.mouse.y !== y) this.pointedAt = performance.now();
     this.mouse = { x, y };
+    if (this.limbs.held >= 0) { this.pull(x, y); return; }
     if (!this.down) return;
     const dx = e.clientX - this.down.x, dy = e.clientY - this.down.y;
     if (!this.down.moved && Math.hypot(dx, dy) < (this.touch ? 10 : 4)) return;
     this.down = { ...this.down, x: e.clientX, y: e.clientY, moved: true }; this.hot = null; this.mark(null);
     const now = performance.now(), gap = Math.max(4, Math.min(60, now - this.movedAt)) / 1000;
     this.movedAt = now;
+    const laid0 = this.mixGoal > 0.5;
     // A flat drawing is moved, a solid one is turned.
     if (this.down.slide || (this.mixGoal > 0.5 && !this.solid())) { this.shift(dx, dy); return; }
     // Turns a second, smoothed and capped, so letting go only glides a little whatever the screen's speed.
     const ease = (was: number, now: number) => Math.max(-1.6, Math.min(1.6, was * 0.6 + now * 0.4));
+    // A finger is what the eye looks at. The mouse can still turn it.
+    if (this.look.follow && this.look.body === "eye" && !laid0 && this.touch) return;
     this.spin = ease(this.spin, (dx * 0.0055) / gap);
     this.tilt = ease(this.tilt, (dy * 0.004) / gap);
     this.yaw += dx * 0.0055;
@@ -2095,7 +2227,7 @@ export class BrainScene {
   };
   private onDrop = (e?: PointerEvent) => {
     if (e?.pointerType === "touch" && this.lift(e)) return;
-    this.down = null; this.labels.classList.remove("held");
+    this.down = null; this.limbs.held = -1; this.labels.classList.remove("held");
     if (this.touch) this.mouse = null;
   };
   /** One finger gone. Says whether another is still there to carry on with. */
@@ -2135,6 +2267,56 @@ export class BrainScene {
     this.onDrop();
   };
   private onLeave = () => { this.mouse = null; };
+  /** Where the mouse or the finger is, also over a menu, for the eye. */
+  private gazed: { x: number; y: number } | null = null;
+  private onGaze = (e: PointerEvent) => { this.gazed = { x: e.clientX, y: e.clientY }; };
+  private onAway = (e: PointerEvent) => { if (e.pointerType === "touch" || (e.type === "pointerout" && !e.relatedTarget)) this.gazed = null; };
+  /** Whether the eye is showing and free to look about. Turned by hand it stays that way for a moment. */
+  private looking() { return this.look.follow && this.look.body === "eye" && this.mixGoal < 0.5 && !this.flight && !this.dive && !this.reel; }
+  /** Which bone each entry is on, on the skeleton and the eye. */
+  private joints: Uint8Array | undefined; private limbs = new Limbs(this.uni);
+  /** The points on the skeleton you can take hold of. */
+  private grips = document.createElement("div"); private grabs: { x: number; y: number; el: HTMLElement }[] = []; private near0 = -1; private hold = { z: 0, dx: 0, dy: 0 };
+  private gripping() { const u = this.uni; return this.look.grab && !!this.joints && this.look.body === "skeleton" && this.mixGoal < 0.5 && u.uMix.value < 0.02 && u.uSplit.value < 0.02 && u.uMove.value > 0.97 && u.uGrow.value >= 1 && !this.dive && !this.flight && !this.reel; }
+  private gripAt(x: number, y: number) { let best = -1, low = this.touch ? 30 : 15; this.grabs.forEach((s, i) => { const d = Math.hypot(s.x - x, s.y - y); if (d < low) { low = d; best = i; } }); return best; }
+  /** Takes hold of a point under the pointer. The bone keeps its distance from you while it is dragged. */
+  private take(e: PointerEvent) {
+    const box = this.canvas.getBoundingClientRect(), x = e.clientX - box.left, y = e.clientY - box.top;
+    if (this.look.body === "eye" && this.look.blink && this.joints && !this.calm) { const p = new THREE.Vector3(0, 0, 0.62), q = new THREE.Vector3(0, 0.6, 0.62); for (const v of [p, q]) v.applyMatrix4(this.rig.matrixWorld).project(this.cam); if (Math.hypot((p.x * 0.5 + 0.5) * this.size.w - x, (0.5 - p.y * 0.5) * this.size.h - y) < Math.abs(q.y - p.y) * 0.5 * this.size.h) this.limbs.blink(performance.now()); }
+    if (!this.gripping()) return false;
+    const i = this.gripAt(x, y); if (i < 0) return false;
+    this.limbs.held = i; this.hold = { z: this.limbs.spot(i).applyMatrix4(this.rig.matrixWorld).applyMatrix4(this.cam.matrixWorldInverse).z, dx: this.grabs[i].x - x, dy: this.grabs[i].y - y };
+    this.down = { x: e.clientX, y: e.clientY, moved: true, slide: false }; this.spin = this.tilt = 0; this.hot = null; this.mark(null); this.canvas.setPointerCapture(e.pointerId); this.heldAt = performance.now(); this.pull(x, y); return true;
+  }
+  private pull(x: number, y: number) {
+    const v = new THREE.Vector3(((x + this.hold.dx) / this.size.w) * 2 - 1, 1 - ((y + this.hold.dy) / this.size.h) * 2, 0.5).applyMatrix4(this.cam.projectionMatrixInverse); v.multiplyScalar(this.hold.z / v.z);
+    this.limbs.drag(v.applyMatrix4(this.cam.matrixWorld).applyMatrix4(this.rig.matrixWorld.clone().invert()));
+  }
+  private showGrips() {
+    const on = this.gripping(); this.grips.classList.toggle("on", on); if (!on) { this.near0 = -1; if (!this.grabs.length) return; }
+    if (!this.grabs.length) this.grabs = HOLDS.map(() => { const el = document.createElement("i"); this.grips.append(el); return { x: 0, y: 0, el }; });
+    const m = this.mouse; this.near0 = !on ? -1 : this.limbs.held >= 0 ? this.limbs.held : m && !this.down && !this.touch ? this.gripAt(m.x, m.y) : -1;
+    this.grabs.forEach((s, i) => { const v = this.limbs.spot(i).applyMatrix4(this.rig.matrixWorld).project(this.cam); s.x = (v.x * 0.5 + 0.5) * this.size.w; s.y = (0.5 - v.y * 0.5) * this.size.h; s.el.style.transform = `translate(${s.x.toFixed(1)}px, ${s.y.toFixed(1)}px)`; s.el.className = i === this.limbs.held ? "held" : i === this.near0 ? "near" : ""; });
+  }
+  /** The eye turns its ball to where the mouse is, and what is round it stands still. */
+  private alive(dt: number, now: number) {
+    const u = this.uni, l = this.look; if (!this.joints) return;
+    if (l.body !== "eye") { this.limbs.bones(dt); return; }
+    let to: THREE.Vector3 | null = null;
+    if (this.looking()) {
+      const g = this.gazed, back = this.rig.quaternion.clone().invert(); to = new THREE.Vector3(0, 0, 1);
+      if (g) { const box = this.canvas.getBoundingClientRect(), p = new THREE.Vector3(0, 0, 0.62).applyMatrix4(this.rig.matrixWorld).project(this.cam); to.set(g.x - box.left - (p.x * 0.5 + 0.5) * this.size.w, (0.5 - p.y * 0.5) * this.size.h - (g.y - box.top), this.size.h * 0.5); }
+      to.applyQuaternion(back);
+    }
+    this.limbs.eye(dt, now, to, l.blink && !this.calm && u.uMix.value < 0.02 && u.uMove.value > 0.97, brightness(u.uPage.value.toArray()));
+  }
+  /** How much faster the heart beats on the day that is showing. */
+  private rushed = 1; private daily: { of: ArrayLike<number>; many: Map<number, number>; usual: number } | null = null;
+  private hurry(dt: number) {
+    const ts = this.data?.ts; if (!this.look.busy || !ts?.length) { this.rushed += (1 - this.rushed) * Math.min(1, dt); return this.rushed; }
+    if (this.daily?.of !== ts) this.daily = { of: ts, ...days(ts, dayOf) };
+    const goal = rush(this.daily.many.get(dayOf(Math.min(Date.now(), this.until))) ?? 0, this.daily.usual); this.rushed += (goal - this.rushed) * Math.min(1, dt * 1.2); return this.rushed;
+  }
   private onWheel = (e: WheelEvent) => {
     e.preventDefault();
     if (this.flight) { this.flight.pace = Math.max(0.25, Math.min(6, this.flight.pace * Math.exp(-e.deltaY * 0.0015))); return; }
@@ -2214,7 +2396,7 @@ export class BrainScene {
   private forming() { const u = this.uni, due = this.look.body !== this.dressed && performance.now() - this.wished < 5000; return due || !!this.dive || u.uMove.value < 1 || u.uPour.value < 1 || u.uSwap.value < 1 || u.uGrow.value < 1 || Math.abs(this.mixGoal - u.uMix.value) > 0.02 || Math.abs(this.splitGoal - u.uSplit.value) > 0.02; }
   private find(): number | null {
     if (this.forming() || !this.mouse || (this.down && this.down.moved) || !this.ids.length || this.overview()) return null;
-    const turns = this.uni.uTwBy.value !== 0;
+    const turns = this.uni.uTwBy.value !== 0, poses = this.joints && this.uni.uMix.value < 0.5 && (this.limbs.moving || this.look.body === "eye") ? this.joints : null;
     const m = new THREE.Matrix4().multiplyMatrices(this.cam.projectionMatrix, this.cam.matrixWorldInverse).multiply(this.rig.matrixWorld).elements;
     const g = this.geo, to = g.getAttribute("to").array, alt = g.getAttribute("alt").array, ap = g.getAttribute("apart").array, part = g.getAttribute("part").array, fan = g.getAttribute("fan").array, fans = this.uni.uFan.value * this.uni.uMix.value;
     const k = this.uni.uMix.value, s = this.uni.uSplit.value * (1 - k), j = 1 - k;
@@ -2229,6 +2411,7 @@ export class BrainScene {
       if (body) { x = to[a] * j; y = to[a + 1] * j; z = to[a + 2] * j; }
       if (split) { x += ap[a] * s; y += ap[a + 1] * s; z += ap[a + 2] * s; }
       if (laid) { x += alt[a] * k; y += alt[a + 1] * k; z += alt[a + 2] * k; if (fans) { x += fan[a] * fans; y += fan[a + 1] * fans; } }
+      if (poses) { const b = poses[i]; if (b !== STILL) { const e = this.uni.uJoint.value[b].elements, X = x, Y = y, Z = z; x = e[0] * X + e[4] * Y + e[8] * Z + e[12]; y = e[1] * X + e[5] * Y + e[9] * Z + e[13]; z = e[2] * X + e[6] * Y + e[10] * Z + e[14]; } }
       const x0 = x, y0 = y, z0 = z; if (turns) [x, y, z] = this.closer.turned([x, y, z]);
       const o = off && zones ? off.of(zones[i], x0, y0, z0) : null; if (o) { x += o[0] * j; y += o[1] * j; z += o[2] * j; }
       let w = m[3] * x + m[7] * y + m[11] * z + m[15];
@@ -2454,7 +2637,7 @@ export class BrainScene {
     const inside = this.closer.part?.key, sends = this.pulses() && !this.dive && (!inside || inside === "brain" || inside === "spine") ? 1 : 0;
     u.uBeat.value = u.uBeatOn.value += (sends - u.uBeatOn.value) * near(6);
     // The rest between two beats gets shorter when the heart is faster.
-    const secs = 60 / l.heartRate, beats = this.hearts && l.heartbeat && !this.calm && u.uMix.value < 0.5 && !this.dive ? 1 : 0;
+    const secs = 60 / Math.min(190, l.heartRate * this.hurry(dt)), beats = this.hearts && l.heartbeat && !this.calm && u.uMix.value < 0.5 && !this.dive ? 1 : 0;
     this.thumps += (beats - this.thumps) * near(4); this.thump = (this.thump + dt / secs) % 1; u.uThump.value.set(this.thumps * Math.max(0, 1 - 2 * u.uMix.value) * (1 - u.uSplit.value), secs, this.thump * secs);
     // From outside the whole body the heart is further away, and from inside another part it can't be heard.
     this.thud.hear(beats && l.heartSound ? u.uThump.value.x * l.heartLoud * (l.body === "heart" || inside === "heart" ? 1 : inside ? 0 : 0.45) : 0, this.thump * secs, secs, dt);
@@ -2521,16 +2704,16 @@ export class BrainScene {
       if (own && (this.stale || this.staleFor !== own) && (this.sand || this.strings.visible || this.fibres.visible || this.flow.visible)) { const px = own.image.data as Float32Array; for (let i = 0; i < this.lit.length; i++) px[i] = a[i * 3]; own.needsUpdate = true; this.stale = false; this.staleFor = own; }
     }
 
-    const laid = this.mixGoal > 0.5;
+    const laid = this.mixGoal > 0.5, looks = this.looking();
     if (!this.down && !this.flight) {
       // It turns until it is held or a dot is pointed at, then starts again gently from where it was left.
-      const held = this.hot || this.focus || this.grip?.on || (l.ties && this.over !== null);
+      const held = this.hot || this.focus || this.grip?.on || this.limbs.moving || this.near0 >= 0 || (l.ties && this.over !== null);
       this.free += ((held ? 0 : 1) - this.free) * near(held ? 14 : 2.5);
       this.spin *= 1 - near(4.3); this.tilt *= 1 - near(6);
       this.yaw += this.spin * this.free * dt;
       if (this.faced !== null) this.faced += this.spin * this.free * dt;
       this.rest = Math.min(1, this.rest + dt / 3);
-      const pace = this.calm || !l.turning || (laid && !this.layout?.round) ? 0 : dt * 0.085 * l.spin * this.rest ** 2 * this.free;
+      const pace = this.calm || !l.turning || looks || (laid && !this.layout?.round) ? 0 : dt * 0.085 * l.spin * this.rest ** 2 * this.free;
       const face = (goal: number, rate: number) => { const turn = Math.round((this.yaw - goal) / (2 * Math.PI)) * 2 * Math.PI; this.yaw += (goal + turn - this.yaw) * near(rate); };
       if (this.goal) {
         this.rest = 0;
@@ -2549,14 +2732,29 @@ export class BrainScene {
       if (g.zooms) { this.zoom = g.zoom ** (1 - k); this.panX = g.pan[0] * (1 - k); this.panY = g.pan[1] * (1 - k); this.at0.copy(g.at).multiplyScalar(1 - k); }
       if (!this.closer.moving) this.glide = null;
     }
-    this.rig.rotation.set(this.pitch, this.yaw, 0, "XYZ"); this.outside.quaternion.copy(this.rig.quaternion); if (this.dive) { this.outside.quaternion.multiply(this.dive.turn); this.dive.near.quaternion.copy(this.dive.dir > 0 ? this.rig.quaternion : this.outside.quaternion); const { aim: a, f = 0, organ = 1 } = this.dive, by = (1 - f) * organ; this.dive.near.position.set(a[0] * by, a[1] * by, a[2] * by).applyQuaternion(this.dive.dir > 0 ? this.outside.quaternion : this.rig.quaternion); }
+    this.rig.rotation.set(this.pitch, this.yaw, 0, "XYZ"); if (this.dive?.sway) {
+      // The head turns the place you go into towards you, and everything that belongs to it turns along.
+      const d = this.dive, { from, to, end, turn } = d.sway!, q = SWAY.slerpQuaternions(from, to, between(d.organ ?? 1, 1, d.deep * 0.45)).premultiply(end);
+      if (d.dir > 0) d.turn.copy(q); else { this.rig.quaternion.multiply(q); d.turn.copy(q).invert().multiply(turn); }
+      u.uFromR.value.setFromMatrix4(TURNED.makeRotationFromQuaternion(q.copy(turn).invert().premultiply(d.turn)));
+    }
+    this.outside.quaternion.copy(this.rig.quaternion); if (this.dive) { this.outside.quaternion.multiply(this.dive.turn); this.dive.near.quaternion.copy(this.dive.dir > 0 ? this.rig.quaternion : this.outside.quaternion); const { aim: a, f = 0, organ = 1 } = this.dive, by = (1 - f) * organ; this.dive.near.position.set(a[0] * by, a[1] * by, a[2] * by).applyQuaternion(this.dive.dir > 0 ? this.outside.quaternion : this.rig.quaternion); }
     if (this.back) { this.at0.multiplyScalar(1 - near(5)); if (this.at0.length() < 0.001) { this.at0.set(0, 0, 0); this.back = false; } }
     // Up close, the part that is open stands in the middle and as large as a shape of its own.
     this.closer.step(dt, this.calm, this.core, this.body?.cores, !!this.body?.parts?.length); u.uCarry.value = u.uMix.value < 0.5 ? 1 : 0; { const q = u.uHeart.value, on = this.hearts && u.uHeartOf.value > 0, o = this.closer.burst.of(on ? HEART : -1, q.x, q.y, q.z); this.heartAt.value.set(q.x + o[0], q.y + o[1], q.z + o[2], q.w); }
     const grew = this.closer.view(this.middle), open = this.closer.goal; if (this.dive) {
       const d = this.dive, a = d.aim, f = d.f ?? 0, k = grew * deep0, s = (d.out ?? 1) / k; if (d.dir < 0) this.middle.add(TMP.set(a[0] * f, a[1] * f, a[2] * f)); this.middle.multiplyScalar(deep0);
+      // It is where it really lies from the start, not in the middle of the window.
+      const off = d.trip.place ? OFF.set(a[0], a[1], a[2]).multiplyScalar((1 - f) * (d.organ ?? 1)) : null, core = d.trip.core ?? [0, 0, 0], own = (1 - f) * (d.dir > 0 ? deep0 : d.out ?? 1);
+      if (off && d.dir > 0) this.middle.sub(off.applyQuaternion(d.turn).sub(TMP.set(core[0], core[1], core[2]).multiplyScalar(own)));
       // Where the entries come from goes with what leaves.
       TMP.set(0, 0, 0); if (d.dir > 0) TMP.set(a[0] * f, a[1] * f, a[2] * f).applyQuaternion(d.turn); u.uFromS.value = s; u.uFromO.value.copy(this.middle).divideScalar(k).sub(TMP.multiplyScalar(s));
+      if (off && d.dir < 0) { off.sub(TMP.set(core[0], core[1], core[2]).applyQuaternion(d.turn).multiplyScalar(own)); u.uFromO.value.addScaledVector(off, 1 / k); d.hold.position.addScaledVector(off.applyQuaternion(SWAY.copy(d.turn).invert()), 1 / (d.size * (d.out ?? 1))); }
+    }
+    if (this.dive?.kin && this.dive.dir < 0) {
+      // Back into the network: where its cell is, seen from the nerve cell that leaves.
+      const d = this.dive, o = d.own, back = SWAY.setFromRotationMatrix(TURNED.setFromMatrix3(u.uFromR.value)).invert().premultiply(UNDO.copy(d.turn).invert());
+      o.uFromR.value.setFromMatrix4(TURNED.makeRotationFromQuaternion(back)); o.uFromS.value = 1 / u.uFromS.value; o.uFromO.value.copy(u.uFromO.value).applyQuaternion(back).multiplyScalar(-1 / u.uFromS.value);
     }
     this.rig.scale.setScalar(grew * deep0); this.rule();
     for (const o of [this.flow, this.fibres, this.strings, this.struck]) this.closer.twist(o);
@@ -2588,8 +2786,8 @@ export class BrainScene {
     sz.of = b ? is : ""; if (u.uPour.value >= 1) this.grew = null;
     this.dotLog = this.calm || Number.isNaN(this.dotLog) ? Math.log(this.dotAt) : this.dotLog + (Math.log(this.dotAt) - this.dotLog) * near(3.5);
     const room3 = this.roomy();
-    const S = open ? this.closer.sizeOf(open) * (open.twist ? 1.16 : open.zone === BRAIN ? 0.82 : 1) : 1, [tall, broad, deep, dot] = this.closer.frame(open ? [open.tall * S, open.wide * S, (open.wide * S) / 2, Math.log(Math.min(0.1, 2.9 / Math.sqrt(Math.max(1, open.n))) * 0.9 * this.look.dotSize)] : [room3.tall, room3.wide, room3.deep, this.dotLog]);
-    u.uDot.value = Math.exp(dot);
+    const S = open ? this.closer.sizeOf(open) * (open.twist ? 1.16 : open.zone === BRAIN ? 0.82 : 1) : 1, [tall, broad, deep, dot] = this.closer.frame(open ? [open.tall * S, open.wide * S, (open.wide * S) / 2, Math.log(Math.min(0.1, 2.9 / Math.sqrt(Math.max(1, open.n, open.zone === BRAIN && this.body?.stalk ? 20000 : 0))) * 0.9 * this.look.dotSize)] : [room3.tall, room3.wide, room3.deep, this.dotLog]);
+    u.uDot.value = Math.exp(dot); this.extent = [Math.max(1.1, tall / 2), broad / 2];
     const fitBody = b ? Math.max(((tall * 1.03 + 0.05) * grow) / (TALL * free), (broad * 1.02 * grow) / (TALL * Math.max(0.12, across - this.beside / h))) + (Math.min(1.2, deep) * 0.42) / VIEW - 0.12 * hides : 1;
     this.far += ((this.layout?.deep ? 1.1 : 1) - this.far) * near(4);
     // A body that goes off gives the picture a short kick.
@@ -2613,7 +2811,8 @@ export class BrainScene {
     this.ties.visible = this.tieFade > 0;
     (this.ties.material as THREE.ShaderMaterial).uniforms.uOn.value = this.calm && this.hot ? 1.05 : ease(this.tieFade) * 1.05;
     (this.links.material as THREE.ShaderMaterial).uniforms.uOn.value = this.calm ? 1.05 : ease(this.linkFade) * 1.05;
-    this.gl.render(this.scene, this.cam);
+    this.alive(dt, now);
+    this.gl.render(this.scene, this.cam); this.showGrips();
     this.closer.write(names, dt, this.rig, this.cam, w, h, (room3.wide || 1) * 0.9, Math.cos(this.yaw), w < 560, this.calm, w - left - right);
 
     this.labels.style.opacity = String(shown);
@@ -2649,25 +2848,25 @@ export class BrainScene {
         const gap = n.seen === 0 ? 10 : 4, clear = !n.hid && off > 0.12 && (!!n.turn || !taken.some((q) => x0 < q[2] + gap && x0 + n.w + gap > q[0] && y0 < q[3] + gap - 4 && y0 + n.h + gap - 4 > q[1]));
         if (clear && !n.turn) taken.push([x0, y0, x0 + n.w, y0 + n.h]);
         const seen = !clear ? 0 : Math.round((fly ? near : n.el.className === "box" ? 1 : 0.4 + 0.6 * near) * 50) / 50;
-        if (seen !== n.seen) { n.seen = seen; n.el.style.opacity = String(seen); n.el.style.pointerEvents = seen ? "" : "none"; }
+        this.unfold(n, seen, ax, dt);
         n.el.style.transform = n.turn ? `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) rotate(${n.turn}deg) translate(${-n.ax * 100}%, -50%)` : `translate(${x0.toFixed(1)}px, ${y0.toFixed(1)}px)`;
       }
     }
 
-    this.callOut(dt, now, flat); this.label(dt, flat);
+    this.callOut(dt, now, flat); this.label(dt, flat); this.coming = this.waiting; this.waiting = 0;
     if (this.reel) {
       const behind = this.behind;
       const words: Word[] = shown < 0.02 ? [] : this.tags.filter((t) => t.seen > 0).map((t) => {
         const v = new THREE.Vector3(t.x, t.y, t.z + t.out * (1 - 2 * behind)).applyMatrix4(this.rig.matrixWorld).project(this.cam), x = (v.x * 0.5 + 0.5) * w, y = (0.5 - v.y * 0.5) * h;
-        return { text: t.el.textContent ?? "", x: t.turn ? x : x - (t.at ?? t.ax) * t.w, y: t.turn ? y : y - t.ay * t.h, w: t.w, h: t.h, ax: t.ax, turn: t.turn, kind: t.el.className, color: (t.color ??= getComputedStyle(t.el).color), seen: t.seen * shown };
+        return { text: t.el.textContent ?? "", x: t.turn ? x : x - (t.at ?? t.ax) * t.w, y: t.turn ? y : y - t.ay * t.h, w: t.w, h: t.h, ax: t.ax, turn: t.turn, kind: t.el.className, color: (t.color ??= getComputedStyle(t.el).color), seen: t.seen * (t.here ?? 1) * shown };
       });
-      if (this.marks.style.visibility === "visible") for (const m of this.marked) if (m.seen > 0) words.push({ text: m.name, x: m.x, y: m.y, w: m.w, h: m.h, ax: 0, turn: 0, kind: "box", color: getComputedStyle(m.el).color, seen: m.seen * +this.marks.style.opacity });
-      if (this.called.style.visibility === "visible") for (const p of this.parts) if (p.seen > 0) words.push({ text: p.el.textContent ?? "", x: p.x, y: p.y, w: p.w, h: p.h, ax: 0, turn: 0, kind: "part", color: (p.ink ??= getComputedStyle(p.el).color), seen: p.seen * +this.called.style.opacity, dot: p.color });
+      if (this.marks.style.visibility === "visible") for (const m of this.marked) if (m.seen > 0) words.push({ text: m.name, x: m.x, y: m.y, w: m.w, h: m.h, ax: 0, turn: 0, kind: "box", color: getComputedStyle(m.el).color, seen: m.seen * (m.here ?? 1) * +this.marks.style.opacity });
+      if (this.called.style.visibility === "visible") for (const p of this.parts) if (p.seen > 0) words.push({ text: p.el.textContent ?? "", x: p.x, y: p.y, w: p.w, h: p.h, ax: 0, turn: 0, kind: "part", color: (p.ink ??= getComputedStyle(p.el).color), seen: p.seen * (p.here ?? 1) * +this.called.style.opacity, dot: p.color });
       this.reel.draw(this.canvas, words);
       return;
     }
     if (this.flight) { this.around(now); return; }
-    const { over, aim } = this.choose(now);
+    const { over, aim } = this.near0 >= 0 ? { over: null, aim: null } : this.choose(now);
     if (over !== this.over || aim !== this.aim || over !== null) {
       if (over !== this.over) this.overAt = [this.mouse?.x ?? 0, this.mouse?.y ?? 0];
       this.over = over; this.aim = aim;

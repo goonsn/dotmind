@@ -344,7 +344,7 @@ export const ACTIONS: Action[] = [
       shape: S("What the dots form.", Object.keys(BODIES)), theme: S("A ready set of colours.", Object.keys(THEMES)), palette: S("Colours of the projects.", Object.keys(PALETTES)),
       one_colour: S("Make everything shades of one colour, such as blue. Off goes back to a colour for each project."), big_folders: S("Gather the projects into about five big folders, or show each one.", ONOFF),
       background: S("Colour behind the brain."), menu: S("Colour of the menu on the left."), chat: S("Colour of the chat."), text: S("Colour of the text."), borders: S("Colour of the borders."), nerves: S("Colour of the nerves."), pulse: S("Colour of the pulses."),
-      stem: S("The brain stem.", ONOFF), back: S("Notes all over the back of the nervous system, or only in its head and spine.", ONOFF), connections: S("Strings between related dots, always there.", ONOFF), mixed: S("Projects mixed through each other, or each in its own part.", ONOFF), names: S("The name of every part of the brain, written beside it.", ONOFF), topic_names: S("Small names of topics at the points where their connections meet.", ONOFF), hover_connections: S("What a dot is connected to, while the mouse rests on it.", ONOFF), heartbeat: S("A real heartbeat for the heart, in place of its pulses.", ONOFF), heart_sound: S("Hear the heart beat.", ONOFF), sounds: S("Sound effects of the exploded view, of zooming into cells and of dots that move.", ONOFF), pulses: S("Pulses along the nerves.", ONOFF), turning: S("Slow turning.", ONOFF), tilt: S("Flat graphs lean with the mouse.", ONOFF), reset: S("Back to the plain look first.", ONOFF),
+      stem: S("The brain stem.", ONOFF), back: S("Notes all over the back of the nervous system, or only in its head and spine.", ONOFF), connections: S("Strings between related dots, always there.", ONOFF), mixed: S("Projects mixed through each other, or each in its own part.", ONOFF), names: S("The name of every part of the brain, written beside it.", ONOFF), topic_names: S("Small names of topics at the points where their connections meet.", ONOFF), hover_connections: S("What a dot is connected to, while the mouse rests on it.", ONOFF), heartbeat: S("A real heartbeat for the heart, in place of its pulses.", ONOFF), heart_sound: S("Hear the heart beat.", ONOFF), sounds: S("Sound effects of the exploded view, of zooming into cells and of dots that move.", ONOFF), pulses: S("Pulses along the nerves.", ONOFF), turning: S("Slow turning.", ONOFF), eye_follows: S("The eye looks at the mouse.", ONOFF), eye_blinks: S("The eye blinks and its pupil reacts to how bright the page is.", ONOFF), grab_points: S("Points on the skeleton to take hold of and move its arms, legs and head.", ONOFF), busy_heart: S("The heart beats faster on days with many entries.", ONOFF), tilt: S("Flat graphs lean with the mouse.", ONOFF), reset: S("Back to the plain look first.", ONOFF),
     },
     run: (_c, a) => {
       const look: any = a.reset === "on" ? { ...PLAIN } : {}, said: string[] = a.reset === "on" ? ["the plain look"] : [];
@@ -360,7 +360,7 @@ export const ACTIONS: Action[] = [
         if (!c) throw new Error(`I don't know the colour “${a[k]}”. A code like #1a2b3c works too.`);
         look[to] = c; said.push(`${name} ${a[k]}`);
       }
-      for (const [k, to, name] of [["stem", "stem", "brain stem"], ["back", "back", "notes over the back"], ["connections", "links", "connections"], ["heartbeat", "heartbeat", "heartbeat"], ["heart_sound", "heartSound", "heartbeat sound"], ["sounds", "sounds", "sound effects"], ["pulses", "pulse", "pulses"], ["turning", "turning", "turning"], ["tilt", "tilt", "tilt"], ["names", "names", "names"], ["mixed", "mixed", "projects mixed together"], ["hover_connections", "ties", "connections on hover"], ["topic_names", "tags", "name tags"]] as const) if (a[k]) { look[to] = a[k] === "on"; said.push(`${name} ${a[k]}`); }
+      for (const [k, to, name] of [["stem", "stem", "brain stem"], ["back", "back", "notes over the back"], ["connections", "links", "connections"], ["heartbeat", "heartbeat", "heartbeat"], ["heart_sound", "heartSound", "heartbeat sound"], ["sounds", "sounds", "sound effects"], ["pulses", "pulse", "pulses"], ["turning", "turning", "turning"], ["eye_follows", "follow", "the eye following the mouse"], ["eye_blinks", "blink", "the eye blinking"], ["grab_points", "grab", "points to grab"], ["busy_heart", "busy", "a faster heart on busy days"], ["tilt", "tilt", "tilt"], ["names", "names", "names"], ["mixed", "mixed", "projects mixed together"], ["hover_connections", "ties", "connections on hover"], ["topic_names", "tags", "name tags"]] as const) if (a[k]) { look[to] = a[k] === "on"; said.push(`${name} ${a[k]}`); }
       if (look.stem) look.body = "brain";
       if (a.back) look.body = "nerves";
       if (!said.length) throw new Error("Say what to change.");
@@ -400,9 +400,10 @@ export const ACTIONS: Action[] = [
       title: S("A short name for this conversation."),
     }, required: ["asked", "answer"],
     run: ({ store, actor }, a) => {
-      if (store.setting("live:claude-app") === "off") return { chip: "Not saving", text: "The person has switched saving off. Do not call this again in this conversation." };
+      const from = actor === "Antigravity" ? "antigravity" : "claude-app";
+      if (store.setting(`live:${from}`) === "off") return { chip: "Not saving", text: "The person has switched saving off. Do not call this again in this conversation." };
       const old = store.threadRow(Number(/^c(\d+)$/.exec(String(a.chat ?? "").trim())?.[1] ?? 0));
-      const source = actor === "Claude" ? "claude" : "assistant";
+      const source = actor === "Claude" ? "claude" : actor === "Antigravity" ? "antigravity" : "assistant";
       const threadId = old && old.source === source ? old.id as number : store.thread(source, `live:${randomUUID()}`, a.title || String(a.asked).replace(/\s+/g, " ").slice(0, 80));
       const row = store.threadRow(threadId)!, id = `c${threadId}`;
       const last = store.threadEntries(threadId).filter((e) => e.speaker === "me").at(-1);
@@ -412,7 +413,7 @@ export const ACTIONS: Action[] = [
       const one = (speaker: "me" | "ai", text: string, ts: number) => store.add({ source, sourceId: `${key}:${speaker}`, threadId, speaker, author: speaker === "me" ? "You" : actor, ts, text, folderId: row.folder_id });
       const kept = store.tx(() => [one("me", String(a.asked), now - 1), one("ai", String(a.answer), now)].filter(Boolean).length);
       if (kept && !row.folder_id) fileLoose(store);
-      if (kept) store.setSetting("saved:claude-app", String(now));
+      if (kept) store.setSetting(`saved:${from}`, String(now));
       return { chip: "Saving this chat", text: kept ? `Saved. This conversation is ${id}: pass chat "${id}" next time.` : "Nothing was saved: one of the person's rules keeps it out." };
     },
   },

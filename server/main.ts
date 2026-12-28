@@ -8,10 +8,11 @@ import { ORGANISER, cleanModel } from "../shared/models.ts";
 import { ACTION, SAVING, describe, mcpTools } from "./actions.ts";
 import { claudeApp, offerExtension, showExtension } from "./claude-app.ts";
 import { type Step, arrange, toDo } from "./arrange.ts";
-import { type Account, askClaude, askOllama, cancelSignIn, claudeAccount, findClaude, ollamaModels, plainEnv, signIn, signingIn, stopAsking, stopTalking } from "./engines.ts";
+import { type Account, askClaude, askOllama, cancelSignIn, claudeAccount, type Door, findClaude, ollamaModels, plainEnv, signIn, signingIn, stopAsking, stopTalking } from "./engines.ts";
+import { type GoogleApp, askGemini, detectGoogle, findAgy, geminiAccount, linkGoogle } from "./gemini.ts";
 import { isPack, pack, packName, unpack } from "./pack.ts";
 import { windowsPointers } from "./pointers.ts";
-import { type Link, claudeExports, catchUp, detect, followed, takeFile } from "./importers.ts";
+import { type Link, waitingExports, catchUp, detect, followed, takeFile } from "./importers.ts";
 import { air, wire } from "./air.ts";
 import { type Core, SHARED, core } from "./core.ts";
 import { Host } from "./host.ts";
@@ -76,8 +77,8 @@ const here = core({
 let chatting = false;
 /** Whose window the chat answers in: the one on this computer, or another device's. */
 let seat: Core = here;
-const talks = new Map<Core, { session: string | null; history: { role: string; content: string }[] }>();
-const talkOf = (at: Core) => talks.get(at) ?? talks.set(at, { session: null, history: [] }).get(at)!;
+const talks = new Map<Core, { session: string | null; google: string | null; history: { role: string; content: string }[] }>();
+const talkOf = (at: Core) => talks.get(at) ?? talks.set(at, { session: null, google: null, history: [] }).get(at)!;
 const forget = (at: Core) => { talks.delete(at); at.forget(); };
 
 function windowNow(at: Core): string {
@@ -97,7 +98,7 @@ async function chat(text: string, engine: string, at = here, tell = send, using?
   const id = Date.now(), talk = talkOf(at), { history } = talk;
   const say = (said: string, yes = false) => tell("chat", { id, text: said, yes });
   try {
-    const reply = engine === "claude" ? null : at.reads(text);
+    const reply = engine === "claude" || engine === "gemini" ? null : at.reads(text);
     // Clear commands need no model. Small local ones garble them, and this is instant.
     if (reply && (engine === "none" || (reply.steps.length && !reply.guess))) {
       const said = at.answer(id, reply);
@@ -108,6 +109,11 @@ async function chat(text: string, engine: string, at = here, tell = send, using?
       const r = await askClaude({ model: using ? cleanModel(using) : model(), home: HOME, prompt: text, context: windowNow(at), session: talk.session }, { onText: (d) => tell("chat", { id, text: d }) });
       talk.session = r.session;
       if (!account.in) void checkAccount();
+    } else if (engine === "gemini") {
+      setWorking("Gemini", "Thinking");
+      const r = await askGemini({ home: HOME, prompt: text, context: windowNow(at), session: talk.google }, { onText: (d) => tell("chat", { id, text: d }) });
+      talk.google = r.session;
+      if (!google.in) void checkGoogle();
     } else {
       setWorking(engine, "Thinking");
       history.push({ role: "user", content: text });
@@ -126,8 +132,9 @@ async function chat(text: string, engine: string, at = here, tell = send, using?
       history.push({ role: "assistant", content: said });
     }
   } catch (e) {
-    if ((e as { signedOut?: boolean }).signedOut) { account = { in: false, plan: "" }; changed(); }
-    tell("chat", { id, error: (e as Error).message, signedOut: !!(e as { signedOut?: boolean }).signedOut });
+    const out = !!(e as { signedOut?: boolean }).signedOut;
+    if (out) { if (engine === "gemini") google = { in: false, plan: "" }; else account = { in: false, plan: "" }; changed(); }
+    tell("chat", { id, error: (e as Error).message, signedOut: out && (engine === "gemini" ? "gemini" : "claude") });
   } finally {
     chatting = false; seat = here;
     working = null;
@@ -173,6 +180,14 @@ async function checkAccount() {
   const now = await claudeAccount();
   if (!known || now.in !== account.in || now.plan !== account.plan) { account = now; known = true; changed(); }
 }
+
+let google: Account = { in: false, plan: "" }, googleKnown = false;
+async function checkGoogle() {
+  const now = await geminiAccount();
+  if (!googleKnown || now.in !== google.in) { google = now; googleKnown = true; changed(); }
+}
+/** Google's own program signs in, the way Claude's does. */
+const GOOGLE: Door = { id: "gemini", title: "Sign in to Google", missing: "Antigravity's command line isn't installed on this computer.", exe: findAgy, args: ["login"], account: geminiAccount };
 
 const model = () => cleanModel(mine.setting("claudeModel", "haiku"));
 /** Only a person in the window can start this. */
@@ -222,8 +237,10 @@ async function checkClaude() {
 async function state() {
   return {
     ...here.state(), record: onSample ? "sample" : "mine", working, importing, sorting, claudeModel: model(),
-    live: { "claude-code": mine.setting("live:claude-code") === "on", codex: mine.setting("live:codex") === "on", "claude-app": mine.setting("live:claude-app") === "on" },
+    live: { "claude-code": mine.setting("live:claude-code") === "on", codex: mine.setting("live:codex") === "on", "claude-app": mine.setting("live:claude-app") === "on", "gemini-cli": mine.setting("live:gemini-cli") === "on", antigravity: mine.setting("live:antigravity") === "on" },
     claudeApp: { met: +mine.setting("met:claude-app", "0"), saved: +mine.setting("saved:claude-app", "0") },
+    antigravity: { met: +mine.setting("met:antigravity", "0"), saved: +mine.setting("saved:antigravity", "0") },
+    gemini: { in: google.in, known: googleKnown, signing: signingIn("gemini") },
     follow: followed(mine), reading: mine.setting("reading") === "on", engine: mine.setting("engine", "none"), claude: { ...account, known, signing: signingIn() },
     greeted: mine.setting("greeted") === "on", spaces: onSample ? "" : mine.setting("spaces", ""), main: main.state(),
   };
@@ -237,7 +254,7 @@ const host: Host = new Host({
   mine, air: air(), name: hostname(), changed, state: () => send("devices", host.state()),
   // Beside the record and not in it, so a copy of the record never holds the keys.
   keys: { load: () => (existsSync(KEYS) ? readFileSync(KEYS, "utf8") : ""), save: (text) => { writeFileSync(`${KEYS}.new`, text, { mode: 0o600 }); renameSync(`${KEYS}.new`, KEYS); } },
-  about: async () => ({ engine: mine.setting("engine", "none"), claudeModel: model(), claude: { ...account, known }, found: { claude: !!findClaude(), ollama: await ollamaModels() } }),
+  about: async () => ({ engine: mine.setting("engine", "none"), claudeModel: model(), claude: { ...account, known }, found: { claude: !!findClaude(), gemini: !!findAgy(), ollama: await ollamaModels() }, gemini: { in: google.in } }),
   chat, stop: stopTalking, forget,
 });
 if (!copy.kv("id")) copy.set("id", randomBytes(16).toString("hex"));
@@ -274,7 +291,7 @@ function body(req: IncomingMessage, max = 1_200_000_000): Promise<Buffer> {
 const routes: Record<string, (a: any, req: IncomingMessage) => unknown> = {
   ...here.routes, ...main.routes,
   "GET /api/state": () => state(),
-  "GET /api/detect": async () => { void checkAccount(); return { ...detect(), claude: !!findClaude(), claudeLinked, claudeApp: !!claudeApp(), ollama: await ollamaModels(), home: HOME, mcp: bridge() }; },
+  "GET /api/detect": async () => { void checkAccount(); void checkGoogle(); return { ...detect(), google: detectGoogle(), claude: !!findClaude(), claudeLinked, claudeApp: !!claudeApp(), ollama: await ollamaModels(), home: HOME, mcp: bridge() }; },
   "GET /api/requests": () => mine.requests(),
   "GET /api/pointers": () => windowsPointers(),
 
@@ -296,7 +313,7 @@ const routes: Record<string, (a: any, req: IncomingMessage) => unknown> = {
   "POST /api/chat/stop": () => { stopTalking(); return {}; },
   "POST /api/chat/new": () => { forget(here); return {}; },
   "POST /api/setting": (a) => {
-    const allowed = ["live:claude-code", "live:codex", "live:claude-app", "reading", "engine", "greeted", "sample", "look", "sight", "spaces", "claudeModel"];
+    const allowed = ["live:claude-code", "live:codex", "live:claude-app", "live:gemini-cli", "live:antigravity", "reading", "engine", "greeted", "sample", "look", "sight", "spaces", "claudeModel"];
     if (!allowed.includes(a.key)) throw new Error("Unknown setting.");
     // Spaces name the folders of your own record, which the sample does not have.
     if (a.key === "spaces" && onSample) return {};
@@ -325,13 +342,13 @@ const routes: Record<string, (a: any, req: IncomingMessage) => unknown> = {
     void catchUpNow();
     return {};
   },
-  "GET /api/waiting": () => ({ exports: claudeExports(mine), links, claude: mine.hasFrom("claude"), ...toDo(mine) }),
+  "GET /api/waiting": () => ({ exports: waitingExports(mine), links, claude: mine.hasFrom("claude"), chatgpt: mine.hasFrom("chatgpt"), gemini: mine.hasFrom("gemini"), ...toDo(mine) }),
   "POST /api/export": (a) => {
     // Only a file from that list can be opened this way.
-    const f = claudeExports(mine).find((x) => x.path === a.path);
+    const f = waitingExports(mine).find((x) => x.path === a.path);
     if (!f) throw new Error("That export is no longer in Downloads.");
     const r = takeFile(mine, f.name, readFileSync(f.path), f.at);
-    partIn(f.name);
+    if (f.from === "claude") partIn(f.name);
     mine.setSetting("exports", JSON.stringify([...JSON.parse(mine.setting("exports", "[]")), f.key]));
     changed();
     return r;
@@ -347,6 +364,21 @@ const routes: Record<string, (a: any, req: IncomingMessage) => unknown> = {
     const saving = end === "in" && saveByDefault();
     changed();
     return { end, saving };
+  },
+  "POST /api/gemini/signin": async (a) => {
+    const done = signIn(!!a.window, GOOGLE);
+    changed();
+    const end = await done;
+    if (end === "in") { google = await geminiAccount(); mine.setSetting("engine", "gemini"); }
+    changed();
+    return { end };
+  },
+  "POST /api/google/link": (a) => {
+    const app: GoogleApp = a.app === "gemini-cli" ? "gemini-cli" : "antigravity";
+    linkGoogle(app, a.on !== false);
+    if (a.on !== false && !mine.setting(`live:${app}`)) { mine.setSetting(`live:${app}`, "on"); void catchUpNow(); }
+    changed();
+    return {};
   },
   "POST /api/claude/cancel": () => { cancelSignIn(); changed(); return {}; },
   "POST /api/link": async () => {
@@ -368,7 +400,11 @@ const routes: Record<string, (a: any, req: IncomingMessage) => unknown> = {
     return { opened };
   },
   "POST /api/claude-app/show": async () => { await showExtension(); return {}; },
-  "POST /api/hello": () => { mine.setSetting("met:claude-app", String(Date.now())); changed(); return {}; },
+  "POST /api/hello": (a) => {
+    const from = a.agent === "Antigravity" ? "antigravity" : /claude/i.test(String(a.agent ?? "claude")) ? "claude-app" : "";
+    if (from) { mine.setSetting(`met:${from}`, String(Date.now())); changed(); }
+    return {};
+  },
 };
 
 const answer = async (req: IncomingMessage, res: ServerResponse) => {

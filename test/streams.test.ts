@@ -7,6 +7,7 @@ import { strands } from "../web/src/brain/bolts.ts";
 import { bodyOf } from "../web/src/brain/bodies.ts";
 import { KNOTS, hubs, streams } from "../web/src/brain/streams.ts";
 import { direct, tracts } from "../web/src/brain/tracts.ts";
+import "./folds.ts";
 
 const run = <T>(job: Generator<null, T>) => { let r = job.next(); while (!r.done) r = job.next(); return r.value as T; };
 

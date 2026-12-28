@@ -22,10 +22,12 @@ import { FULL, bodyOf, grownBody } from "../web/src/brain/bodies.ts";
 import { closeUp } from "../web/src/brain/grown.ts";
 import { bolts, strands } from "../web/src/brain/bolts.ts";
 import { type Ground, filled, ground } from "../web/src/brain/ground.ts";
-import { SCANNED, keep, read, scanned } from "../web/src/brain/scans.ts";
+import { SCANNED, keep, needs, read, scanned } from "../web/src/brain/scans.ts";
 import { joined, tracts } from "../web/src/brain/tracts.ts";
 import { charge, linesFor } from "../web/src/brain/charge.ts";
 import { grow } from "../web/src/brain/tree.ts";
+import { brainCloud } from "../web/src/brain/shape.ts";
+import "./folds.ts";
 
 // The shapes that come from a file. The app fetches them when they are needed.
 for (const name of SCANNED) { const file = readFileSync(join(import.meta.dirname, `../web/public/scans/${name}.bin`)); keep(name, read(file.buffer.slice(file.byteOffset, file.byteOffset + file.length) as ArrayBuffer)); }
@@ -404,6 +406,18 @@ test("the colours only travel while they are the standard ones", () => {
   assert.equal(drifting(plain), true);
   for (const change of [{ drift: false }, { one: "#3a8fe8" }, { palette: "blue" }, { own: { 1: "#ffffff" } }]) assert.equal(drifting({ ...plain, ...change } as any), false, JSON.stringify(change));
   assert.equal(parseLook('{"drift":false,"mixed":true}').drift, false);
+});
+
+test("the brain is a real one: round at the back, the small brain under it, both halves alike", () => {
+  const { n, pos, part } = brainCloud(12000), big: number[][] = [], small: number[][] = []; let left = 0;
+  for (let i = 0; i < n; i++) { (part[i] ? small : big).push([pos[i * 3], pos[i * 3 + 1]]); if (pos[i * 3 + 2] < 0) left++; }
+  const mid = (l: number[][], k: number) => l.reduce((s, p) => s + p[k], 0) / l.length;
+  assert.ok(small.length > n * 0.05 && small.length < n * 0.3, `${small.length} in the small brain`);
+  assert.ok(mid(small, 0) < mid(big, 0) - 0.2 && mid(small, 1) < mid(big, 1) - 0.3, "it lies at the back, underneath");
+  assert.ok(Math.abs(left / n - 0.5) < 0.04, "one half got more than the other");
+  // Every shape with a brain in it waits for the file. The others don't.
+  for (const name of ["brain", "spine", "nerves", "grown"] as const) assert.deepEqual(needs(name), ["folds"]);
+  assert.deepEqual(needs("heart"), ["heart"]);
 });
 
 test("the brain grows from its outline, by itself and in the nervous system", () => {

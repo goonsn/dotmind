@@ -119,9 +119,11 @@ export function streams(at: ArrayLike<number>, pairs: ArrayLike<number>, made: B
   if (fan.length) {
     const seen = new Map<number, number>(), nth = new Map(fan.map((w) => { const h = owners[w * 2], k = seen.get(h) ?? 0; seen.set(h, k + 1); return [w, k]; }));
     fan.sort((a, b) => nth.get(a)! - nth.get(b)! || a - b);
+    // The head of a whole body is small, but it can be opened, and then its strands are looked at from as near as those of a brain alone.
+    const fine = (w: number) => (growing && trunk && at[owners[w * 2] * 3 + 1] > trunk[1] + 0.05 ? 0.0055 : 0.0165);
     for (const w of fan) {
       if (seed.length >= one * 0.86) break;
-      const n = Math.max(4, Math.round(long[w] / 0.0165)), sends = rnd() < 0.3, beats = sends ? Math.round(ROUND / (8 + 14 * rnd())) : 0, from = rnd(), share = sends ? Math.min(0.8, (long[w] / (0.23 + 0.32 * rnd())) * (beats / ROUND)) : 0;
+      const n = Math.max(4, Math.round(long[w] / fine(w))), sends = rnd() < 0.3, beats = sends ? Math.round(ROUND / (8 + 14 * rnd())) : 0, from = rnd(), share = sends ? Math.min(0.8, (long[w] / (0.23 + 0.32 * rnd())) * (beats / ROUND)) : 0;
       for (let k = 0; k < n; k++) put(w, (k + 0.5 + 0.24 * (rnd() - 0.5)) / n, beats, -1, from, share);
       if (sends) put(w, 0, beats, 3, from, share);
     }

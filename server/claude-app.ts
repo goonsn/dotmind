@@ -1,16 +1,18 @@
 /** Hands Claude's own desktop app a small extension, so chats there can be saved here as they happen. */
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { strToU8, zipSync } from "fflate";
 import { SAVING } from "./actions.ts";
-import { HOME } from "./pipe.ts";
+import { HOME, program } from "./pipe.ts";
 
-export const FILE = join(HOME, "Dotmind.mcpb");
+export const FILE = join(HOME, "Dotmind.mcpb"), MAC = process.platform === "darwin";
 
 /** The app as it can be started from outside. The Store version is only reachable by its alias, which existsSync cannot see. */
 export function claudeApp(): string | null {
   if (process.env.DOTMIND_CLAUDE_APP !== undefined) return process.env.DOTMIND_CLAUDE_APP || null;
+  if (MAC) return ["/Applications/Claude.app", join(homedir(), "Applications", "Claude.app")].find((p) => existsSync(p)) ?? null;
   const local = process.env.LOCALAPPDATA;
   if (!local) return null;
   const store = join(local, "Microsoft", "WindowsApps");
@@ -23,7 +25,7 @@ export function claudeApp(): string | null {
 function starter(): string[] {
   const here = import.meta.dirname;
   if (!process.versions.electron) return [process.execPath, join(here, "main.ts")];
-  return [process.execPath, ...(here.includes("app.asar") ? [] : [join(here, "..")]), "--background"];
+  return [program(), ...(here.includes("app.asar") ? [] : [join(here, "..")]), "--background"];
 }
 
 export function writeExtension(): string {
@@ -59,6 +61,6 @@ const start = (exe: string, args: string[]) => new Promise<boolean>((ok) => {
 export async function offerExtension(): Promise<boolean> {
   const exe = claudeApp();
   if (!exe) throw new Error("The Claude app isn't installed on this computer.");
-  return start(exe, [writeExtension()]);
+  return MAC ? start("open", ["-a", exe, writeExtension()]) : start(exe, [writeExtension()]);
 }
-export const showExtension = () => { if (!existsSync(FILE)) writeExtension(); return start("explorer.exe", ["/select,", FILE]); };
+export const showExtension = () => { if (!existsSync(FILE)) writeExtension(); return MAC ? start("open", ["-R", FILE]) : start("explorer.exe", ["/select,", FILE]); };

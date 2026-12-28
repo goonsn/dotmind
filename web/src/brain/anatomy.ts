@@ -38,8 +38,10 @@ export const PARTS: readonly PartSpec[] = [
   { key: "gallbladder", name: "Gallbladder", room: 400, share: 0.4, model: { file: "gallbladder", scale: all(45.2998), at: [-29.0307, 1083.0786, 142.5066] } },
 ];
 export const [BRAIN, SPINE, RIBS, ARMS, LEGS, LEFT_HAND, RIGHT_HAND, LEFT_FOOT, RIGHT_FOOT, SKULL, HEART] = PARTS.keys();
-/** Which part each layer of the skeleton belongs to. The outer bone of the forearm goes with its hand, because the two turn together. */
-export const LAYER_PART = [RIBS, SKULL, -1, ARMS, LEGS, LEFT_HAND, RIGHT_HAND, LEFT_HAND, RIGHT_HAND, LEFT_FOOT, RIGHT_FOOT];
+/** Which part each layer of the skeleton belongs to. Both bones of the forearm are the arm's. */
+export const LAYER_PART = [RIBS, SKULL, -1, ARMS, LEGS, LEFT_HAND, RIGHT_HAND, ARMS, ARMS, LEFT_FOOT, RIGHT_FOOT];
+/** The outer bone of the forearm turns round the inner one, just as far as the hand. */
+export const TURNS = (layer: number) => layer === 7 || layer === 8;
 
 // ---- from millimetres to the space the body is drawn in ----
 
@@ -58,8 +60,10 @@ export const BRAIN_AT = toBody([0, 1550, 79], true), BRAIN_SIZE = (0.5 * 166 * H
 
 /** At rest the palms face the thighs. Turned back by this much about the forearm, they face you. */
 export const REST = (82 * Math.PI) / 180;
-export interface Twist { at: V; dir: V; by: number }
-const wrist = (a: V, b: V, by: number): Twist => { const p = toBody(a), q = toBody(b), d: V = [q[0] - p[0], q[1] - p[1], q[2] - p[2]], l = Math.hypot(...d); return { at: p, dir: [d[0] / l, d[1] / l, d[2] / l], by }; };
+const OUT = (6 * Math.PI) / 180;
+/** A hand turns about the line from the elbow to the wrist. The arm goes with it: half as far round, and all of it a little away from the body, about the shoulder. */
+export interface Twist { at: V; dir: V; by: number; shoulder: V; elbow: V; out: number }
+const wrist = (a: V, b: V, by: number): Twist => { const p = toBody(a), q = toBody(b), d: V = [q[0] - p[0], q[1] - p[1], q[2] - p[2]], l = Math.hypot(...d), side = Math.sign(a[0]); return { at: p, dir: [d[0] / l, d[1] / l, d[2] / l], by, shoulder: toBody([side * 172, 1322, 62]), elbow: toBody([side * 214, 1045, 64]), out: side * OUT }; };
 export const TWIST: Record<number, Twist> = {
   [LEFT_HAND]: wrist([230.3727, 1031.0329, 73.088], [238.29, 809.6224, 113.4747], -REST),
   [RIGHT_HAND]: wrist([-230.6961, 1029.9354, 73.2978], [-238.1529, 809.9906, 113.657], REST),
@@ -68,7 +72,11 @@ export const spin = (v: V, k: V, by: number): V => {
   const c = Math.cos(by), s = Math.sin(by), d = (k[0] * v[0] + k[1] * v[1] + k[2] * v[2]) * (1 - c);
   return [v[0] * c + (k[1] * v[2] - k[2] * v[1]) * s + k[0] * d, v[1] * c + (k[2] * v[0] - k[0] * v[2]) * s + k[1] * d, v[2] * c + (k[0] * v[1] - k[1] * v[0]) * s + k[2] * d];
 };
-export const twisted = (p: V, t: Twist, by: number): V => { const q = spin([p[0] - t.at[0], p[1] - t.at[1], p[2] - t.at[2]], t.dir, by); return [q[0] + t.at[0], q[1] + t.at[1], q[2] + t.at[2]]; };
+const about = (p: V, at: V, dir: V, by: number): V => { const q = spin([p[0] - at[0], p[1] - at[1], p[2] - at[2]], dir, by); return [q[0] + at[0], q[1] + at[1], q[2] + at[2]]; };
+export const twisted = (p: V, t: Twist, by: number): V => about(p, t.at, t.dir, by);
+/** Where a point of the hand is once it has turned this far, from 0 to 1, and the way back. */
+export const opened = (p: V, t: Twist, far = 1): V => about(twisted(p, t, t.by * far), t.shoulder, [0, 0, 1], t.out * far);
+export const shut = (p: V, t: Twist): V => twisted(about(p, t.shoulder, [0, 0, 1], -t.out), t, -t.by);
 
 /** The middle of the canal in the spine, height and depth in millimetres. */
 export const CANAL: readonly [number, number][] = [[1500, 66], [1471, 66], [1452, 62], [1421, 67], [1392, 69], [1362, 59], [1346, 54], [1325, 47], [1300, 54], [1275, 53], [1247, 52], [1218, 46], [1190, 34], [1164, 34], [1133, 40], [1108, 47], [964, 62], [934, 52], [900, 62], [871, 74], [840, 70]];
