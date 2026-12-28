@@ -16,7 +16,8 @@ const onWeb = (place: string) => place.startsWith("https://");
 const inside = (place: string, name: string) => (onWeb(place) ? `${place.replace(/\/+$/, "")}/${encodeURIComponent(name)}` : join(place, name));
 
 /** Windows, and each kind of Mac, has a list of its own. */
-const MAC = process.platform === "darwin", LIST = MAC ? `latest-mac-${process.arch}.json` : "latest.json", KIND = MAC ? "zip" : "exe";
+const MAC = process.platform === "darwin", KIND = MAC ? "zip" : "exe";
+export const LIST = MAC ? `latest-mac-${process.arch}.json` : "latest.json";
 
 export async function latest(place: string): Promise<Latest> {
   if (!onWeb(place)) return readLatest(await readFile(inside(place, LIST), "utf8"), KIND);
