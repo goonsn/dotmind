@@ -1,6 +1,9 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { tinting } from "./brain/arrange.ts";
 import { type Air, BrainScene } from "./brain/scene.ts";
+import { BODIES, type BodyName } from "../../shared/look.ts";
+import type { BrainData } from "../../shared/types.ts";
+import { SMALLER } from "./brain/closer.ts";
 import { SPACES } from "../../shared/spaces.ts";
 import { FolderKey } from "./folder-key.tsx";
 import { HERE, PHONE } from "./device.ts";
@@ -20,19 +23,30 @@ export function filterName(f: ReturnType<typeof useFilter>) {
 }
 export const useFilter = () => useApp((a) => a.view.filter);
 
+/** A record with some of its entries only. */
+function only(d: BrainData, ids: Set<number>): BrainData {
+  const keep = d.ids.map((_, i) => i).filter((i) => ids.has(d.ids[i])), of = (a: number[]) => keep.map((i) => a[i]);
+  return { ...d, ids: of(d.ids), folder: of(d.folder), ts: of(d.ts), speaker: of(d.speaker), thread: of(d.thread), source: of(d.source), tags: of(d.tags), size: of(d.size) };
+}
 /** What every view is narrowed to, and the way out. */
-export function Heading({ title, close, children }: { title?: string; close?: () => void; children?: ReactNode }) {
+export function Heading({ title, close, back, step, children }: { title?: string; close?: () => void; back?: boolean; step?: (by: number) => void; children?: ReactNode }) {
   const f = useFilter();
   const at = useApp((a) => a.space);
   const brain = useApp((a) => a.brain)!;
   const lit = useMemo(() => { const m = matcher(brain, f); return m ? brain.ids.reduce((n, _, i) => n + (m(i) ? 1 : 0), 0) : brain.ids.length; }, [brain, f]);
   const on = isFiltered(f), space = SPACES.find((s) => s.id === at);
   return (
-    <div className="heading">
-      <h1>{on ? filterName(f) || "A selection" : title ?? (space?.hint ? space.about : "Everything")}</h1>
+    <div className={`heading ${back ? "close-up" : ""}`}>
+      {back && <button className="line" onClick={() => filterBy(f.small ? { ids: f.ids, label: f.label, part: f.part } : {})}><svg width="14" height="10" viewBox="0 0 14 10" aria-hidden="true"><path d="M14 5H1.5M5.5 1l-4 4 4 4" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg>{f.small ? f.label : "Whole body"}</button>}
+      <h1>{f.small && back ? BODIES[f.small as BodyName] : on ? filterName(f) || "A selection" : title ?? (space?.hint ? space.about : "Everything")}</h1>
       <span>{count(lit)}</span>
-      {on && <button className="line" onClick={() => filterBy({})}>Clear</button>}
+      {on && !back && <button className="line" onClick={() => filterBy({})}>Clear</button>}
       {on && lit > 0 && <ReadThem />}
+      {back && !f.small && step && <span className="turn-pages">
+        <button className="line icon" aria-label="Previous part" title="Previous part" onClick={() => step(-1)}><svg width="8" height="12" viewBox="0 0 8 12"><path d="M7 1L2 6l5 5" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg></button>
+        <button className="line icon" aria-label="Next part" title="Next part" onClick={() => step(1)}><svg width="8" height="12" viewBox="0 0 8 12"><path d="M1 1l5 5-5 5" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg></button>
+      </span>}
+      {back && !f.small && SMALLER[f.part!]?.map((b) => <button key={b} className="line" title={`Look closer: ${BODIES[b]}`} onClick={() => filterBy({ ...f, small: b })}><svg width="13" height="13" viewBox="0 0 13 13" aria-hidden="true"><path d="M8.7 8.7L12.4 12.4M5.4 3.4v4M3.4 5.4h4" fill="none" stroke="currentColor" strokeWidth="1.3" /><circle cx="5.4" cy="5.4" r="4.6" fill="none" stroke="currentColor" strokeWidth="1.3" /></svg>{BODIES[b]}</button>)}
       {close && <button className="quiet icon shut" aria-label="Close" title="Close" onClick={close}><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" strokeWidth="1.4" /></svg></button>}
       {children}
     </div>
@@ -56,8 +70,10 @@ export function Stage({ awake, trip, landed }: { awake: boolean; trip: Trip; lan
   const folders = useHeld(useApp((a) => a.server!.folders), flying);
   const entry = useApp((a) => a.view.entry);
   const past = useApp((a) => !!a.past), filming = useApp((a) => !!a.past?.film), air = useRef<((a: Air) => void) | null>(null);
-  const look = useApp((a) => a.look), sight = useApp((a) => a.sight), shut = useApp((a) => a.shut), menu = useApp((a) => a.viewMenu);
+  const worn = useApp((a) => a.look), sight = useApp((a) => a.sight), shut = useApp((a) => a.shut), menu = useApp((a) => a.viewMenu);
   const filter = useFilter(), chat = useApp((a) => PHONE && a.chatOpen);
+  // An organ can be looked at even closer. Then only its own entries are there, in the shape of what it is made of.
+  const small = filter.part && filter.small && worn.body === "grown" ? (filter.small as BodyName) : null, look = useMemo(() => (small ? { ...worn, body: small } : worn), [worn, small]);
   const [hover, setHover] = useState<{ id: number; x: number; y: number; aim: number | null } | null>(null);
   const [way, setWay] = useState<{ label: string; color: number; ends: { label: string; ids: number[] }[]; x: number; y: number; of: unknown } | null>(null);
   const [over, setOver] = useState<number | null>(null);
@@ -76,6 +92,7 @@ export function Stage({ awake, trip, landed }: { awake: boolean; trip: Trip; lan
         pick: (id) => open(id ?? undefined),
         told: setTold,
         air: (a) => air.current?.(a),
+        part: (key, label, ids) => { const f = get().view.filter; if (f.part !== key || f.ids?.length !== ids.length || f.ids.some((id, i) => id !== ids[i])) filterBy({ ids, label, part: key }); },
         way: (w, x, y) => {
           const box = canvas.current!.getBoundingClientRect(), ids = get().brain!.ids;
           setWay((was) => (!w ? null : was?.of === w && was.x === x + box.left && was.y === y + box.top ? was : { label: w.label, color: typeof w.ink === "number" ? w.ink : -1, ends: was?.of === w ? was.ends : w.ends.map((e) => ({ label: e.label, ids: e.ids.map((i) => ids[i]) })), x: x + box.left, y: y + box.top, of: w }));
@@ -106,24 +123,29 @@ export function Stage({ awake, trip, landed }: { awake: boolean; trip: Trip; lan
   const crowded = !!entry && size.w < 1080, [asked, setAsked] = useState(false), closed = shut || (crowded && !asked);
   useEffect(() => { if (!crowded) setAsked(false); }, [crowded]);
   const panel = sight.on && !closed, wide = size.w > 560, fold = !PHONE && size.w < (menu ? 1000 : 700);
-  useEffect(() => { scene.current?.setEdges(PHONE ? { l: 14, r: 14, t: 78, b: entry ? size.h * 0.6 + 8 : menu || panel ? size.h * 0.56 + 8 : chat ? size.h * 0.67 : 136 } : flying ? { l: 0, r: entry && size.w > 760 ? 400 : 0, t: 0, b: 0 } : { l: !wide ? 24 : panel ? 304 : crowded || fold ? 24 : 258, r: entry && size.w > 760 ? 412 : menu && wide ? 306 : 42, t: 62, b: 96 }); }, [flying, panel, wide, fold, menu, crowded, !entry, size.w > 760, chat, size.h]);
+  useEffect(() => { scene.current?.setEdges(PHONE ? { l: 14, r: 14, t: filter.part ? 138 : 78, b: entry ? size.h * 0.6 + 8 : menu || panel ? size.h * 0.56 + 8 : chat ? size.h * 0.67 : 136 } : flying ? { l: 0, r: entry && size.w > 760 ? 400 : 0, t: 0, b: 0 } : { l: !wide ? 24 : panel ? 304 : crowded || fold ? 24 : 258, r: entry && size.w > 760 ? 412 : menu && wide ? 306 : 42, t: 62, b: 96 }); }, [flying, panel, wide, fold, menu, crowded, !entry, size.w > 760, chat, size.h, PHONE && !!filter.part]);
 
   // Colours and counts matter to the layout, names only to labels.
-  const big = useHeld(useGroups(), flying), data = big?.brain ?? brain, sets = big?.folders ?? folders;
+  const big = useHeld(useGroups(), flying), full = big?.brain ?? brain, sets = big?.folders ?? folders;
+  const data = useMemo(() => (small ? only(full, new Set(filter.ids)) : full), [full, small, small && filter.ids]);
   const shape = sets.map((f) => `${f.id}:${f.color}:${f.count}:${f.name}`).join();
   const paint = `${look.palette}${look.one}${look.oneAll}${JSON.stringify(look.own)}${look.page}${look.vivid}`;
   const tint = sight.tint, even = sight.size, newest = sight.newest;
-  useEffect(() => { scene.current?.setData(data, sets, tinting(data, sets, tint), newest, even); }, [data, shape, paint, look.body, look.stem, look.back, look.mixed && !look.names, tint, newest, even]);
+  useEffect(() => { scene.current?.setData(data, sets, tinting(data, sets, tint), newest, even); }, [data, shape, paint, look.body, look.stem, look.back, look.whole, look.mixed && !look.names, tint, newest, even]);
   // A flight goes through what is showing. Halfway between the two there is nothing to fly through.
   const goal = flying ? Math.round(sight.mix) : sight.mix;
   useEffect(() => { scene.current?.fly(flying); if (flying) { setHover(null); setWay(null); } }, [flying]);
   const plan = JSON.stringify([sight.kind, sight.mode, sight.first, sight.firstOrder, sight.then, sight.thenOrder, sight.counts, sight.scatter, sight.flat, sight.unsorted, sight.keep, sight.merge, sight.split]);
-  useEffect(() => { scene.current?.setSight({ ...sight, mix: goal }, matcher(brain, filter)); }, [plan, filter, data, shape]);
+  useEffect(() => { scene.current?.setSight({ ...sight, mix: goal }, small ? null : matcher(brain, filter)); }, [plan, filter, data, shape]);
   useEffect(() => { scene.current?.setMix(goal); }, [goal]);
   useEffect(() => {
-    const m = over !== null ? (i: number) => data.folder[i] === over : some ? (i: number) => some.has(i) : matcher(brain, filter);
+    const m = over !== null ? (i: number) => data.folder[i] === over : some ? (i: number) => some.has(i) : small ? null : matcher(brain, filter);
     scene.current?.setLit(m && ((i) => (m(i) ? 1 : 0)));
-  }, [data, shape, paint, look.body, look.stem, look.back, look.mixed && !look.names, tint, newest, even, filter, over, some]);
+  }, [data, shape, paint, look.body, look.stem, look.back, look.whole, look.mixed && !look.names, tint, newest, even, filter, over, some]);
+  // Only the growing body has parts to be close to. Any other shape is seen whole.
+  const close = look.body === "grown" && goal < 0.5 && !flying && !past ? filter.part ?? null : null;
+  useEffect(() => { if (!small) scene.current?.setPart(close); }, [close, small]);
+  useEffect(() => { if (filter.part && worn.body !== "grown") filterBy({}); }, [worn.body]);
   const known = useMemo(() => new Map<number, number[]>(), [brain]);
   useEffect(() => {
     if (!entry) { scene.current?.select(null); return; }
@@ -162,7 +184,7 @@ export function Stage({ awake, trip, landed }: { awake: boolean; trip: Trip; lan
       {!empty && <Studio />}
       {empty ? <Welcome /> : flying ? <Cockpit hear={air} scene={() => scene.current} /> : filming ? null : (
         <>
-          {past ? <PastHeading /> : <Heading>{sight.on && closed && !crowded && goal > 0.5 && <Answer {...told} />}</Heading>}
+          {past ? <PastHeading /> : <Heading back={!!close || !!small} step={(by) => scene.current?.next(by)}>{sight.on && closed && !crowded && goal > 0.5 && <Answer {...told} />}</Heading>}
           {!brain.ids.length && <p className="center soft boxed"><span>No projects in this space yet. Choose them at the bottom of the menu.</span></p>}
           <div className="under" inert={panel || crowded}><FolderKey onOver={onOver} fold={fold} /></div>
           {sight.on && <SightPanel told={told} onOver={setSome} shut={closed} flip={() => (crowded && !shut ? setAsked(!asked) : set({ shut: !shut }))} />}

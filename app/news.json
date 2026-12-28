@@ -1,4 +1,11 @@
 {
+  "1.1.0": [
+    "Growing body: click any of its 17 parts to zoom in on the notes it holds. A hand turns towards you first",
+    "Look closer: go from the heart into its blood cells, or from the brain into its nerve cells, and back",
+    "Smooth movement all the way, without a freeze after a click",
+    "Whole body now: a switch in the View menu that shows the full skeleton with any number of notes",
+    "A better skeleton: calmer eyes, hands that rest against the thighs and a slightly smaller head"
+  ],
   "1.0.0": [
     "Thirteen body shapes rebuilt with far more detail, among them the heart, lungs, hand, eye, cell and DNA",
     "Three new shapes: skeleton, foot and airways",

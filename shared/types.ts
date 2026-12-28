@@ -59,6 +59,10 @@ export interface Filter {
   speaker?: Speaker;
   ids?: number[];
   label?: string;
+  /** The part of the growing body that is open. Its entries are in `ids`. */
+  part?: string;
+  /** What that part is made of, seen even closer. */
+  small?: string;
 }
 
 export type Dim = "folder" | "year" | "month" | "week" | "day" | "weekday" | "hour" | "source" | "speaker" | "tag";

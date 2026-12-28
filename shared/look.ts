@@ -22,6 +22,8 @@ export interface Look {
   body: BodyName; stem: boolean;
   /** Notes all over the back of the nervous system, not only in the head and the spine. */
   back: boolean;
+  /** The growing body with all of its bones and organs from the start, however few entries there are. */
+  whole: boolean;
   /** Strings between related dots, without hovering. */
   links: boolean; linkStyle: LinkStyle; linkFaint: number; ties: boolean;
   /** The name of every part, written beside it. */
@@ -46,7 +48,7 @@ export interface Look {
   own: Record<string, string>;
 }
 export const PLAIN: Look = {
-  body: "brain", stem: true, back: true,
+  body: "brain", stem: true, back: true, whole: false,
   links: true, linkStyle: "dots", linkFaint: 0.3, ties: true, names: false, mixed: true, drift: true,
   turning: true, limit: false, nerveStyle: "dots",
   pulse: true, pulseSpeed: 1, pulseEvery: 3.4, nerveWidth: 1, nerveFaint: 0.3, nerveColor: "", pulseColor: "",
@@ -95,7 +97,7 @@ export function cleanLook(raw: any, base: Look = PLAIN): Look {
   if (Object.hasOwn(LINKS, raw.linkStyle)) out.linkStyle = raw.linkStyle;
   if (Object.hasOwn(PALETTES, raw.palette)) out.palette = raw.palette;
   if (raw.nerveStyle === "dots" || raw.nerveStyle === "lines") out.nerveStyle = raw.nerveStyle;
-  for (const k of ["pulse", "stem", "back", "links", "turning", "limit", "ties", "names", "mixed", "drift", "oneAll"]) if (typeof raw[k] === "boolean") out[k] = raw[k];
+  for (const k of ["pulse", "stem", "back", "whole", "links", "turning", "limit", "ties", "names", "mixed", "drift", "oneAll"]) if (typeof raw[k] === "boolean") out[k] = raw[k];
   for (const [k, [lo, hi]] of Object.entries(RANGES)) if (Number.isFinite(raw[k])) out[k] = Math.max(lo, Math.min(hi, raw[k]));
   for (const k of ["page", "menu", "chat", "mark"]) if (HEX.test(raw[k])) out[k] = raw[k].toLowerCase();
   for (const k of ["text", "lines", "nerveColor", "pulseColor", "one"]) if (raw[k] === "" || HEX.test(raw[k])) out[k] = raw[k].toLowerCase();

@@ -117,8 +117,8 @@ function Anatomy() {
       </div>
       {look.body === "brain" && <><div style={{ height: 6 }} /><Toggle label="Brain stem" on={look.stem} set={(stem) => setLook({ stem })} /></>}
       {look.body === "nerves" && <><div style={{ height: 6 }} /><Toggle label="Notes all over the back" on={look.back} set={(back) => setLook({ back })} /></>}
-      {look.body === "grown" && <p className="small">Chats fill the brain. Notes and files fill the stem and the spine. When one is full, a skeleton starts to grow around them.</p>}
-      {REAL.includes(look.body) && <p className="small" style={{ marginTop: 10 }}>Made from BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International.</p>}
+      {look.body === "grown" && <><div style={{ height: 6 }} /><Toggle label="Whole body now" on={look.whole} set={(whole) => setLook({ whole })} /><p className="small">{look.whole ? "Every bone and organ holds some of your notes. Click one to go in." : "Chats fill the brain. Notes and files fill the stem and the spine. When one is full, a skeleton grows around them, and then its organs."}</p></>}
+      {(look.body === "grown" || REAL.includes(look.body)) && <p className="small" style={{ marginTop: 10 }}>Made from BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International.</p>}
       {look.body !== "brain" && (
         <>
           <h3>{pulses ? "Nerves" : "Detail"}</h3>

@@ -73,9 +73,25 @@ def carpals(side):
 def hand():
     bones=grab(["right hand"]+carpals("right")); arm=grab(["right radius","right ulna"]); arm=above(arm,top(arm)-1e9); arm=below(arm,low(arm)+95)
     parts=fit([("bones",bones,42000,1.4,0,None),("arm",arm,14000,1.1,1,None)]); return spin(parts,np.pi,2)
-def skeleton():
-    side=lambda s: [f"{s} {b}" for b in ("humerus","radius","ulna","hand","femur","tibia","fibula","patella","foot","scapula","clavicle","hip bone")]
-    return fit([("trunk",grab(["rib cage","vertebral column","sacrum"]),52000,1.3,0,None),("head",grab(["skull"]),17000,1.3,0,None),("limbs",grab([x for s in ("left","right") for x in side(s)+carpals(s)]),52000,1.3,0,None)],2.)
+def bare():
+    """The skull as bone only: no eyeballs and no glands in the sockets."""
+    return grab([x for x in ids(["skull"]) if x>="FJ3199" and x not in ("FJ3201","FJ2772")]+teeth())
+def wrist(side):
+    """The line the forearm turns around: from the head of the radius to the lower end of the ulna."""
+    end=lambda name,at: (lambda p: p[p[:,1]>p[:,1].max()-12].mean(0) if at else p[p[:,1]<p[:,1].min()+9].mean(0))(np.concatenate([v[np.unique(t)] for v,t in grab([name])]))
+    return end(f"{side} radius",True),end(f"{side} ulna",False)
+def around(ms,a,b,turn):
+    """Turns parts about the line from a to b."""
+    k=(b-a)/np.linalg.norm(b-a); K=np.array([[0,-k[2],k[1]],[k[2],0,-k[0]],[-k[1],k[0],0]]); R=np.eye(3)+np.sin(turn)*K+(1-np.cos(turn))*K@K; return [((v-a)@R.T+a,t) for v,t in ms]
+# The model stands with its palms to the front. At rest a palm faces the thigh, so the radius and the hand turn inwards by this much.
+REST=np.radians(82)
+def skeleton(turn=REST):
+    limb=lambda *names: grab([f"{s} {b}" for s in ("left","right") for b in names]); parts=[("trunk",grab(["rib cage","vertebral column","sacrum"]),48000,1.3,0,None),("head",bare(),22000,1.3,1,None),
+        ("arms",limb("humerus","ulna","scapula","clavicle"),17000,1.3,3,None),("legs",limb("femur","tibia","fibula","patella","hip bone"),25000,1.3,4,None)]
+    for i,s in enumerate(("left","right")):
+        a,b=wrist(s); k=turn*(-1 if s=="right" else 1)
+        parts+=[(f"{s} hand",around(grab([f"{s} hand"]+carpals(s)),a,b,k),7000,1.35,5+i,None),(f"{s} radius",around(grab([f"{s} radius"]),a,b,k),2600,1.3,7+i,None),(f"{s} foot",grab([f"{s} foot"]),6000,1.3,9+i,None)]
+    return fit(parts,2.)
 def foot():
     side="right"; bones=grab(["right foot"]); leg=grab(["right tibia","right fibula"]); y=top(bones); return spin(fit([("bones",bones,46000,1.4,0,None),("leg",below(leg,y+75),9000,1.1,1,None)]),-.95,1)
 def airways():

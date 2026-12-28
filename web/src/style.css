@@ -105,8 +105,21 @@ kbd { font: inherit; }
 .ball-names .soft { font-size: 12px; font-weight: 450; }
 .ball-names .box { font-size: 12px; line-height: 15px; padding: 0 5px; border: 1px solid var(--edge); background: var(--bg); text-shadow: none; }
 .ball-names .big { font-size: 34px; font-weight: 600; line-height: 1; }
+.organs { position: absolute; inset: 0; pointer-events: none; overflow: hidden; visibility: hidden; }
+.organs svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.organs polyline { fill: none; stroke: var(--ink); stroke-width: 1; opacity: .34; }
+.organs circle { fill: var(--ink); opacity: .7; }
+.organs polyline.hot, .organs circle.hot { opacity: 1; }
+.organs button { position: absolute; left: 0; top: 0; padding: 2px 8px; border: 1px solid transparent; font-size: 13px; font-weight: 600; line-height: 18px; white-space: nowrap; pointer-events: auto; color: var(--ink); text-shadow: 0 0 6px var(--bg), 0 0 2px var(--bg); }
+.organs.away button { pointer-events: none; }
+.organs button i { font-style: normal; font-weight: 450; color: var(--ink2); margin-left: 7px; font-variant-numeric: tabular-nums; }
+.organs button.hot, .organs button:focus-visible { background: var(--ink); color: var(--bg); border-color: var(--ink); text-shadow: none; }
+.organs button.hot i, .organs button:focus-visible i { color: inherit; }
+.heading .line svg { margin-right: 8px; } .heading .line.icon svg { margin: 0; }
+.heading .turn-pages { display: inline-flex; gap: 6px; margin: 0; }
 .heading { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-height: 32px; }
 .heading > span { color: var(--ink2); font-variant-numeric: tabular-nums; margin-right: 4px; }
+.heading.close-up .line { background: var(--bg); }
 .heading .shut { margin-left: auto; }
 .view > .hint { padding: 0 24px; color: var(--ink2); }
 .stage .heading { transition: left 0.34s cubic-bezier(0.3, 0, 0.1, 1); position: absolute; left: 24px; top: 18px; right: 72px; pointer-events: none; }

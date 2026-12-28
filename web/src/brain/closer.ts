@@ -1,0 +1,225 @@
+import * as THREE from "three";
+import { BRAIN, PARTS, RIBS, SKULL, SPINE, spin } from "./anatomy.ts";
+import { finder, random, type Body, type V } from "./bodies.ts";
+import type { BodyName } from "../../../shared/look.ts";
+import { closeUpJob, type CloseUp, type Part } from "./grown.ts";
+import { fetchScan, ready } from "./scans.ts";
+
+/** What the shaders need to know about the part that is open: which one it is, how far the rest has gone, and how far a hand has turned. */
+export const CLOSER = /* glsl */ `
+  attribute float zone; uniform float uPart, uPartOn, uDetail, uLift, uHotPart, uTwBy; uniform vec3 uTwAt, uTwDir;
+  float mine() { return step(abs(zone - uPart), .5); }
+  vec3 spun(vec3 v) { float c = cos(uTwBy), s = sin(uTwBy); return v * c + cross(uTwDir, v) * s + uTwDir * dot(uTwDir, v) * (1. - c); }
+  vec3 twist(vec3 p) { return mine() > .5 && uTwBy != 0. ? spun(p - uTwAt) + uTwAt : p; }`;
+export const closerUni = () => ({ uPart: { value: -9 }, uPartOn: { value: 0 }, uDetail: { value: 0 }, uLift: { value: 1 }, uHotPart: { value: -9 }, uTwBy: { value: 0 }, uTwAt: { value: new THREE.Vector3() }, uTwDir: { value: new THREE.Vector3(0, 1, 0) }, uSelf: { value: 0 } });
+
+/** The side each part is best looked at from. */
+const FACE: Record<string, number> = { brain: 0.42, spine: Math.PI, ribs: 0.3, arms: 0.14, legs: 0.2, lefthand: 0, righthand: 0, leftfoot: 0.35, rightfoot: -0.35, skull: 0.2, heart: 0, lungs: 0.04 };
+/** On which side of the body a name stands while it faces you: the right one is its own left. */
+const RIGHT = new Set(["brain", "spine", "ribs", "arms", "heart", "stomach", "gut", "lefthand", "leftfoot"]);
+/** Small parts, and the ones others lie over, are easier to hit. */
+const EASY: Record<string, number> = { thyroid: 0.7, heart: 0.42, stomach: 0.38, kidneys: 0.42 };
+/** Parts with two halves are pointed at on the side of their name. */
+const HALVES: Record<string, number> = { arms: 0.42, legs: 0.3, lungs: 0.28, kidneys: 0.3, ribs: 0.4, spine: 0 };
+const ease = (x: number) => { const t = Math.max(0, Math.min(1, x)); return t * t * (3 - 2 * t); };
+/** Starts and stops without any jolt. */
+const soft = (x: number) => { const t = Math.max(0, Math.min(1, x)); return t * t * t * (t * (6 * t - 15) + 10); };
+/** Where the picture is: how large everything is drawn, the point it is drawn around, and the frame (height, width, depth, and the size of a dot as a logarithm). */
+interface Stand { s: number; m: V; box: number[] | null }
+/** How long going from an organ to its cells takes, and the way back. */
+export const DIVE = 1.9;
+/** How large a part stands in the window, next to a shape that is shown on its own. */
+const SIZE = 1.75;
+
+interface Tag { part: Part; el: HTMLButtonElement; count: HTMLElement; line: SVGPolylineElement; dot: SVGCircleElement; y: number }
+
+/** One part of the body, seen from close by. A hand turns its palm to you before you get there. */
+export class Closer {
+  part: Part | null = null; goal: Part | null = null;
+  /** How far in, and how far a hand has turned. Both go from 0 to 1 at an even pace. */
+  near = 0; turn = 0; hot: number | null = null;
+  private detail: THREE.Points; private core: THREE.Mesh; private names = document.createElement("div"); private svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"); private tags: Tag[] = []; private shown = 0;
+  private uni: ReturnType<typeof closerUni>; private pick: (p: Part) => void;
+  constructor(rig: THREE.Object3D, uniforms: Record<string, { value: unknown }>, uni: ReturnType<typeof closerUni>, shader: { vertexShader: string; fragmentShader: string }, beside: HTMLElement, pick: (p: Part) => void) {
+    this.pick = pick;
+    this.uni = uni;
+    this.detail = new THREE.Points(new THREE.BufferGeometry(), new THREE.ShaderMaterial({ ...shader, uniforms: { ...uniforms, uSelf: { value: 1 } }, transparent: true, depthWrite: false }));
+    this.core = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ colorWrite: false, polygonOffset: true, polygonOffsetFactor: 1.5, polygonOffsetUnits: 4 }));
+    this.detail.renderOrder = 1; this.core.renderOrder = -1;
+    for (const o of [this.detail, this.core]) { o.frustumCulled = false; o.visible = false; rig.add(o); }
+    this.names.className = "organs"; this.names.append(this.svg); beside.after(this.names);
+  }
+  dispose() { this.names.remove(); for (const o of [this.detail, this.core]) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); } }
+
+  /** The names around the whole body, with a thin line from each to its part. */
+  label(parts: Part[], counts: Map<number, number>) {
+    if (this.tags.map((t) => t.part.key).join() !== parts.map((p) => p.key).join()) {
+      this.tags.forEach((t) => { t.el.remove(); t.line.remove(); t.dot.remove(); });
+      this.tags = parts.map((part) => {
+        const el = document.createElement("button"), count = document.createElement("i"), line = document.createElementNS("http://www.w3.org/2000/svg", "polyline"), dot = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+        el.append(part.name, count); el.type = "button"; dot.setAttribute("r", "2.5");
+        const tag: Tag = { part, el, count, line, dot, y: NaN };
+        el.onclick = () => this.pick(tag.part); el.onpointerenter = () => { this.hot = part.zone; this.held = true; }; el.onpointerleave = () => { this.hot = null; this.held = false; };
+        this.names.append(el); this.svg.append(line, dot);
+        return tag;
+      });
+    }
+    this.tags.forEach((t, i) => { t.part = parts[i]; t.count.textContent = (counts.get(parts[i].zone) ?? 0).toLocaleString("en"); });
+  }
+  /** Whether the pointer is on a name. Then the body under it doesn't count. */
+  held = false;
+
+  // One clock moves the picture, the frame and the turn towards you, so they set off together and arrive together.
+  private now: Stand = { s: 1, m: [0, 0, 0], box: null }; private was: Stand = { s: 1, m: [0, 0, 0], box: null }; private clock = 1; private secs = 1; private wait = 0; private round: Part | null = null; private hop = false;
+  /** How far the picture is on its way, from 0 to 1, and whether it is moving at all. */
+  get way() { return soft(this.clock); }
+  get moving() { return this.clock < 1; }
+  private start(part: Part | null, secs: number, wait = 0) { this.was = { s: this.now.s, m: [...this.now.m], box: this.now.box && [...this.now.box] }; this.hop = !!part && !!this.part && part.key !== this.part.key; this.round = part ?? this.part ?? this.round; this.clock = 0; this.secs = secs; this.wait = wait; }
+
+  /** Goes to a part, or back out to the whole body. */
+  go(part: Part | null, body: Body | null, paint: (near: Int32Array) => Uint8Array) {
+    if (part?.key !== this.goal?.key) this.start(part, part ? (this.part ? 2.2 : 1.7) : 1.5, part?.twist && this.turn < 0.5 ? 0.42 : 0);
+    this.goal = part;
+    // The one that is open has to close before the next one opens.
+    if (part && (!this.part || this.part.key === part.key)) this.open(part, body!, paint);
+    this.paint = paint; this.body = body;
+  }
+  private paint: ((near: Int32Array) => Uint8Array) | null = null; private body: Body | null = null;
+  private open(part: Part, body: Body, paint: (near: Int32Array) => Uint8Array) {
+    this.part = part; this.job = null; this.uni.uPart.value = part.zone; this.uni.uLift.value = part.zone === RIBS ? 2.4 : 1;
+    if (part.twist) { this.uni.uTwAt.value.set(...part.twist.at); this.uni.uTwDir.value.set(...part.twist.dir); }
+    for (const o of [this.detail, this.core]) { o.geometry.dispose(); o.geometry = new THREE.BufferGeometry(); o.userData.on = false; }
+    // The hands, the feet and the skull have a finer picture in a file of their own. It is read on the way there.
+    const file = PARTS[part.zone].model?.file; if (!file) return;
+    if (ready(file)) this.fill(part, body, paint); else fetchScan(file).then(() => { if (this.part === part) this.fill(part, body, paint); }, (e) => console.error(e));
+  }
+  private late = 1;
+  /** What has been worked out for a body already, so a second visit starts at once. */
+  private known = new Map<number, { made: CloseUp; near: Int32Array }>(); private knownOf: Body | null = null; private job: Generator<void> | null = null;
+  private fill(part: Part, body: Body, paint: (near: Int32Array) => Uint8Array) {
+    if (this.knownOf !== body) { this.known.clear(); this.knownOf = body; }
+    this.job = this.prepare(part, body, paint);
+    if (this.known.has(part.zone)) this.work();
+  }
+  /** A few milliseconds of it at a time, while the picture is already on its way. */
+  private work(ms = 5) { const until = performance.now() + ms; while (this.job && performance.now() < until) if (this.job.next().done) this.job = null; }
+  private *prepare(part: Part, body: Body, paint: (near: Int32Array) => Uint8Array): Generator<void> {
+    let it = this.known.get(part.zone);
+    if (!it) {
+      const made = yield* closeUpJob(part, body); if (!made) return;
+      const dots: number[] = [], near = new Int32Array(made.n).fill(-1); body.zone!.forEach((z, i) => { if (z === part.zone) dots.push(i); });
+      if (dots.length) {
+        // Colours run into each other where two projects meet, instead of ending at a border.
+        const size = Math.max(part.tall, part.wide), blur = size / Math.sqrt(dots.length), rnd = random(23), loose = new Float32Array(made.pos.length);
+        for (let i = 0; i < loose.length; i++) { if (i % 9000 === 8999) yield; loose[i] = made.pos[i] + (rnd() + rnd() + rnd() - 1.5) * blur * 1.5; }
+        yield; const find = finder(body.pos, dots, loose, size * Math.max(0.03, 1.4 / Math.sqrt(dots.length)), near);
+        for (let from = 0; from < made.n; from += 1500) { yield; find(Array.from({ length: Math.min(1500, made.n - from) }, (_, i) => from + i)); }
+      }
+      this.known.set(part.zone, (it = { made, near })); yield;
+    }
+    if (this.part !== part) return;
+    const { made, near } = it, g = this.detail.geometry, set = (name: string, a: Float32Array | Uint8Array, k: number, full = false) => g.setAttribute(name, new THREE.BufferAttribute(a, k, full));
+    set("position", made.pos, 3); set("speck", made.speck, 3); set("face", made.face, 3); set("kind", made.kind, 1); set("zone", new Float32Array(made.n).fill(-5), 1);
+    set("own", paint(near), 3, true); this.detail.userData.on = true; this.late = this.near > 0.15 && this.near < 1 ? 0 : 1;
+    if (made.core) { this.core.geometry.setAttribute("position", new THREE.BufferAttribute(made.core, 3)); this.core.userData.on = true; }
+  }
+  /** Is in a part at once, coming back from what it is made of. */
+  jump(part: Part, body: Body, paint: (near: Int32Array) => Uint8Array) { this.goal = part; this.body = body; this.paint = paint; this.open(part, body, paint); this.near = 1; this.turn = part.twist ? 1 : 0; this.late = 1; const s = this.scale; this.now.s = s; this.now.m = [part.mid[0] * s, part.mid[1] * s, part.mid[2] * s]; this.start(part, DIVE); }
+  /** Where a point of the open part is in the window, as if it were a shape of its own, and the way back. */
+  outward(p: V): V { const { m, s } = this.now, q = this.turned(p); return [q[0] * s - m[0], q[1] * s - m[1], q[2] * s - m[2]]; }
+  get stands(): Readonly<Stand> { return this.now; }
+  static inward(p: V, part: Part): V { const s = SIZE / Math.max(part.tall, part.wide * 0.82); return [p[0] / s + part.mid[0], p[1] / s + part.mid[1], p[2] / s + part.mid[2]]; }
+  /** Forgets the open part at once, when its body is gone. */
+  drop() { this.part = this.goal = null; this.near = this.turn = 0; this.now.s = 1; this.now.m = [0, 0, 0]; this.start(null, DIVE); this.round = null; }
+  /** Hands over the picture of the open part, so it can be seen leaving while something else comes. */
+  yield() { if (!this.detail.userData.on) return null; const g = this.detail.geometry; this.detail.geometry = new THREE.BufferGeometry(); this.detail.userData.on = false; return { geometry: g, turn: this.detail.quaternion.clone(), at: this.detail.position.clone() }; }
+  sizeOf(p: Part) { return SIZE / Math.max(p.tall, p.wide * 0.82); }
+  get scale() { return this.part ? this.sizeOf(this.part) : 1; }
+  get face() { const p = this.goal; return p ? FACE[p.key] ?? 0.14 : null; }
+  /** Whether everything stands still: all the way in or all the way out. */
+  get settled() { return this.goal ? this.part === this.goal && this.near === 1 && !this.moving : !this.part && !this.moving; }
+
+  step(dt: number, calm: boolean, body: THREE.Mesh, cores: Body["cores"]) {
+    if (this.job) this.work(dt > 0.05 ? 30 : 5);
+    const u = this.uni, p = this.part, inside = !!p && this.goal === p;
+    if (calm) this.clock = 1; else if (this.wait > 0) this.wait -= dt; else this.clock = Math.min(1, this.clock + dt / this.secs);
+    if (p) {
+      const quick = calm ? 1e3 : 1, to = (v: number, goal: number, secs: number) => (goal > v ? Math.min(goal, v + (dt / secs) * quick) : Math.max(goal, v - (dt / secs) * quick));
+      // First the hand turns, and it is already on its way when the picture starts to move. Going out, it turns back at the end.
+      if (p.twist) this.turn = to(this.turn, inside || this.near > 0.45 ? 1 : 0, 0.95);
+      this.near = to(this.near, inside && (!p.twist || this.turn > 0.62) ? 1 : 0, inside ? 1.55 : this.goal ? 0.85 : 1.3);
+      if (!inside && this.near === 0 && (!p.twist || this.turn === 0)) { this.part = null; if (this.goal && this.paint) this.open(this.goal, this.body!, this.paint); }
+    }
+    const now = this.part, k = this.near, by = now?.twist ? now.twist.by * ease(this.turn) : 0;
+    u.uPartOn.value = now ? Math.max(ease(k / 0.6), now.twist ? 0.72 * ease(this.turn * 1.6) : 0) : 0;
+    u.uDetail.value = now && this.detail.userData.on ? ease((k - 0.15) / 0.5) * ease(this.late = Math.min(1, this.late + dt * 3)) : 0; u.uTwBy.value = by; if (!now) u.uPart.value = -9;
+    u.uHotPart.value = !now && this.hot !== null ? this.hot : -9;
+    this.detail.visible = u.uDetail.value > 0.004; this.core.visible = !!now && this.core.userData.on && k > 0.05 && body.visible;
+    for (const o of [this.detail, this.core]) this.twist(o);
+    // What gives the rest of the body its depth would hide a part from behind once that is gone.
+    const own = now && k > 0.05 ? cores?.filter((c) => c.zone === now.zone) ?? [] : null;
+    body.geometry.setDrawRange(own ? own[0]?.from ?? 0 : 0, own ? (this.core.userData.on ? 0 : own.reduce((s, c) => s + c.to - c.from, 0)) : Infinity);
+  }
+  /** Turns something along with the hand. */
+  twist(o: THREE.Object3D) {
+    const by = this.uni.uTwBy.value;
+    if (!by) { if (o.quaternion.w !== 1) { o.quaternion.identity(); o.position.set(0, 0, 0); } return; }
+    o.quaternion.setFromAxisAngle(this.uni.uTwDir.value, by); o.position.copy(this.uni.uTwAt.value).sub(this.uni.uTwAt.value.clone().applyQuaternion(o.quaternion));
+  }
+  /** The same for one point of the open part. */
+  turned(p: V): V { const t = this.part?.twist, by = this.uni.uTwBy.value; if (!t || !by) return p; const v = spin([p[0] - t.at[0], p[1] - t.at[1], p[2] - t.at[2]], t.dir, by); return [v[0] + t.at[0], v[1] + t.at[1], v[2] + t.at[2]]; }
+  /** How large everything is drawn now, and the point it is drawn around. The part keeps to a straight way to the middle while it grows. */
+  view(mid: THREE.Vector3) {
+    const k = this.way, g = this.goal, a = this.round, w = this.was, n = this.now, end = g ? this.sizeOf(g) : 1;
+    if (!a) { n.s = 1; n.m = [0, 0, 0]; } else {
+      // From one part to the next it first draws back, so you see where you are going.
+      const back = this.hop ? Math.min(1, 1.35 / Math.sqrt(w.s * end)) : 1;
+      n.s = w.s ** (1 - k) * end ** k * back ** (Math.sin(Math.PI * k) ** 2);
+      const over = soft((this.clock - 0.12) / 0.76);
+      for (let c = 0; c < 3; c++) n.m[c] = this.hop ? n.s * (w.m[c] / w.s + (a.mid[c] - w.m[c] / w.s) * over) : a.mid[c] * n.s - ((a.mid[c] * w.s - w.m[c]) * (1 - k) + (g ? 0 : a.mid[c]) * k);
+    }
+    mid.set(...n.m); return n.s;
+  }
+  /** The room the picture needs, on its way from what it was. */
+  frame(to: number[]) { const k = this.way, w = this.was.box; return (this.now.box = k < 1 && w ? to.map((v, i) => w[i] + (v - w[i]) * k) : to); }
+
+  /** The part under the pointer, from the specks of the body. What lies inside it is found through the ribs. */
+  under(m: { x: number; y: number }, toScreen: THREE.Matrix4, w: number, h: number, body: Body, reach: number): Part | null {
+    const e = toScreen.elements, best = new Map<number, number>();
+    const look = (a: ArrayLike<number>, n: number, zone: ArrayLike<number>, step: number) => { for (let i = 0; i < n; i += step) {
+      const x = a[i * 3], y = a[i * 3 + 1], z = a[i * 3 + 2], d = e[3] * x + e[7] * y + e[11] * z + e[15];
+      const sx = ((e[0] * x + e[4] * y + e[8] * z + e[12]) / d * 0.5 + 0.5) * w - m.x; if (sx > reach || sx < -reach) continue;
+      const sy = (0.5 - (e[1] * x + e[5] * y + e[9] * z + e[13]) / d * 0.5) * h - m.y; if (sx * sx + sy * sy > reach * reach) continue;
+      const at = zone[i], c = d - (EASY[PARTS[at].key] ?? (at > SKULL ? 0.3 : at === BRAIN ? 0.12 : at === SPINE ? -0.1 : 0)) + Math.sqrt(sx * sx + sy * sy) * 0.012; if (c < (best.get(at) ?? Infinity)) best.set(at, c);
+    } };
+    look(body.dust.pos, body.dust.n, body.dust.zone!, 2); look(body.pos, body.n, body.zone!, 1);
+    let found: number | null = null, low = Infinity; for (const [z, c] of best) if (c < low) { low = c; found = z; }
+    return found === null ? null : body.parts!.find((p) => p.zone === found) ?? null;
+  }
+
+  /** Puts every name in its column, as close to its part as the ones above and below allow. */
+  write(on: boolean, dt: number, rig: THREE.Object3D, cam: THREE.Camera, w: number, h: number, wide: number, back: boolean, small: boolean) {
+    this.shown = Math.max(0, Math.min(1, this.shown + (on ? dt * 2.5 : -dt * 6)));
+    const seen = this.shown > 0.01; this.names.style.visibility = seen ? "visible" : "hidden"; this.names.style.opacity = String(ease(this.shown)); this.names.classList.toggle("away", !on);
+    if (!seen || !this.tags.length) return;
+    const v = new THREE.Vector3(), spot = (x: number, y: number, z: number) => { v.set(x, y, z).applyMatrix4(rig.matrixWorld).project(cam); return [(v.x + 1) * w / 2, (1 - v.y) * h / 2]; };
+    const [cx] = spot(0, 0, 0), half = Math.abs(spot(0, 1, 0)[1] - spot(0, 0, 0)[1]) * wide / 2, gap = small ? 21 : 27, out = half + (small ? 14 : 58);
+    for (const right of [false, true]) {
+      const list = this.tags.filter((t) => (RIGHT.has(t.part.key) !== back) === right).map((t) => { const p = t.part, side = (right !== back ? 1 : -1) * p.wide * (HALVES[p.key] ?? 0), w = p.twist, m = w ? spin([p.mid[0] - w.at[0], p.mid[1] - w.at[1], p.mid[2] - w.at[2]], w.dir, -w.by).map((v, c) => v + w.at[c]) : p.mid, [x, y] = spot(m[0] + side, m[1], m[2]); return { t, x, y, to: y }; }).sort((a, b) => a.y - b.y);
+      // Names that would touch push each other apart evenly.
+      for (let r = 0; r < 60; r++) for (let i = 1; i < list.length; i++) { const less = gap - (list[i].to - list[i - 1].to); if (less > 0) { list[i].to += less / 2; list[i - 1].to -= less / 2; } }
+      const over = list.length ? Math.min(0, h - 20 - list[list.length - 1].to) : 0;
+      for (const { t, x, y, to } of list) {
+        const at = to + over; t.y = Number.isNaN(t.y) || !this.shown ? at : t.y + (at - t.y) * Math.min(1, dt * 8);
+        const ex = cx + (right ? out : -out), hot = this.hot === t.part.zone;
+        t.el.style.transform = `translate(${ex.toFixed(1)}px, ${t.y.toFixed(1)}px) translate(${right ? "0" : "-100%"}, -50%)`;
+        t.el.classList.toggle("hot", hot); t.line.classList.toggle("hot", hot); t.dot.classList.toggle("hot", hot);
+        const bend = ex + (right ? -1 : 1) * (small ? 6 : 22);
+        t.line.setAttribute("points", `${ex.toFixed(1)},${t.y.toFixed(1)} ${bend.toFixed(1)},${t.y.toFixed(1)} ${x.toFixed(1)},${y.toFixed(1)}`); t.dot.setAttribute("cx", x.toFixed(1)); t.dot.setAttribute("cy", y.toFixed(1));
+      }
+    }
+  }
+}
+export const partOf = (body: Body | null, key: string | null) => (key && body?.parts?.find((p) => p.key === key)) || null;
+/** What a part is made of. */
+export const SMALLER: Record<string, BodyName[]> = { brain: ["neuron", "net"], skull: ["eye", "ear"], heart: ["blood"], lungs: ["airways", "virus"], liver: ["cell", "dna"], thyroid: ["cell"], spine: ["neuron"], stomach: ["cell"], gut: ["cell"], kidneys: ["cell"] };

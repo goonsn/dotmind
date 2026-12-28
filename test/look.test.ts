@@ -14,7 +14,9 @@ import { act, understand } from "../server/intent.ts";
 import { fillSample } from "../server/sample.ts";
 import { Store } from "../server/store.ts";
 import { arrange, strings } from "../web/src/brain/arrange.ts";
+import { BRAIN, PARTS, SPINE, spin } from "../web/src/brain/anatomy.ts";
 import { FULL, bodyOf, grownBody } from "../web/src/brain/bodies.ts";
+import { closeUp } from "../web/src/brain/grown.ts";
 import { bolts, strands } from "../web/src/brain/bolts.ts";
 import { type Ground, ground } from "../web/src/brain/ground.ts";
 import { SCANNED, keep, read, scanned } from "../web/src/brain/scans.ts";
@@ -159,17 +161,43 @@ test("the back holds notes only when it is switched on", () => {
 });
 
 test("the growing body has a place for every entry, and gets bigger part by part", () => {
-  const count = (chats: number, notes: number) => { const b = grownBody(chats, notes), z = [0, 0, 0]; b.zone!.forEach((k) => z[k]++); assert.equal(b.pos.length, b.n * 3); assert.ok(b.pos.every(Number.isFinite) && b.along.every(Number.isFinite)); return { z, b }; };
+  const count = (chats: number, notes: number, whole = false) => { const b = grownBody(chats, notes, whole), z = PARTS.map(() => 0); b.zone!.forEach((k) => z[k]++); assert.equal(b.pos.length, b.n * 3); assert.ok(b.pos.every(Number.isFinite) && b.along.every(Number.isFinite)); return { z, b, later: z.reduce((s, k, i) => s + (i > SPINE ? k : 0), 0) }; };
   for (const [chats, notes] of [[1, 0], [0, 1], [40, 7], [3000, 400], [12000, 90], [90, 12000], [30000, 26000]]) {
-    const { z } = count(chats, notes);
-    assert.ok(z[0] >= Math.min(chats, FULL.brain) && z[1] >= Math.min(notes, FULL.cord), "too little room");
-    assert.ok(z[0] + z[1] + z[2] >= chats + notes);
-    assert.equal(z[2] > 0, chats > FULL.brain || notes > FULL.cord, "the bones only start when something is full");
+    const { z, later } = count(chats, notes);
+    assert.ok(z[BRAIN] >= Math.min(chats, FULL.brain) && z[SPINE] >= Math.min(notes, FULL.cord), "too little room");
+    assert.ok(z[BRAIN] + z[SPINE] + later >= chats + notes);
+    assert.equal(later > 0, chats > FULL.brain || notes > FULL.cord, "the bones only start when something is full");
   }
   const tall = [[400, 40], [4000, 2000], [10000, 10000], [40000, 40000]].map(([c, m]) => count(c, m).b.tall);
   for (let i = 1; i < tall.length; i++) assert.ok(tall[i] > tall[i - 1]);
-  const { b } = count(40000, 40000), lo = Math.min(...[0, 1].map((s) => b.pos.reduce((m, v, i) => (i % 3 === 1 && (b.pos[i - 1] < 0 ? 0 : 1) === s ? Math.min(m, v) : m), 9)));
+  const { b, z } = count(40000, 40000), lo = Math.min(...[0, 1].map((s) => b.pos.reduce((m, v, i) => (i % 3 === 1 && (b.pos[i - 1] < 0 ? 0 : 1) === s ? Math.min(m, v) : m), 9)));
   assert.ok(lo < -b.tall * 0.45, "no feet");
+  assert.ok(z.every((k) => k > 0), "a part is missing");
+});
+
+test("the whole body can be there from the first note on, with something in every part", () => {
+  for (const [chats, notes] of [[1, 0], [30, 9], [5000, 360], [30000, 9000]]) {
+    const b = grownBody(chats, notes, true), z = PARTS.map(() => 0); b.zone!.forEach((k) => z[k]++);
+    assert.equal(b.parts!.length, PARTS.length); assert.ok(z.every((k) => k > 0) && b.n >= chats + notes, `${chats} and ${notes}`);
+    for (const p of b.parts!) assert.ok(p.tall > 0 && p.wide > 0 && p.mid.every(Number.isFinite), p.name);
+  }
+  assert.equal(cleanLook({ whole: true }).whole, true); assert.equal(PLAIN.whole, false);
+});
+
+test("a part seen from close by is where it was in the body, and a hand at rest shows its palm to the thigh", () => {
+  const b = grownBody(5000, 360, true);
+  for (const p of b.parts!) {
+    const c = closeUp(p, b); if (!PARTS[p.zone].model) { assert.equal(c, null); continue; }
+    const lo = [9, 9, 9], hi = [-9, -9, -9], see = (a: ArrayLike<number>, k: number) => { for (let i = 0; i < 3; i++) { lo[i] = Math.min(lo[i], a[k * 3 + i]); hi[i] = Math.max(hi[i], a[k * 3 + i]); } };
+    for (let k = 0; k < c!.n; k++) see(c!.pos, k);
+    let out = 0, all = 0; b.zone!.forEach((z, i) => { if (z !== p.zone) return; all++; for (let k = 0; k < 3; k++) if (b.pos[i * 3 + k] < lo[k] - 0.03 || b.pos[i * 3 + k] > hi[k] + 0.03) { out++; break; } });
+    assert.ok(out < all * 0.05, `${p.name}: ${out} of ${all} lie outside`);
+  }
+  // Turned by its twist, a hand is broad from the front. At rest it is narrow there.
+  for (const p of b.parts!.filter((q) => q.twist)) {
+    const c = closeUp(p, b)!, t = p.twist!, wide = (by: number) => { const x: number[] = []; for (let k = 0; k < c.n; k += 7) { const q = [0, 1, 2].map((i) => c.pos[k * 3 + i] - t.at[i]) as [number, number, number]; if (q[1] < -0.1) x.push(spin(q, t.dir, by)[0]); } x.sort((m, n) => m - n); return x[Math.floor(x.length * 0.98)] - x[Math.floor(x.length * 0.02)]; };
+    assert.ok(wide(t.by) > wide(0) * 1.3, `${p.name}: ${wide(0)} to ${wide(t.by)}`);
+  }
 });
 
 test("strings never point at a dot that isn't there", () => {

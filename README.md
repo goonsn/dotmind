@@ -26,7 +26,7 @@ The button with three sliders, top right on the Brain page, opens View: what sho
 
 - **Form**: slide to Anatomy to pick a shape (brain, nervous system, heart, lungs, eye, cells, DNA and more), or to dotsight for the same dots as 30 graphs
 - **2D / 3D**: every graph can be drawn flat, with thin outlines, or as a solid thing to walk around
-- **Growing body**: a shape that starts as a few dots and builds itself as entries come in. AI chats fill the brain, notes and files the spinal cord and nerves, and after that a skeleton grows, bone by bone
+- **Growing body**: a shape that starts as a few dots and builds itself as entries come in. AI chats fill the brain, notes and files the spinal cord and nerves, and after that a skeleton grows, bone by bone, with its organs. Click a part to zoom in on the notes it holds, and look closer to see its cells
 - **Hold a name** on the brain or a graph, and lightning runs from it to every entry it stands for
 - **Connections**: rows of dots between related entries, on from the start, or as strands or lightning
 - **Mix projects together**: every colour through the whole brain, or each project in its own part

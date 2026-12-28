@@ -9,15 +9,18 @@ import { SCANNED, keep, read } from "../web/src/brain/scans.ts";
 const SIDE = 168, FINE = 4, BIG = SIDE * FINE, names = Object.keys(BODIES), out = new Float32Array(SIDE * SIDE * names.length);
 // How far a shape is turned, how big a speck is drawn, and how many notes it holds.
 const HOW = {
-  brain: { yaw: 0, dot: 0.02, notes: 16000 }, spine: { yaw: 3.14, dot: 0.02, notes: 12000 }, nerves: { yaw: 3.14, dot: 0.017, notes: 12000 }, grown: { yaw: 2.75, dot: 0.015, notes: 46000 },
+  brain: { yaw: 0, dot: 0.02, notes: 16000 }, spine: { yaw: 3.14, dot: 0.02, notes: 12000 }, nerves: { yaw: 3.14, dot: 0.017, notes: 12000 }, grown: { yaw: 0.3, dot: 0.015, notes: 46000 },
   heart: { yaw: 0 }, skeleton: { yaw: 0.3, dot: 0.013 }, airways: { yaw: 0.1, dot: 0.015 }, foot: { yaw: 0.2 }, eye: { yaw: 0.55, dot: 0.022 }, neuron: { yaw: 0, dot: 0.014 }, net: { yaw: 0, dot: 0.014 }, dna: { yaw: 0.1, dot: 0.015 }, skull: { yaw: 0.45 }, ear: { yaw: 0 }, lungs: { yaw: 0.04 }, cell: { yaw: 0.1, dot: 0.014 },
 };
+// The growing body is put together from most of the others, so all of them are read first.
+const here = new Set(names.filter((name) => {
+  if (!SCANNED.includes(name)) return true;
+  const file = new URL(`../web/public/scans/${name}.bin`, import.meta.url);
+  if (!existsSync(file)) { console.log("no file for", name); return false; }
+  const b = readFileSync(file); keep(name, read(b.buffer.slice(b.byteOffset, b.byteOffset + b.length))); return true;
+}));
 for (const [at, name] of names.entries()) {
-  if (SCANNED.includes(name)) {
-    const file = new URL(`../web/public/scans/${name}.bin`, import.meta.url);
-    if (!existsSync(file)) { console.log("no file for", name); continue; }
-    const b = readFileSync(file); keep(name, read(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)));
-  }
+  if (!here.has(name)) continue;
   const { yaw = 0.14, dot = 0.016, notes = 900 } = HOW[name] ?? {}, b = bodyOf(name, notes, name === "brain"), c = Math.cos(yaw), s = Math.sin(yaw), ct = Math.cos(0.1), st = Math.sin(0.1);
   const turn = (x, y, z) => { const u = x * c + z * s, w = -x * s + z * c; return [u, y * ct - w * st, y * st + w * ct]; };
   const spots = [], lay = b.lie && notes > 900;
