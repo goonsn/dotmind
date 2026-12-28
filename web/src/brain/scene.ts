@@ -128,7 +128,7 @@ const VERT = /* glsl */ `
     // The nearest ones never cover what is behind them.
     if (!uHalo) gl_PointSize = min(gl_PointSize, mix(uPx * uDot * mix(1.15, 9., uFly), mix(9999., uPx * uAlt * 5., uFly), k));
     // Mixed ones stay fine when you come close, so the connections between them can be seen.
-    if (!uHalo) { float most = 4.6 * uCss; gl_PointSize = mix(gl_PointSize, min(gl_PointSize, most) + max(0., gl_PointSize - most) * .2, uMixed * real * (1. - k) * (1. - uFly) * (1. - sel)); }
+    if (!uHalo) { float most = 4.6 * uCss * (1. + 1.4 * sel); gl_PointSize = mix(gl_PointSize, min(gl_PointSize, most) + max(0., gl_PointSize - most) * .2, uMixed * real * (1. - k) * (1. - uFly)); }
     vPx = gl_PointSize;
     if (born <= 0. || waits < .02 || max(gone, away) > .97 || (size <= 0. && (real < .5 || k > .02)) || uAway * real * state.x > .5 || (uHalo && vA < .02)) gl_Position = vec4(2., 2., 2., 1.);
   }`;
@@ -1698,7 +1698,7 @@ export class BrainScene {
     // Every topic hangs on one of its entries, and from there a strand goes out to each of the others.
     let fans = 0; this.knot = [];
     if (!flat && this.topics.length) {
-      const brain = this.look.body === "brain", small = this.look.body === "grown" ? 0.27 : 1, clear = brain ? null : filled(this.body!.dust.n ? this.body!.dust.pos : pos);
+      const brain = this.look.body === "brain", small = this.look.body === "grown" ? 0.27 : 1, clear = brain ? null : filled(this.body!.dust.n && this.body!.dust.still !== 0 ? this.body!.dust.pos : pos);
       const low = trunk ? new Set(within(pos, this.ids.length, trunk).map((x) => x.e)) : null;
       const lists = this.topics.map(([name, ids]) => ({ name, ids: ids.map((id) => this.at.get(id)).filter((i): i is number => i !== undefined && !rim?.[i] && !low?.has(i) && !(!flat && this.stalk?.[i])) })).filter((t) => t.ids.length > 2);
       // In a whole body a topic keeps to the one organ that holds most of it.
@@ -2435,7 +2435,7 @@ export class BrainScene {
     if (now - was.at < 40 && was.x === m.x && was.y === m.y && was.of === this.body) return was.it;
     let it = -1; const b = this.body!, open = this.closer.skin, near = open ? open.near : nearest(b), zone = open ? this.closer.part!.zone : -1;
     if ((open || !this.closer.part) && b.n && this.uni.uMove.value >= 1) {
-      const pos = open ? open.pos : b.dust.pos, n = open ? open.n : b.dust.n, W = this.size.w, H = this.size.h, reach = this.touch ? 18 : 9, off = !open && this.closer.burst.clock > 0 ? this.closer.burst : null, whose = b.dust.zone;
+      const pos = open ? open.pos : b.dust.pos, n = open ? open.n : b.dust.still ?? b.dust.n, W = this.size.w, H = this.size.h, reach = this.touch ? 18 : 9, off = !open && this.closer.burst.clock > 0 ? this.closer.burst : null, whose = b.dust.zone;
       const e = new THREE.Matrix4().multiplyMatrices(this.cam.projectionMatrix, this.cam.matrixWorldInverse).multiply(open ? open.at : this.rig.matrixWorld).elements;
       let low = Infinity, speck = -1;
       for (let j = 0; j < n; j++) {

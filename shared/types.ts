@@ -81,7 +81,7 @@ export interface TableSpec {
 }
 
 export type Screen =
-  | "brain" | "table" | "waves" | "timeline" | "notes" | "write" | "review" | "bring-in" | "connections";
+  | "brain" | "table" | "waves" | "timeline" | "notes" | "write" | "review" | "bring-in" | "connections" | "next";
 
 export interface View {
   screen: Screen;
@@ -90,6 +90,26 @@ export interface View {
   entry?: number;
   note?: number;
 }
+
+/** What was found on the web, and where. */
+export interface Answered { text: string; sources: { title: string; url: string }[]; by: string; at: number }
+export interface Question { q: string; found?: Answered }
+export interface LinkSide {
+  name: string;
+  /** Whose colour it wears. */
+  folderId: number | null;
+  /** How many entries are about it. */
+  count: number;
+  entries: Pick<Entry, "id" | "ts" | "source" | "kind" | "speaker" | "text">[];
+}
+/** Two subjects and what they share. `ties` joins entries of one side with the other, by their place in the lists. */
+export interface Linked {
+  key: string; a: LinkSide; b: LinkSide; words: string[]; ties: [number, number][]; mine: boolean; fresh: boolean; ask?: string;
+  told?: { say: string; real: boolean; by: string; at: number }; next: Question[];
+}
+export interface Nexts { asked: Linked[]; found: Linked[] }
+/** What an AI is busy with in “What's next”: understanding a question, explaining a connection, or looking something up. */
+export interface NextJob { doing: "ask" | "tell" | "research"; key: string; q?: string }
 
 /** Column arrays, one slot per entry, so tens of thousands of dots stay cheap to send. */
 export interface BrainData {

@@ -48,7 +48,7 @@ export interface Action {
 
 const DIMS = ["folder", "month", "week", "weekday", "hour", "source", "speaker", "tag"] as const;
 const FORMS = ["dots", "heat", "bars", "numbers"] as const;
-const SCREENS = ["brain", "table", "waves", "timeline", "notes", "write", "review", "bring-in", "connections"] as const;
+const SCREENS = ["brain", "table", "waves", "timeline", "notes", "write", "review", "bring-in", "connections", "next"] as const;
 const DIM_WORDS: Record<Dim, string> = {
   folder: "projects", year: "year", month: "month", day: "day", week: "week", weekday: "day of the week", hour: "hour", source: "source", speaker: "speaker", tag: "tag",
 };

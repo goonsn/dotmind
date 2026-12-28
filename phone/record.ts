@@ -4,6 +4,7 @@ import { isLocal } from "../shared/ids.ts";
 import { cleanModel } from "../shared/models.ts";
 import { SHARED, core } from "../server/core.ts";
 import { takeFile } from "../server/importers.ts";
+import type { Ask } from "../server/next.ts";
 import { fillSample } from "../server/sample.ts";
 import { Store } from "../server/store.ts";
 import { type Air, Host } from "../server/host.ts";
@@ -22,7 +23,7 @@ export function record({ store: mine, wire, air, name, id, send, hand }: Options
   const out = () => { if (onSample) { mine.setSetting("sample", "off"); onSample = false; here.reset(); } };
   let sample: Store | null = null, onSample = mine.setting("sample") === "on";
   const store = () => (onSample ? (sample ??= (() => { const s = new Store(":memory:"); fillSample(s); return s; })()) : mine);
-  const here = core({ store, mine, holds: true, send: tell, keep: (path, body, run) => (onSample ? run() : copy.keep(path, body, run)) });
+  const here = core({ store, mine, holds: true, send: tell, think, keep: (path, body, run) => (onSample ? run() : copy.keep(path, body, run)) });
   function tell(type: string, data: unknown) {
     send(type, data);
     if (type === "changed" && !onSample) main.soon();
@@ -92,6 +93,38 @@ export function record({ store: mine, wire, air, name, id, send, hand }: Options
     } catch (e) {
       send("chat", { id, error: (e as Error).message });
     } finally { chatting = false; here.finish(id); }
+  }
+
+  /** The AI is on the computer, and so is what it makes of a connection. Both come here with the next look at the record. */
+  function think(a: Ask, at: { found(key: string): void }): { done: Promise<string>; stop(): void } {
+    const to = main.link;
+    let id = 0, stopped = false;
+    const work = async () => {
+      if (onSample) throw new Error("Go to your own record first. The sample has no AI on a phone.");
+      if (!to || engine() === "none") throw new Error("Connect your computer first. Your AI answers through it.");
+      const away = () => new Error(`${to.pc.name} can't be reached, and your AI answers through it.`);
+      try {
+        await main.sync(true);
+        ({ id } = await to.ask("next", { ...copy.now(a), engine: engine(), model: copy.kv("model") || undefined }));
+      } catch (e) { throw e instanceof Away ? away() : e; }
+      let key = String(copy.now(a.key) ?? "");
+      if (stopped) { void to.ask("next/stop").catch(() => {}); return key; }
+      for (let missed = 0; ;) {
+        let got: { over: boolean; key: string; error?: string };
+        try { got = await to.ask("next/poll", { id, key }, 30_000); missed = 0; } catch (e) {
+          if (stopped) return key;
+          if (!(e instanceof Away)) throw e;
+          if (++missed > 6) throw away();
+          await wait(800 * missed);
+          continue;
+        }
+        if (got.over || (got.key && got.key !== key)) await main.sync(true).catch(() => {});
+        if (got.key && got.key !== key) { key = got.key; at.found(key); }
+        if (got.over && got.error) throw new Error(got.error);
+        if (got.over) return key;
+      }
+    };
+    return { done: work(), stop: () => { stopped = true; if (id) void to?.ask("next/stop").catch(() => {}); } };
   }
 
   const routes: Record<string, (a: any) => unknown> = {

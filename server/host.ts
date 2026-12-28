@@ -3,11 +3,14 @@ import { createHash } from "node:crypto";
 import { BLOCK, type Block, type Done, type Half, type Keys, type Op, type Rows, type Sheet, TABLES, asOf, half, hex, keysOf, lock, meet, pairUp, promise, random, unhex, unlock } from "../shared/channel.ts";
 import { rename } from "../shared/ids.ts";
 import { type Core, core, redo } from "./core.ts";
+import type { Ask } from "./next.ts";
 import type { Store } from "./store.ts";
 
 type Tell = (type: string, data: unknown) => void;
 interface Device { id: string; name: string; secret: string; since: number; seen: number }
-interface Live { keys: Keys; seat: Core; sessions: Map<string, Set<number>>; events: { n: number; type: string; data: unknown }[]; count: number; waiting: (() => void) | null; chatting: boolean }
+/** One connection an AI works on for another device, which asks now and then whether it is done. */
+interface Job { id: number; key: string; over: boolean; error?: string; waiting: (() => void) | null; stop(): void }
+interface Live { job?: Job; keys: Keys; seat: Core; sessions: Map<string, Set<number>>; events: { n: number; type: string; data: unknown }[]; count: number; waiting: (() => void) | null; chatting: boolean }
 interface Try { sid: string; id: string; name: string; own: Half; other: Uint8Array<ArrayBuffer>; number?: string; secret?: string; answer?: boolean }
 /** One question from the network, and how to answer it. */
 export interface Knock { path: string; /** It carries the mark that a web page can't send. */ known: boolean; read(max: number): Promise<Uint8Array>; gone(run: () => void): void }
@@ -31,13 +34,15 @@ interface Options {
   about(): Promise<object>;
   chat(text: string, engine: string, at: Core, tell: Tell, model?: string): Promise<void>;
   stop(): void;
+  /** Lets this computer's AI work on a connection for another device. */
+  think?(a: Ask, found: (key: string) => void): { done: Promise<string>; stop(): void };
   forget(at: Core): void;
 }
 
 const WAIT = 180_000;
 /** Old changes can hold a lot, and only the newest are ever taken back. */
 const CHANGES = 300;
-const SETTINGS = ["groups", "spaces", "look", "sight"];
+const SETTINGS = ["groups", "spaces", "look", "sight", "next"];
 
 export class Host {
   private o: Options;
@@ -240,6 +245,23 @@ export class Host {
     }
     if (path === "chat/stop") { if (this.at === live) this.o.stop(); return {}; }
     if (path === "chat/new") { this.o.forget(live.seat); return {}; }
+    if (path === "next") {
+      if (!this.o.think) throw new Error("A phone has no AI to lend.");
+      live.job?.stop();
+      const job: Job = { id: ++live.count, key: "", over: false, waiting: null, stop: () => {} }, tell = () => job.waiting?.();
+      live.job = job;
+      const run = this.o.think(a, (key) => { job.key = key; tell(); });
+      job.stop = run.stop;
+      run.done.then((key) => { job.key = key; }, (e) => { job.error = (e as Error).message; }).finally(() => { job.over = true; tell(); });
+      return { id: job.id };
+    }
+    if (path === "next/poll") {
+      const { job } = live;
+      if (!job || job.id !== a.id) return { over: true, key: "", error: "That was stopped." };
+      if (!job.over && job.key === a.key) await new Promise<void>((ok) => { const late = setTimeout(ok, 15_000); job.waiting = () => { clearTimeout(late); ok(); }; gone(job.waiting); });
+      return { over: job.over, key: job.key, error: job.error };
+    }
+    if (path === "next/stop") { live.job?.stop(); return {}; }
     if (path === "bye") { setTimeout(() => this.drop(p.id), 300); return {}; }
     throw new Error(`${this.o.name} has an older Mindspeck. Update it first.`);
   }

@@ -2,12 +2,13 @@
 import { guessGroups, GROUPS, type GroupMap } from "../shared/groups.ts";
 import { cleanLook, parseLook } from "../shared/look.ts";
 import { cleanSight, parseSight } from "../shared/sight.ts";
-import type { Check, Checks, View } from "../shared/types.ts";
+import type { Check, Checks, NextJob, View } from "../shared/types.ts";
 import { ACTION, type Ctx, draft, type Result, SAVING } from "./actions.ts";
 import { alike } from "./alike.ts";
 import { type Topic, topics } from "./topics.ts";
 import { fromBase64 } from "../shared/channel.ts";
 import { noteLinks, takeFile } from "./importers.ts";
+import { type Ask, type Change, apply, find, nexts, pairOf } from "./next.ts";
 import { type Reply, act, understand } from "./intent.ts";
 import { review, takeBack } from "./review.ts";
 import { takeRows } from "./rows.ts";
@@ -26,6 +27,8 @@ export interface Options {
   wear?(look: Result["look"], sight: Result["sight"]): void;
   /** Runs a change. A device that follows another also writes it down here, to hand it over later. */
   keep?<T>(path: string, body: unknown, run: () => T): T;
+  /** Lets an AI work on a connection. Without this only the finding itself works. */
+  think?(a: Ask, at: { store: Store; change(c: Change): void; found(key: string): void }): { done: Promise<string>; stop(): void };
   /** Keeps checked notes until the person looked at them, also when the window closes in between. */
   holds?: boolean;
 }
@@ -208,7 +211,35 @@ export function core(o: Options) {
     return named.list;
   }
 
+  // ---- what's next ----
+
+  let job: NextJob | null = null, stopJob = () => {};
+  function link(s: Store, c: Change) {
+    // The window went to the sample, or came back from it, while an AI was at work.
+    if (s !== store()) return;
+    keep("next", c, () => apply(s, c));
+    changed();
+  }
+  function begins(a: Ask) {
+    if (!o.think) throw new Error("There is no AI here to ask.");
+    if (job) throw new Error("Your AI is still busy with the last one.");
+    const s = store();
+    let stopped = false;
+    job = { doing: a.doing, key: String(a.key ?? ""), ...(a.q && { q: a.q }) };
+    const ends = (more: object) => { job = null; stopJob = () => {}; send("next", { job, ...more }); };
+    const run = o.think(a, { store: s, change: (c) => { if (!stopped) link(s, c); }, found: (key) => { if (job && !stopped) { job = { ...job, doing: "tell", key }; send("next", { job, key }); } } });
+    stopJob = () => { stopped = true; run.stop(); };
+    send("next", { job });
+    run.done.then((key) => ends({ key }), (e) => ends(stopped ? {} : { error: (e as Error).message, signedOut: (e as { signedOut?: boolean }).signedOut ? (e as { who?: string }).who ?? "claude" : undefined }));
+  }
+
   const routes: Record<string, Route> = {
+    "GET /api/next": async () => ({ ...(await nexts(store())), job }),
+    "POST /api/next/find": async (a) => { const s = store(), k = await find(s, a); link(s, { do: "put", link: k }); return { key: k.key }; },
+    "POST /api/next/drop": (a) => { link(store(), { do: "hide", key: String(a.key) }); return {}; },
+    "POST /api/next/seen": (a) => { link(store(), { do: "saw", key: String(a.key) }); return {}; },
+    "POST /api/next/think": async (a) => { begins({ ...a, ...(a.key && { pair: await pairOf(store(), a.key) }) }); return {}; },
+    "POST /api/next/stop": () => { stopJob(); return {}; },
     "GET /api/brain": () => store().brain(),
     "GET /api/entry": (a) => {
       const e = store().entry(Number(a.id), true);
@@ -273,6 +304,8 @@ export function core(o: Options) {
   return {
     routes, perform, wear, reads, answer, begin, finish, state,
     get view() { return view; },
+    /** Whether an AI is holding on to numbers of entries. */
+    get thinking() { return !!job; },
     get selected() { return selected; },
     look(v: View, e?: number) { view = v; selected = e; },
     /** Notes another device checked for this one. */
@@ -286,11 +319,12 @@ export type Core = ReturnType<typeof core>;
 /** The changes that can be made on one device and done again on another. */
 /** Settings that belong to the record and not to one screen. */
 export const SHARED = new Set(["spaces"]);
-const AGAIN = new Set(["act", "setting", "note", "entry", "folder", "group", "undo", "review", "rule/drop"]);
+const AGAIN = new Set(["act", "setting", "note", "entry", "folder", "group", "undo", "review", "rule/drop", "next"]);
 export function redo(seat: Core, store: Store, path: string, b: any, from = "another device"): [number, number][] | void {
   if (path === "rows") return takeRows(store, b, from);
   if (path === "file") { takeFile(store, String(b.name), fromBase64(b.bytes), b.ts); return; }
   if (!AGAIN.has(path)) throw new Error("The other device has an older Mindspeck. Update it first.");
+  if (path === "next") { apply(store, b); return; }
   if (path === "act") { seat.look(b.view, b.selected); seat.perform(b.name, b.args, String(b.actor ?? "You").slice(0, 40), false, true); return; }
   if (path === "setting") { if (SHARED.has(b.key)) store.setSetting(b.key, String(b.value)); return; }
   void seat.routes[`POST /api/${path}`](b);

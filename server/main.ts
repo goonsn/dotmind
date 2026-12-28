@@ -8,8 +8,8 @@ import { ORGANISER, cleanModel } from "../shared/models.ts";
 import { ACTION, SAVING, describe, mcpTools } from "./actions.ts";
 import { claudeApp, offerExtension, showExtension } from "./claude-app.ts";
 import { type Step, arrange, toDo } from "./arrange.ts";
-import { type Account, askClaude, askOllama, cancelSignIn, claudeAccount, type Door, findClaude, ollamaModels, plainEnv, signIn, signingIn, stopAsking, stopTalking } from "./engines.ts";
-import { type GoogleApp, askGemini, detectGoogle, findAgy, geminiAccount, linkGoogle } from "./gemini.ts";
+import { type Account, askClaude, askJson, askOllama, cancelSignIn, claudeAccount, type Door, findClaude, ollamaJson, ollamaModels, plainEnv, signIn, signingIn, stopAsking, stopTalking } from "./engines.ts";
+import { type GoogleApp, askGemini, detectGoogle, findAgy, geminiAccount, geminiJson, linkGoogle } from "./gemini.ts";
 import { isPack, pack, packName, unpack } from "./pack.ts";
 import { windowsPointers } from "./pointers.ts";
 import { type Link, waitingExports, catchUp, detect, followed, takeFile } from "./importers.ts";
@@ -17,6 +17,7 @@ import { air, wire } from "./air.ts";
 import { type Core, SHARED, core } from "./core.ts";
 import { Host } from "./host.ts";
 import { join as joining } from "./join.ts";
+import { type Ask, type Change, type Mind, apply, think } from "./next.ts";
 import { NAME, OLD } from "./names.ts";
 import { moveHome, moveNames } from "./move.ts";
 import { HOME, PIPE, bridge } from "./pipe.ts";
@@ -68,7 +69,7 @@ function setWorking(agent: string, doing: string) {
 /** This computer's part in keeping your devices alike. It does nothing until you connect one. */
 const copy = new Replica(mine);
 const here = core({
-  store, mine, holds: true, onActor: setWorking, send: (type, data) => (type === "changed" ? changed() : send(type, data)),
+  store, mine, holds: true, onActor: setWorking, think: (a, at) => thinks(a, at), send: (type, data) => (type === "changed" ? changed() : send(type, data)),
   // What an assistant saves goes into the real record even while the window shows the sample.
   keep: (path, body, run) => (onSample && !["remember", SAVING].includes((body as { name?: string }).name ?? "") ? run() : copy.keep(path, body, run)),
 });
@@ -213,6 +214,26 @@ async function organise() {
   } finally { step(null); changed(); }
 }
 
+let asks = 0;
+/** Lets the person's own AI work on a connection, for this window or for a phone. It starts only from a button. */
+function thinks(a: Ask, at: { store: Store; change(c: Change): void; found(key: string): void }) {
+  const engine = a.engine || mine.setting("engine", "none"), what = `next:${++asks}`, off = new AbortController(), base = { home: HOME, what, then: "press the button again" };
+  let end = () => {};
+  const mind: Mind | null = engine === "none" ? null
+    // Haiku is quick, and too quick to tell a real connection from a shared word.
+    : engine === "claude" ? { name: "Claude", web: true, think: (q) => askJson({ ...base, ...q, model: cleanModel(a.model ?? model()) === "opus" ? "opus" : "sonnet" }) }
+    : engine === "gemini" ? { name: "Gemini", web: true, think: (q) => geminiJson({ ...base, ...q }, (stop) => { end = stop; }) }
+    : { name: engine.split(":")[0], web: false, think: (q) => ollamaJson({ ...q, model: engine }, off.signal) };
+  const done = (async () => {
+    if (!mind) throw new Error("Connect Claude or Gemini first.");
+    try { return await think(at.store, a, mind, at.change, at.found); } catch (e) {
+      if ((e as { signedOut?: boolean }).signedOut) { if (engine === "gemini") google = { in: false, plan: "" }; else account = { in: false, plan: "" }; changed(); }
+      throw e;
+    }
+  })();
+  return { done, stop: () => { stopAsking(what); end(); off.abort(); } };
+}
+
 const linkClaude = (exe: string) => run(exe, ["mcp", "add-json", "--scope", "user", NAME, JSON.stringify({ type: "stdio", ...bridge() })]);
 
 let claudeLinked: boolean | null = null;
@@ -257,6 +278,7 @@ const host: Host = new Host({
   keys: { load: () => (existsSync(KEYS) ? readFileSync(KEYS, "utf8") : ""), save: (text) => { writeFileSync(`${KEYS}.new`, text, { mode: 0o600 }); renameSync(`${KEYS}.new`, KEYS); } },
   about: async () => ({ engine: mine.setting("engine", "none"), claudeModel: model(), claude: { ...account, known }, found: { claude: !!findClaude(), gemini: !!findAgy(), ollama: await ollamaModels() }, gemini: { in: google.in } }),
   chat, stop: stopTalking, forget,
+  think: (a, found) => thinks(a, { store: mine, found, change: (c) => { apply(mine, c); changed(); } }),
 });
 if (!copy.kv("id")) copy.set("id", randomBytes(16).toString("hex"));
 const main = joining({
@@ -272,7 +294,7 @@ const main = joining({
   moved: () => here.look(copy.now(here.view), copy.now(here.selected)),
 });
 // Bringing chats in, sorting them and answering all hold on to numbers for a while.
-copy.held = () => catching || !!sorting || chatting;
+copy.held = () => catching || !!sorting || chatting || here.thinking;
 setInterval(() => main.tick(), 60_000).unref();
 
 // ---- http ----

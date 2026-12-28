@@ -2,7 +2,7 @@ import { execFile, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { type Account, BRIEF, type Talk, plainEnv, seek, talking } from "./engines.ts";
+import { type Account, BRIEF, type JsonAsk, type Talk, plainEnv, readJson, seek, talking } from "./engines.ts";
 import { bridge } from "./pipe.ts";
 
 /**
@@ -77,6 +77,40 @@ export function askGemini(o: { home: string; prompt: string; context: string; se
       if (!why && !code) return ok({ session });
       if (SIGNED_OUT.test(why || err)) return no(Object.assign(new Error("You are not signed in to Google. Sign in, then ask me once more."), { signedOut: true, who: "gemini" }));
       no(new Error((why || err.trim().split("\n").pop() || `Gemini stopped with code ${code}.`).slice(0, 300)));
+    });
+  });
+}
+
+/** One question whose answer has a fixed shape. For that Gemini gets no tools, or only the web. */
+export function geminiJson(o: Omit<JsonAsk, "model">, begun: (stop: () => void) => void): Promise<any> {
+  const exe = findAgy();
+  if (!exe) return Promise.reject(new Error("Antigravity's command line isn't installed on this computer."));
+  const cwd = join(o.home, o.web ? "dotmind-gemini-web" : "dotmind-gemini-ask");
+  mkdirSync(cwd, { recursive: true });
+  writeFileSync(join(cwd, "AGENTS.md"), `${o.system}\n\n${o.web ? "Use only web search." : "You have no tools here."} Answer with one JSON object and nothing around it.\n`);
+  const { permissions, ...rest } = LIMITS(cwd), web = ["read_url(*)"];
+  writeFileSync(join(cwd, "settings.json"), JSON.stringify({ ...rest, permissions: { allow: o.web ? web : [], ask: [], deny: [...permissions.deny.filter((d) => !o.web || !web.includes(d)), "mcp(*)"] } }));
+  return new Promise((ok, no) => {
+    const child = spawn(exe, ["--input-format", "stream-json", "--output-format", "stream-json", "--settings", "./settings.json"], { cwd, env: plainEnv(), windowsHide: true });
+    const late = setTimeout(() => child.kill(), 900_000);
+    begun(() => child.kill());
+    let out = "", err = "", said = "", why = "";
+    child.stdin.on("error", () => {});
+    child.stdin.end(`${JSON.stringify({ event: "user", message: { content: `${o.prompt}\n\nAnswer with one JSON object of this shape and nothing else:\n${JSON.stringify(o.schema)}` } })}\n`);
+    child.stderr.on("data", (d) => { err = (err + d).slice(-2000); });
+    child.stdout.setEncoding("utf8").on("data", (d) => { out += d; });
+    child.on("error", (e) => { clearTimeout(late); no(e); });
+    child.on("close", (code) => {
+      clearTimeout(late);
+      for (const l of out.split("\n")) {
+        let j: any;
+        try { j = JSON.parse(l); } catch { continue; }
+        if (j.step_update?.step_type === "agent_response") said += j.step_update.text_delta ?? "";
+        if (j.result) { if (j.result.status !== "SUCCESS") why = String(j.result.error?.message ?? j.result.error ?? "") || "Gemini stopped before it finished."; else if (!said) said = j.result.response ?? ""; }
+      }
+      if (SIGNED_OUT.test(why || err)) return no(Object.assign(new Error(`You are not signed in to Google. Sign in, then ${o.then ?? "try again"}.`), { signedOut: true, who: "gemini" }));
+      if (child.killed || why || code) return no(new Error((why || err.trim().split("\n").pop() || "Gemini stopped.").slice(0, 300)));
+      try { ok(readJson(said, "Gemini")); } catch (e) { no(e); }
     });
   });
 }

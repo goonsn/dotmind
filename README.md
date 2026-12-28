@@ -42,6 +42,10 @@ The button with three sliders, top right on the Brain page, opens View: what sho
 
 Click the name in the corner to move between spaces: mindspeck shows everything, and mindspeck build, mindspeck money and the rest show the projects you put in them.
 
+## What's next
+
+The tab What's next finds connections between subjects in your record: two projects whose entries share unusual words. You can also pick two subjects yourself, or ask in your own words. Each subject gets half a brain, with lines between the entries that match. That much needs no AI. On a button press, your own Claude or Gemini explains the connection, suggests questions and looks them up online, with its sources. The phone uses the AI on your computer for that. Entries you mark private are never sent.
+
 ## What goes in
 
 - **Claude Code** sessions, kept up to date as you work. Codex sessions the same way.

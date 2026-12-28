@@ -1,7 +1,7 @@
 import { ARMS, BONES, BRAIN, BRAIN_AT, BRAIN_SIZE, canalAt, LAYER_PART, LEGS, LEFT_FOOT, LEFT_HAND, PARTS, type Place, RIBS, RIGHT_FOOT, RIGHT_HAND, SKULL, SPINE, toBody, toReal, turnBy, shut, TURNS, TWIST, type Twist, twisted, opened } from "./anatomy.ts";
 import { add, ball, bent, type Body, keepWith, len, lerp, Line, mixV, scatter, soft, sub, trunkOf, type V, Wires } from "./bodies.ts";
 import { inks, type ScanName, scanOf } from "./scans.ts";
-import { growingBrain, noise, random } from "./shape.ts";
+import { brainCloud, growingBrain, noise, random } from "./shape.ts";
 
 /** One part of the body, for a closer look: its middle and size as it will be seen. */
 export interface Part { zone: number; key: string; name: string; mid: V; tall: number; wide: number; n: number; twist?: Twist }
@@ -213,7 +213,10 @@ export function grownBody(chats: number, notes: number, whole = false): Body {
   // Of the cord's own fibres only a few, for when the nerves are drawn as lines.
   for (let k = 0; k < 9; k++) { const a = k * 2.4, pts: V[] = []; for (let j = 0; j <= 20; j++) { const t = (j / 20) * long, s = mid.at(t), R = wide(t) * (k % 3 ? 0.85 : 0.4), b = a + 0.5 * noise(t * 5, k * 7, 0); pts.push([s.p[0] + R * Math.cos(b), s.p[1], s.p[2] + R * Math.sin(b) * 0.9]); } w.run(pts, 0.005, 0.003, START, 0.02); }
 
-  const total = built.reduce((s, b) => s + b.keep.length, 0), dust = { n: total, pos: new Float32Array(total * 3), speck: new Float32Array(total * 3), face: new Float32Array(total * 3), kind: new Float32Array(total), zone: new Uint8Array(total) };
+  // A handful of chats can't draw a brain. Until there are enough, its folds lie there faintly, and they fade as it fills.
+  const faint = whole ? 0 : 1 - soft((inBrain - 150) / 1350), ghost: number[] = [], all0 = faint > 0 ? brainCloud(FULL.brain) : null;
+  if (all0) for (let k = 0; k < all0.n; k++) if (Math.abs(all0.shade[k] - 0.3) > 1e-3) ghost.push(k);
+  const still = built.reduce((s, b) => s + b.keep.length, 0), total = still + ghost.length, dust = { still, n: total, pos: new Float32Array(total * 3), speck: new Float32Array(total * 3), face: new Float32Array(total * 3), kind: new Float32Array(total), zone: new Uint8Array(total) };
   const core: number[] = [], bent0 = new Uint8Array(total), bent1: number[] = [], cores: { zone: number; from: number; to: number }[] = [];
   let j = 0;
   // Once there are organs, the ribs become a cage you can look into.
@@ -223,6 +226,10 @@ export function grownBody(chats: number, notes: number, whole = false): Body {
     for (const k of keep) { const p: V = [s.pos[k * 3], s.pos[k * 3 + 1], s.pos[k * 3 + 2]]; dust.pos.set(p, j * 3); dust.face.set(s.face.subarray(k * 3, k * 3 + 3), j * 3); dust.speck.set([START + len(sub(p, from)) * 0.8, s.speck[k * 3 + 1], s.speck[k * 3 + 2] * thin], j * 3); dust.kind[j] = s.kind[k]; bent0[j] = s.turns[k]; dust.zone[j++] = z; }
     const start = core.length / 3; if (thin === 1) for (let t = 0; t < s.coreOrder.length; t++) if (s.coreOrder[t] <= till) { for (let k = 0; k < 9; k++) core.push(s.core[t * 9 + k]); const on = s.coreTurns[t] ?? 0; bent1.push(on, on, on); }
     cores.push({ zone: z, from: start, to: core.length / 3 });
+  }
+  for (const k of ghost) {
+    const x = all0!.pos[k * 3], y = all0!.pos[k * 3 + 1], z = all0!.pos[k * 3 + 2], p: V = [z * K * 1.08, y * K * 1.05 + HEAD[1], x * K * 1.04 + HEAD[2] - 0.03 * K], far = Math.hypot(x, y, z) || 1;
+    dust.pos.set(p, j * 3); dust.face.set([z / far, y / far, x / far], j * 3); dust.speck.set([len(sub(p, crown)) * 0.8, 0.3, faint * (0.025 + 0.11 * all0!.shade[k] ** 2)], j * 3); dust.kind[j] = 2; dust.zone[j++] = BRAIN;
   }
 
   // Everything is measured from its own middle, so it stays in frame from every side.
@@ -243,7 +250,7 @@ export function grownBody(chats: number, notes: number, whole = false): Body {
   }
   const turned = new Set(turning), crowd = Math.max(inBrain, inCord * 0.8, Math.min(inBack, 14000) * 0.5, 400);
   let reach = 0; for (const d of far) reach = Math.max(reach, d); for (let k = 0; k < fibres.n; k++) reach = Math.max(reach, fibres.m[k * 4 + 1]);
-  const body: Body = { n, pos, shade, gap: Math.min(whole ? 0.021 : 1, (2.75 / Math.sqrt(crowd)) * 0.37 * 1.5), along: far, reach, strands: fibres, dust, core: hull.length ? hull : undefined, cores, trunk, lay, lie, mirror: 0, tall: high - low, wide: round * 2, deep: round, zone, turns: { at: Uint8Array.from({ length: n }, (_, k) => (turned.has(k) ? 1 : 0)), dust: bent0, core: Uint8Array.from(bent1) }, parts, heart, rim: top.rim, stalk: inStem ? [top.n, inBrain] : undefined };
+  const body: Body = { n, pos, shade, gap: Math.min(whole ? 0.021 : 0.03 * (high - low), (2.75 / Math.sqrt(crowd)) * 0.37 * 1.5), along: far, reach, strands: fibres, dust, core: hull.length ? hull : undefined, cores, trunk, lay, lie, mirror: 0, tall: high - low, wide: round * 2, deep: round, zone, turns: { at: Uint8Array.from({ length: n }, (_, k) => (turned.has(k) ? 1 : 0)), dust: bent0, core: Uint8Array.from(bent1) }, parts, heart, rim: top.rim, stalk: inStem ? [top.n, inBrain] : undefined };
   store(key, body);
   return body;
 }

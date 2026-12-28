@@ -14,7 +14,7 @@ export interface Body {
   along: Float32Array; reach: number;
   strands: Strands;
   /** Loose specks: place, distance travelled, size and brightness. `face` is the way each one faces, or zero if it shows from every side. `kind` 1 takes the colour of the project whose notes are there, 0 stays plain. */
-  dust: { n: number; pos: Float32Array; speck: Float32Array; face: Float32Array; kind: Float32Array; zone?: Uint8Array };
+  dust: { n: number; pos: Float32Array; speck: Float32Array; face: Float32Array; kind: Float32Array; zone?: Uint8Array; /** From here on the specks only show what is still to come, so no entry lies under them. */ still?: number };
   /** A solid that hides whatever is behind it, as loose triangles. */
   core?: Float32Array;
   /** The stem or the spine from top to bottom, four numbers each: a place and how wide it is there. */

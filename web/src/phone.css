@@ -10,7 +10,7 @@
 .phone .main { position: absolute; inset: var(--top) 0 var(--bar); border: 0; }
 .phone kbd { display: none; }
 
-.tabbar { position: fixed; z-index: 45; left: 0; right: 0; bottom: 0; height: var(--bar); padding-bottom: var(--foot); display: grid; grid-template-columns: repeat(5, 1fr); background: var(--bg); border-top: 1px solid var(--edge); }
+.tabbar { position: fixed; z-index: 45; left: 0; right: 0; bottom: 0; height: var(--bar); padding-bottom: var(--foot); display: grid; grid-template-columns: repeat(6, 1fr); background: var(--bg); border-top: 1px solid var(--edge); }
 .tabbar button { position: relative; display: grid; place-content: center; justify-items: center; gap: 1px; font-size: 12px; color: var(--ink2); }
 .tabbar button[aria-current] { color: var(--ink); font-weight: 650; }
 .tabbar button[aria-current]::before { content: ""; position: absolute; top: -1px; left: 50%; width: 30px; margin-left: -15px; height: 2px; background: var(--here); }
@@ -175,3 +175,20 @@
 .phone .ais .ai-tick { grid-column: 2; grid-row: 1 / 3; }
 .phone .steps li > :is(a.btn, button, .parts) { grid-column: 2; justify-self: start; margin-top: 10px; }
 .phone .intro .callout { display: grid; justify-items: start; }
+
+.phone .next-page { padding: 14px 16px 28px; }
+.phone .next-page h1 { font-size: 26px; }
+.phone .next-cols { margin-top: 18px; }
+.phone .next > .back-to { margin-left: 16px; }
+.phone .next > .open-link { margin-top: 6px; border-top: 1px solid var(--edge); }
+.phone .halves { height: 190px; }
+.phone .link-body { padding: 14px 16px 28px; }
+.phone .link-body .say { font-size: 17px; }
+.phone .explain .solid, .phone .ask-row > .solid { width: 100%; }
+.phone .subject-pick > input { min-height: 38px; }
+.phone .picks { width: min(300px, 78vw); max-height: 46vh; }
+.phone .subject-pick:last-child .picks { left: auto; right: 0; }
+.phone .picks button { min-height: 44px; }
+.phone .ask-line { flex-direction: column; align-items: stretch; gap: 8px; }
+.phone .link-says, .phone .from { font-size: 14.5px; }
+.phone .tabbar button { font-size: 11.5px; }

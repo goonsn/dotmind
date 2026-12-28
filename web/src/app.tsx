@@ -18,6 +18,7 @@ import { api, closeTable, fail, get, go, num, run, set, setSpace, setSpaces, use
 import { Dot, Mark, Popover } from "./ui.tsx";
 import { BringIn } from "./views/bring-in.tsx";
 import { Connections } from "./views/connections.tsx";
+import { Next } from "./views/next.tsx";
 import { Notes } from "./views/notes.tsx";
 import { Review } from "./views/review.tsx";
 import { TableView } from "./views/table.tsx";
@@ -25,7 +26,7 @@ import { Timeline } from "./views/timeline.tsx";
 import { Waves } from "./views/waves.tsx";
 import { Write } from "./views/write.tsx";
 
-const NAV: [Screen, string][] = [["brain", "Brain"], ["notes", "Notes"], ["write", "Write"]];
+const NAV: [Screen, string][] = [["brain", "Brain"], ["notes", "Notes"], ["write", "Write"], ["next", "What's next"]];
 const MORE: [Screen, string][] = [["timeline", "Timeline"], ["review", "Review"], ["connections", "Connections"]];
 /** Waves open over the brain when they are asked for, so they have no page of their own. */
 const onBrain = (s: Screen) => s === "waves";
@@ -214,6 +215,7 @@ export function App() {
         {s === "timeline" && <Timeline />}
         {s === "notes" && <Notes />}
         {s === "write" && <Write key={view.note ?? 0} />}
+        {s === "next" && <Next />}
         {s === "review" && <Review />}
         {s === "bring-in" && <BringIn />}
         {s === "connections" && <Connections />}

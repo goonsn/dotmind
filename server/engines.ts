@@ -99,18 +99,20 @@ export function stopTalking() {
 
 const SIGNED_OUT = /authenticat|log ?in|logged out|\/login|401/i;
 const signedOut = (then: string) => Object.assign(new Error(`You are not signed in to Claude. Sign in, then ${then}.`), { signedOut: true });
-const asking = new Set<ChildProcess>();
-export function stopAsking() { for (const c of asking) c.kill(); }
+const asking = new Map<ChildProcess, string>();
+/** Stops one kind of question, or all of them. */
+export function stopAsking(what = "") { for (const [c, of] of asking) if (!what || of === what) c.kill(); }
+export interface JsonAsk { home: string; model: string; system: string; prompt: string; schema: object; /** What it is for, so it can be stopped by itself. */ what?: string; /** Lets it search the web, and nothing else. */ web?: boolean; /** What to press once signed in again. */ then?: string }
 
-/** One question whose answer has a fixed shape. Claude gets no tools for it, and Claude Code keeps no copy. */
-export function askJson(o: { home: string; model: string; system: string; prompt: string; schema: object }): Promise<any> {
+/** One question whose answer has a fixed shape. Claude gets no tools for it but a web search where that is asked for, and Claude Code keeps no copy. */
+export function askJson(o: JsonAsk): Promise<any> {
   const exe = findClaude();
   if (!exe) return Promise.reject(new Error("Claude Code isn't installed on this computer."));
   const cwd = join(o.home, "dotmind-agent");
   mkdirSync(cwd, { recursive: true });
   return new Promise((ok, no) => {
-    const child = spawn(exe, ["-p", "--output-format", "json", "--json-schema", JSON.stringify(o.schema), "--model", o.model, "--strict-mcp-config", "--tools", "", "--setting-sources", "", "--no-session-persistence", "--system-prompt", o.system], { cwd, env: plainEnv(), windowsHide: true });
-    asking.add(child);
+    const child = spawn(exe, ["-p", "--output-format", "json", "--json-schema", JSON.stringify(o.schema), "--model", o.model, "--strict-mcp-config", "--tools", o.web ? "WebSearch" : "", ...(o.web ? ["--allowedTools", "WebSearch"] : []), "--setting-sources", "", "--no-session-persistence", "--system-prompt", o.system], { cwd, env: plainEnv(), windowsHide: true });
+    asking.set(child, o.what ?? "");
     const late = setTimeout(() => child.kill(), 900_000);
     let out = "", err = "";
     child.stdout.setEncoding("utf8").on("data", (d) => { out += d; });
@@ -124,7 +126,7 @@ export function askJson(o: { home: string; model: string; system: string; prompt
       try { j = JSON.parse(out); } catch { /* it said something else */ }
       if (j?.structured_output && !j.is_error) return ok(j.structured_output);
       const why = String(j?.result || err || out).trim();
-      no(child.killed ? new Error("Claude took too long.") : SIGNED_OUT.test(why) ? signedOut("press Organise once more") : new Error(why.split("\n").pop()!.slice(0, 200) || "Claude gave no answer."));
+      no(child.killed ? new Error("Claude took too long.") : SIGNED_OUT.test(why) ? signedOut(o.then ?? "press Organise once more") : new Error(why.split("\n").pop()!.slice(0, 200) || "Claude gave no answer."));
     });
   });
 }
@@ -177,6 +179,17 @@ export function askClaude(opts: { model: string; home: string; prompt: string; c
       else resolve({ session });
     });
   });
+}
+
+/** The same kind of question for a model on this computer. */
+export async function ollamaJson(o: Pick<JsonAsk, "model" | "system" | "prompt" | "schema">, stop: AbortSignal): Promise<any> {
+  const r = await fetch(`${OLLAMA}/api/chat`, { method: "POST", signal: stop, body: JSON.stringify({ model: o.model, stream: false, format: o.schema, options: { num_ctx: 16384 }, messages: [{ role: "system", content: o.system }, { role: "user", content: o.prompt }] }) });
+  if (!r.ok) throw new Error(`${o.model.split(":")[0]} could not answer: ${(await r.text()).slice(0, 160)}`);
+  return readJson(((await r.json()) as any).message?.content ?? "", o.model.split(":")[0]);
+}
+/** The first whole object in what a model wrote, which may have words around it. */
+export function readJson(said: string, who: string): any {
+  try { return JSON.parse(said.slice(said.indexOf("{"), said.lastIndexOf("}") + 1)); } catch { throw new Error(`${who} gave an answer that can't be read. Try again.`); }
 }
 
 const OLLAMA = process.env.OLLAMA_HOST?.startsWith("http") ? process.env.OLLAMA_HOST : "http://127.0.0.1:11434";

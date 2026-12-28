@@ -10,7 +10,7 @@ import { applyLook } from "./theme.ts";
 import { havePointers } from "./pointer.ts";
 import { PHONE } from "./device.ts";
 import { rename } from "../../shared/ids.ts";
-import type { BrainData, Check, Checks, Entry, Filter, Folder, NoteMeta, View } from "../../shared/types.ts";
+import type { BrainData, Check, Checks, Entry, Filter, Folder, NextJob, Nexts, NoteMeta, View } from "../../shared/types.ts";
 
 export interface Msg { id: number; who: "me" | "ai"; text: string; chips: string[]; done: boolean; error?: string; signedOut?: boolean | "claude" | "gemini"; yes?: boolean; review?: { ids: number[]; by: string; n: number } }
 export interface Toast { text: string; undo?: () => void; key: number }
@@ -45,13 +45,15 @@ interface App {
   devices: { name: string; host: HostState } | null; pairing: "" | "host" | "join"; more: boolean;
   /** The first-start questions are open. */
   intro: boolean;
+  /** What “What's next” shows, which connection is open there, and what an AI is busy with for it. */
+  nexts: Nexts | null; nextOpen: string; nextJob: NextJob | null; nextError: { text: string; signedOut?: string } | null;
 }
 export interface Past { t: number; playing: boolean; secs: number; film: { done: number; of: number } | null }
 
 let app: App = {
   server: null, brain: null, view: { screen: "brain", filter: {} }, chat: [], busy: false, toast: null, found: null,
   palette: false, chatOpen: innerWidth > 1080 && !PHONE,
-  whole: null, look: parseLook(localStorage.look ?? ""), sight: parseSight(localStorage.sight ?? ""), space: localStorage.space ?? "all", spaces: {}, viewMenu: false, picked: 0, shut: false, tour: 0, offline: false, asked: "", past: null, flying: false, review: null, checks: null, devices: null, pairing: "", more: false, intro: false,
+  whole: null, look: parseLook(localStorage.look ?? ""), sight: parseSight(localStorage.sight ?? ""), space: localStorage.space ?? "all", spaces: {}, viewMenu: false, picked: 0, shut: false, tour: 0, offline: false, asked: "", past: null, flying: false, review: null, checks: null, devices: null, pairing: "", more: false, nexts: null, nextOpen: "", nextJob: null, nextError: null, intro: false,
 };
 applyLook(app.look);
 // A phone has no mouse.
@@ -220,6 +222,15 @@ export async function signIn(inWindow = false, who: "claude" | "gemini" = "claud
 }
 export const detect = () => api<Found>("detect").then((found) => set({ found })).catch(() => {});
 
+/** Looks for connections again. Two looks at once would only do the same work twice. */
+let looking: Promise<void> | null = null, stale = false;
+export function loadNexts(): Promise<void> {
+  if (looking) { stale = true; return looking; }
+  return (looking = (async () => {
+    do { stale = false; const { job, ...nexts } = await api<Nexts & { job: NextJob | null }>("next"); set({ nexts, nextJob: job }); } while (stale);
+  })().catch(fail).finally(() => { looking = null; }));
+}
+
 const listeners = new Set<(ids: number[]) => void>();
 export const onLit = (f: (ids: number[]) => void) => { listeners.add(f); return () => { listeners.delete(f); }; };
 
@@ -261,13 +272,20 @@ export function start() {
   addEventListener("pageshow", (e) => { if (e.persisted) location.reload(); });
   const on = (type: string, f: (d: any) => void) => ev.addEventListener(type, (e) => f(JSON.parse((e as MessageEvent).data)));
   let timer = 0;
-  on("changed", () => { clearTimeout(timer); timer = window.setTimeout(() => refresh().catch(() => {}), 120); });
+  on("changed", () => { clearTimeout(timer); timer = window.setTimeout(() => { refresh().catch(() => {}); if (app.view.screen === "next") void loadNexts(); else if (app.nexts) set({ nexts: null }); }, 120); });
   on("view", ({ view, before, by, chip, asked, wrote }) => {
     set({ view });
     if (asked && wrote) return; // the Review window says so
     if (asked && view.screen === "table") return; // its tab says so
     if (asked && view.screen === "waves") toast("Your AI is showing your focus over time", () => go(before));
     else if (by !== "You" && chip) toast(`${by}: ${chip[0].toLowerCase()}${chip.slice(1)}`, () => go(before));
+  });
+  on("next", async ({ job, key, error, signedOut }: { job: NextJob | null; key?: string; error?: string; signedOut?: string }) => {
+    const here = app.view.screen === "next";
+    set({ nextJob: job, ...(error && { nextError: { text: error, signedOut } }) });
+    if (key || (!job && here)) await loadNexts();
+    if (key && !error) set({ nextOpen: key });
+    if (!job && !here) { if (error) toast(error); else if (key) toast("Your AI is done. It is in What's next."); }
   });
   on("lit", ({ ids, by }) => { if (by !== "You") listeners.forEach((f) => f(ids)); });
   on("checks", (c: Checks) => {
@@ -290,7 +308,7 @@ export function start() {
   on("moved", ({ pairs }: { pairs: [number, number][] }) => {
     const to = new Map(pairs), now = <T,>(v: T): T => rename(v, (id) => to.get(id));
     renumbered.forEach((f) => f());
-    set({ view: now(app.view), ...(app.review && { review: { ...app.review, ids: now(app.review.ids) } }), chat: app.chat.map((m) => (m.review ? { ...m, review: { ...m.review, ids: now(m.review.ids) } } : m)) });
+    set({ view: now(app.view), nextOpen: now(app.nextOpen), ...(app.review && { review: { ...app.review, ids: now(app.review.ids) } }), chat: app.chat.map((m) => (m.review ? { ...m, review: { ...m.review, ids: now(m.review.ids) } } : m)) });
   });
   on("asked", ({ by }) => set({ asked: by }));
   on("chat", (d) => {

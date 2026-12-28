@@ -266,6 +266,22 @@ const NOTES: { title: string; project: string; age: number; by: string; lines: [
   ] },
 ];
 
+/** Thoughts from different projects that come down to the same thing, for “What's next” to find. */
+const ECHOES: [project: string, ago: number, text: string][] = [
+  ["Greenhouse", 96, "On clear nights the glass loses its heat to the sky, and condensation drips on the seedlings before dawn."],
+  ["Night photography", 41, "Clear nights are the ones that ruin me. The lens loses its heat to the open sky and condensation covers it long before dawn."],
+  ["Greenhouse", 88, "A small heater under the seed trays beats warming all of the air. The surface only has to stay above the dew point."],
+  ["Night photography", 37, "Dew forms when a surface falls below the dew point. So the heater doesn't have to be hot, only a little warmer than the air."],
+  ["Chess club", 73, "The juniors lose endgames from fatigue. They spend all their energy on the opening and keep nothing in reserve."],
+  ["Trail running", 29, "Blew up on the final climb. All my energy went into the opening kilometres, and there was no reserve against the fatigue."],
+  ["Chess club", 66, "Teach pacing: a time budget for every stage of the game, written on the scoresheet before it starts."],
+  ["Trail running", 24, "Pacing plan: an effort budget for every stage of the race, written on my wrist before it starts."],
+  ["The novel", 58, "My dialogue is wooden. Real people interrupt, mumble and swallow their endings."],
+  ["Spanish", 19, "Native speakers interrupt all the time and swallow their endings. Textbook dialogue sounds wooden after that."],
+  ["The novel", 52, "Copied the rhythm of an argument I overheard on the tram. Eavesdropping beats inventing."],
+  ["Spanish", 15, "Eavesdropping on the tram teaches me more rhythm than any podcast does."],
+];
+
 const DAY = 86400000;
 
 export function fillSample(store: Store) {
@@ -353,5 +369,6 @@ export function fillSample(store: Store) {
       });
       store.saveNote({ title: note.title, lines, folderId: folders.get(note.project)!, by: note.by, at });
     }
+    ECHOES.forEach(([project, ago, text], i) => store.add({ source: "written", sourceId: `e${i}`, speaker: "me", ts: place(ago, 9 + i), folderId: folders.get(project)!, text, kind: "note" }));
   });
 }

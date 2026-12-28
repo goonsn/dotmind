@@ -3,7 +3,7 @@ import type { Screen } from "../../shared/types.ts";
 import { type Entry, api, ask, day, filterBy, folderOf, tintOf, get, go, set, useApp } from "./store.ts";
 import { Dot, whoOf } from "./ui.tsx";
 
-const VIEWS: [string, Screen][] = [["Brain", "brain"], ["Timeline", "timeline"], ["Notes", "notes"], ["Write a note", "write"], ["Review notes", "review"], ["Add", "bring-in"], ["Connections", "connections"], ["Save all your notes to a file", "connections"]];
+const VIEWS: [string, Screen][] = [["Brain", "brain"], ["Timeline", "timeline"], ["Notes", "notes"], ["Write a note", "write"], ["What's next", "next"], ["Review notes", "review"], ["Add", "bring-in"], ["Connections", "connections"], ["Save all your notes to a file", "connections"]];
 interface Item { key: string; label: string; hint?: string; dot?: number; run: () => void }
 
 export function Palette() {

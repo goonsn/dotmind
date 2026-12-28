@@ -8,6 +8,7 @@ import { air } from "../server/air.ts";
 import { type Wire, greet, nearby } from "../server/link.ts";
 import { record } from "../phone/record.ts";
 import { type Answer, type Knock, Host } from "../server/host.ts";
+import { type Ask, type Mind, apply, nexts, think } from "../server/next.ts";
 import { Store } from "../server/store.ts";
 import { keysOf, lock, pairUp, unlock } from "../shared/channel.ts";
 import { LOCAL, isLocal, rename } from "../shared/ids.ts";
@@ -22,7 +23,7 @@ const keys = () => { let kept = ""; return { load: () => kept, save: (t: string)
 const silent = { open: async () => 1, close() {}, addresses: () => [] };
 
 /** A PC with a small record, and a phone beside it. Nothing leaves this computer. */
-function pair() {
+function pair(mind?: Mind) {
   const home = mkdtempSync(join(tmpdir(), "dotmind-phone-")), pc = new Store(join(home, "record.db")), at = (port += 10);
   homes.push(home); stores.push(pc);
   const said: string[] = [];
@@ -34,6 +35,7 @@ function pair() {
       seat.perform("write_note", { title: "From the PC", lines: [{ text: "Made by the assistant" }] }, "Claude");
       tell("chat", { id: 1, text: "Done." }); tell("chat", { id: 1, done: true });
     },
+    ...(mind && { think: (a: Ask, found: (key: string) => void) => ({ done: think(pc, a, mind, (c) => apply(pc, c), found), stop: () => {} }) }),
   });
   open.push(phones);
   const wire: Wire & { off: boolean; calls: { url: string; bytes: Uint8Array }[]; lose: number } = {
@@ -380,4 +382,41 @@ test("a join that is cut off halfway loses nothing and is finished later", async
   await lap.sync(true);
   same(pc.store, lap.store);
   assert.equal(rows(pc.store, "entries").length, 42);
+});
+
+test("a phone asks for a connection, and the AI on the computer explains it and looks it up", async () => {
+  const seen: string[] = [], mind: Mind = { name: "Claude", web: true, think: async (q) => {
+    seen.push(q.prompt);
+    if (q.web) return { answer: "Yes.", sources: [{ title: "A page", url: "https://example.org/a" }] };
+    const [a, b] = q.prompt.split('Entries about "').slice(1).map((p) => [...p.matchAll(/^(\d+) \(/gm)].map((x) => +x[1]));
+    return { say: "Both follow the wind.", real: true, a, b, questions: ["Which wind helps both?"] };
+  } };
+  const t = pair(mind);
+  t.pc.change("You", "x", () => {
+    const sail = t.pc.makeFolder("Sailing", "You"), kite = t.pc.makeFolder("Kites", "You");
+    for (const [k, text] of ["Gusts from the harbour wall upset the rudder", "Check the forecast for gusts before leaving the harbour"].entries()) t.pc.add({ source: "test", sourceId: `s${k}`, speaker: "me", ts: 1000 + k, text, folderId: sail });
+    for (const [k, text] of ["Gusts snapped the line near the harbour", "The forecast said gusts, so the big kite stayed home"].entries()) t.pc.add({ source: "test", sourceId: `k${k}`, speaker: "me", ts: 2000 + k, text, folderId: kite });
+  });
+  await join2(t);
+  await t.phone.call("POST /api/setting", { key: "engine", value: "claude" });
+  // Written on the way, so the computer hears of it only now.
+  t.wire.off = true;
+  await t.phone.call("POST /api/chat", { text: "note Gusts at the harbour again, forecast was wrong", engine: "none" });
+  t.wire.off = false;
+  const done = async (body: object) => {
+    const from = t.events.length;
+    await t.phone.call("POST /api/next/think", body);
+    for (let i = 0; i < 200; i++) { const e = t.events.slice(from).find((e) => e.type === "next" && !e.data.job); if (e) return e.data; await new Promise((ok) => setTimeout(ok, 50)); }
+    throw new Error("It never ended");
+  };
+  const { key } = await t.phone.call("POST /api/next/find", { a: "Sailing", b: "Kites" }) as any;
+  assert.equal((await done({ doing: "tell", key })).error, undefined);
+  const mine = async () => (await t.phone.call("GET /api/next", {}) as any).asked.find((l: any) => l.key === key);
+  assert.equal((await mine()).told.say, "Both follow the wind.");
+  await done({ doing: "research", key, q: "Which wind helps both?" });
+  assert.equal((await mine()).next[0].found.text, "Yes.");
+  assert.ok(!seen.at(-1)!.includes("rudder"));
+  assert.equal((await nexts(t.pc)).asked[0].told?.say, "Both follow the wind.");
+  t.wire.off = true;
+  assert.match((await done({ doing: "tell", key })).error, /can't be reached/);
 });
