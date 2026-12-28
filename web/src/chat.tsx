@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { api, ask, fail, go, set, signIn, useApp } from "./store.ts";
+import { get, api, ask, fail, go, set, signIn, useApp } from "./store.ts";
 import { MODELS, modelName } from "../../shared/models.ts";
 import { Popover } from "./ui.tsx";
 import { HERE, PHONE } from "./device.ts";
@@ -66,6 +66,7 @@ export function Chat() {
   const isOpen = useApp((a) => a.chatOpen);
   const folders = useApp((a) => a.server!.folders);
   const stale = useApp((a) => a.server!.notes.some((n) => n.stale));
+  const waiting = useApp((a) => (a.checks && !a.checks.open ? a.checks.items.length : 0));
   const [text, setText] = useState("");
   const list = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -105,6 +106,7 @@ export function Chat() {
             {m.done && m.yes && m === chat.at(-1) && <div className="row"><button className="solid" onClick={() => send("Yes")}>Yes</button><button className="line" onClick={() => send("Not now")}>Not now</button></div>}
           </div>
         ))}
+        {waiting > 0 && !busy && <button className="line to-review" onClick={() => set({ checks: { ...get().checks!, open: true } })}>Look at {waiting === 1 ? "the checked note" : `the ${waiting} checked notes`}</button>}
       </div>
       <form className="ask" onSubmit={(e) => { e.preventDefault(); send(); }}>
         <textarea ref={box} rows={1} value={text} placeholder="Ask anything about your record" aria-label="Message"

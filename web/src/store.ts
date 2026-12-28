@@ -10,13 +10,13 @@ import { applyLook } from "./theme.ts";
 import { havePointers } from "./pointer.ts";
 import { PHONE } from "./device.ts";
 import { rename } from "../../shared/ids.ts";
-import type { BrainData, Entry, Filter, Folder, NoteMeta, View } from "../../shared/types.ts";
+import type { BrainData, Check, Checks, Entry, Filter, Folder, NoteMeta, View } from "../../shared/types.ts";
 
 export interface Msg { id: number; who: "me" | "ai"; text: string; chips: string[]; done: boolean; error?: string; signedOut?: boolean; yes?: boolean; review?: { ids: number[]; by: string; n: number } }
 export interface Toast { text: string; undo?: () => void; key: number }
 export interface Change { id: number; at: number; actor: string; summary: string; undone: boolean }
 export interface Server {
-  record: "mine" | "sample"; ownCount: number; folders: Folder[]; notes: NoteMeta[]; changes: Change[];
+  checks?: Check[]; record: "mine" | "sample"; ownCount: number; folders: Folder[]; notes: NoteMeta[]; changes: Change[];
   rules: { id: number; kind: string; value: string }[]; view: View; working: { agent: string; doing: string } | null;
   importing: { source: string; done: number; total: number; kept: number } | null; sorting: { stage: "folders" | "chats" | "notes"; done: number; total: number } | null; claudeModel: string;
   live: Record<string, boolean>; claudeApp: { met: number; saved: number }; follow: { path: string; whose: string }[]; reading: boolean; engine: string; greeted: boolean; claude: { in: boolean; plan: string; known: boolean; signing: boolean };
@@ -40,6 +40,8 @@ interface App {
   past: Past | null; flying: boolean;
   /** What your AI just changed, while its window is open. */
   review: { ids: number[]; by: string } | null;
+  /** Notes that were checked and wait for a yes. */
+  checks: (Checks & { open: boolean }) | null;
   devices: { name: string; host: HostState } | null; pairing: "" | "host" | "join"; more: boolean;
 }
 export interface Past { t: number; playing: boolean; secs: number; film: { done: number; of: number } | null }
@@ -47,7 +49,7 @@ export interface Past { t: number; playing: boolean; secs: number; film: { done:
 let app: App = {
   server: null, brain: null, view: { screen: "brain", filter: {} }, chat: [], busy: false, toast: null, found: null,
   palette: false, chatOpen: innerWidth > 1080 && !PHONE,
-  whole: null, look: parseLook(localStorage.look ?? ""), sight: parseSight(localStorage.sight ?? ""), space: localStorage.space ?? "all", spaces: {}, viewMenu: false, picked: 0, shut: false, tour: 0, offline: false, asked: "", past: null, flying: false, review: null, devices: null, pairing: "", more: false,
+  whole: null, look: parseLook(localStorage.look ?? ""), sight: parseSight(localStorage.sight ?? ""), space: localStorage.space ?? "all", spaces: {}, viewMenu: false, picked: 0, shut: false, tour: 0, offline: false, asked: "", past: null, flying: false, review: null, checks: null, devices: null, pairing: "", more: false,
 };
 applyLook(app.look);
 // A phone has no mouse.
@@ -246,7 +248,7 @@ export function ask(text: string) {
 export const renumbered = new Set<() => void>();
 
 export function start() {
-  refresh().then(() => { if (!moved) set({ view: app.server!.view }); }).catch(() => set({ offline: true }));
+  refresh().then(() => { const held = app.server!.checks; set({ ...(!moved && { view: app.server!.view }), ...(held?.length && !app.checks && { checks: { items: held, total: held.length, working: false, open: true } }) }); }).catch(() => set({ offline: true }));
   void detect();
   const ev = new EventSource("/api/events");
   // A page that was left must hang up: the browser allows only six open lines, and the next page would wait for one.
@@ -263,6 +265,11 @@ export function start() {
     else if (by !== "You" && chip) toast(`${by}: ${chip[0].toLowerCase()}${chip.slice(1)}`, () => go(before));
   });
   on("lit", ({ ids, by }) => { if (by !== "You") listeners.forEach((f) => f(ids)); });
+  on("checks", (c: Checks) => {
+    const had = app.checks;
+    // Closed on purpose stays closed while the rest comes in.
+    set({ checks: c.items.length ? { ...c, open: had && had.items.length ? had.open : true } : null, ...(!had?.items.length && { more: false, palette: false, toast: null }) });
+  });
   on("review", ({ id, ids, by, n }) => { patchMsg(id, (m) => ({ ...m, review: { ids, by, n } })); set({ review: { ids, by }, palette: false, toast: null }); });
   on("change", ({ id, summary, undone, by, asked }) => {
     if (asked && !undone) return;

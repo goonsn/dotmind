@@ -27,7 +27,8 @@ export function TableView({ arriving, landed }: { arriving: boolean; landed: () 
   const canvas = useRef<HTMLCanvasElement>(null);
   const [hover, setHover] = useState<{ r: number; c: number; id: number | null; x: number; y: number } | null>(null);
   const change = (p: Partial<TableSpec>) => go({ table: { ...spec, ...p } });
-  const colorIn = useMemo(() => new Map(folders.map((f) => [f.id, colorOf(f.color)])), [folders]);
+  // The colours are the ones the brain shows at this moment, as they are in the list of projects.
+  const hue = (slot: number) => flight.brain.tone(colorOf(slot)), colorIn = new Map(folders.map((f) => [f.id, hue(f.color)])), loose = hue(-1);
   const folderAt = useMemo(() => new Map(brain.ids.map((id, i) => [id, brain.folder[i]])), [brain]);
 
   const W = Math.max(size.w, t.cols.length * (spec.form === "numbers" ? 34 : 24));
@@ -52,7 +53,7 @@ export function TableView({ arriving, landed }: { arriving: boolean; landed: () 
     if (!el || !main) return all;
     const a = el.getBoundingClientRect(), b = main.getBoundingClientRect(), X = a.left - b.left, Y = a.top - b.top;
     t.cells.forEach((row, r) => row.forEach((ids, c) => ids.forEach((id, k) => {
-      const color = colorIn.get(folderAt.get(id)!) ?? colorOf(-1);
+      const color = colorIn.get(folderAt.get(id)!) ?? loose;
       let x: number, y: number, size = pitch * 0.36;
       if (spec.form === "dots") [x, y] = dotAt(r, c, k);
       else if (spec.form === "numbers") { x = c * cw + cw / 2; y = top[r] + even / 2; size = 2; }
@@ -115,11 +116,11 @@ export function TableView({ arriving, landed }: { arriving: boolean; landed: () 
         t.cols.forEach((col, c) => {
           const ids = t.cells[r][c];
           if (!ids.length) { if (spec.form === "numbers") { g.fillStyle = shade(0.33); g.fillText("·", c * cw + cw / 2, top[r] + even / 2); } return; }
-          const own = row.color !== undefined ? colorOf(row.color) : col.color !== undefined ? colorOf(col.color) : shade(1);
+          const own = row.color !== undefined ? hue(row.color) : col.color !== undefined ? hue(col.color) : shade(1);
           if (spec.form === "dots") {
             ids.forEach((id, k) => {
               const [x, y] = dotAt(r, c, k);
-              g.fillStyle = colorIn.get(folderAt.get(id)!) ?? colorOf(-1);
+              g.fillStyle = colorIn.get(folderAt.get(id)!) ?? loose;
               g.beginPath(); g.arc(x, y, pitch * (hover?.id === id ? 0.62 : 0.36), 0, 7); g.fill();
             });
           } else if (spec.form === "heat") {
@@ -161,7 +162,10 @@ export function TableView({ arriving, landed }: { arriving: boolean; landed: () 
     return { r, c, id, x: e.clientX, y: e.clientY, n: ids.length };
   };
   const pick = (axis: "rows" | "cols", v: Dim) => change(axis === "rows" ? { rows: v, cols: v === spec.cols ? spec.rows : spec.cols } : { cols: v, rows: v === spec.rows ? spec.cols : spec.rows });
-  const every = Math.ceil(30 / Math.max(1, cw));
+  // Where a year doesn't fit beside its month, January is called by the year. A name that would touch the one before it is left out.
+  const every = Math.ceil(30 / Math.max(1, cw)), wide = (s: string) => s.length * 6.7, named = new Set<number>(); let end = -99;
+  const names = t.cols.map((c, i) => (i && /^Jan \d\d$/.test(c.label) && wide(c.label) > cw - 4 ? `20${c.label.slice(4)}` : c.label));
+  names.forEach((s, i) => { const mid = (i + 0.5) * cw, half = wide(s) / 2; if (i % every || mid - half < end + 4) return; named.add(i); end = mid + half; });
   return (
     <section className={`view table ${arriving ? "arriving" : ""}`}>
       <Heading title={`${name(spec.rows)} by ${spec.cols === "weekday" ? "day of the week" : name(spec.cols).toLowerCase().replace(/s$/, "")}`} close={closeTable} />
@@ -177,7 +181,7 @@ export function TableView({ arriving, landed }: { arriving: boolean; landed: () 
           {t.rows.map((r, i) => <div key={r.key} title={r.label} style={{ height: even, animationDelay: `${200 + Math.min(1, top[i] / (room.h || H || 1)) * 700}ms` }}>{r.color !== undefined && <Dot color={r.color} size={9} />}<span>{r.label}</span></div>)}
         </div>
         <div className="grid-scroll" ref={box}>
-          <div className="grid-cols" style={{ width: W }}>{t.cols.map((c, i) => <span key={c.key} style={{ left: i * cw, width: cw }}>{i % every === 0 ? c.label : ""}</span>)}</div>
+          <div className="grid-cols" style={{ width: W }}>{t.cols.map((c, i) => <span key={c.key} style={{ left: i * cw, width: cw }}>{named.has(i) ? names[i] : ""}</span>)}</div>
           <canvas ref={canvas} style={{ width: W, height: H }} aria-label={`Table of ${spec.rows} by ${spec.cols}`}
             onPointerMove={(e) => setHover(locate(e))} onPointerLeave={() => setHover(null)}
             onClick={(e) => {

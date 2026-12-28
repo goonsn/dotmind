@@ -5,7 +5,7 @@ import { cleanSight, KINDS, type KindName } from "../shared/sight.ts";
 import { arrange } from "../web/src/brain/arrange.ts";
 import { bodyOf } from "../web/src/brain/bodies.ts";
 import { gone, order, pairs } from "../web/src/brain/pour.ts";
-import { around, field, JOURNEYS, measure, reachOf, room, sheet } from "../web/src/brain/tissue.ts";
+import { around, between, field, JOURNEYS, lasts, measure, room, seeds } from "../web/src/brain/tissue.ts";
 import { bodyFor, made } from "../web/src/brain/work.ts";
 
 const near = (a: number, b: number, by = 1e-6) => assert.ok(Math.abs(a - b) <= by * Math.max(1, Math.abs(b)), `${a} is not ${b}`);
@@ -22,24 +22,32 @@ test("the dots of one shape are shared out over the next, and none is made up or
   for (const turn of [0, 0.4, 1]) { assert.equal(gone(0, turn), 0); assert.equal(gone(1, turn), 1); }
 });
 
-test("a sheet of cells is filled from the middle, evenly, and enough of it is drawn", () => {
-  const s = sheet(2, 0.5, 60), far = (i: number) => Math.hypot(s.at[i * 3], s.at[i * 3 + 1]);
-  assert.equal(far(0), 0); assert.ok(s.at.every(Number.isFinite) && s.how.every(Number.isFinite));
-  for (const r of [3, 10, 30]) { const n = around(r, 2, s.copies); for (let i = n; i < s.copies; i++) assert.ok(far(i) > r, "nothing inside the window is left out"); }
-  const cells = Array.from({ length: s.copies }, (_, i) => i).filter((i) => far(i) < 40);
-  near(cells.length / (Math.PI * 40 ** 2), 1 / (2 * 2 * 0.866), 0.06);
+test("every speck of an organ that faces you opens up where it is, and none of what comes out overlaps", () => {
+  // A ball of specks, seen from the front and a little from the side.
+  const n = 6000, pos = new Float32Array(n * 3), own = new Uint8Array(n * 3); for (let i = 0; i < n; i++) { const y = 1 - (2 * i + 1) / n, r = Math.sqrt(1 - y * y), a = i * 2.39996; pos.set([r * Math.cos(a), y, r * Math.sin(a)], i * 3); own.set([i % 256, i >> 8, 7], i * 3); }
+  const c = Math.cos(0.3), q = Math.sin(0.3), turn = (p: number[]) => [p[0] * c + p[2] * q, p[1], p[2] * c - p[0] * q] as [number, number, number], aim = turn([...pos.subarray(900, 903)]); const s = seeds({ n, pos, face: pos, own }, turn, turn, aim, { finest: 0, most: 5000 });
+  assert.ok(s.n > 600 && s.gap > 0.01 && s.gap < 0.12, `${s.n} ${s.gap}`); assert.deepEqual([...s.at.subarray(0, 3)], [0, 0, 0], "the first is the one you go down to");
+  for (let i = 0; i < s.n; i++) {
+    const p = [0, 1, 2].map((k) => s.at[i * 3 + k] + (i ? aim[k] : 0)), id = s.tint[i * 3] + 256 * s.tint[i * 3 + 1];
+    if (i) { const w = turn([...pos.subarray(id * 3, id * 3 + 3)]); for (let k = 0; k < 3; k++) near(p[k], w[k], 1e-4); assert.ok(p[2] > 0.09, "it faces you"); assert.ok(s.far[i] >= s.far[i - 1], "from the spot outwards"); }
+    for (let j = 0; j < i; j++) assert.ok(Math.hypot(s.at[i * 3] - s.at[j * 3], s.at[i * 3 + 1] - s.at[j * 3 + 1]) >= s.gap * 0.999, "two lie too close");
+  }
+  for (const r of [0, 0.1, 0.5, 9]) { const m = around(s, r); assert.ok((m === s.n || s.far[m] > r) && (!m || s.far[m - 1] <= r), "nothing inside the window is left out"); }
+  assert.equal(seeds({ n: 0, pos: [] }, turn, turn, aim, { finest: 0, most: 10 }).n, 0);
 });
 
 test("a cell is made of specks of the shape itself, each with a colour that was given", () => {
   const n = 500, pos = Float32Array.from({ length: n * 3 }, (_, i) => Math.sin(i)), face = Float32Array.from({ length: n * 3 }, (_, i) => Math.cos(i)), colors = [255, 0, 0, 0, 90, 200], mine = new Set(Array.from({ length: n }, (_, i) => pos[i * 3]));
-  const f = field({ n, pos, face }, null, { reach: 20, apart: 2, deep: 0.3, most: 300, colors });
+  const f = field({ n, pos, face }, null, 300, colors);
   assert.equal(f.specks, 300); assert.equal(new Set(Array.from({ length: 300 }, (_, i) => f.pos[i * 3])).size, 300, "no speck twice");
   for (let i = 0; i < 300; i++) { assert.ok(mine.has(f.pos[i * 3])); assert.ok([255, 0].includes(f.hue[i * 3])); }
-  assert.equal(f.at.length, f.copies * 3); near(room(0.5, 1000), 1000); near(room(1, 1000), 4000);
+  near(room(0.5, 1000), 1000); near(room(1, 1000), 4000);
 });
 
 test("the way down is far for cells, short for what the eye can see, and the scale tells real sizes", () => {
-  for (const [name, j] of Object.entries(JOURNEYS)) { assert.ok(j!.deep > 1 && j!.secs > 1 && j!.secs < 9, name); for (const s of j!.stops) assert.ok(reachOf(j!, s) > 0 && s.size < j!.deep); }
+  for (const [name, j] of Object.entries(JOURNEYS)) { assert.ok(j!.deep > 1 && j!.secs > 1 && j!.secs < 9, name); for (const s of j!.stops) assert.ok(s.apart > 1.5); }
+  assert.ok(lasts(40) > 2.5 && lasts(40) < lasts(260) && lasts(260) < 5 && lasts(1e9) <= 7);
+  assert.ok(between(1, 2, 9) === 0 && between(9, 2, 9) === 1 && Math.abs(between(Math.sqrt(18), 2, 9) - 0.5) < 1e-9);
   assert.ok(JOURNEYS.blood!.deep > 20 * JOURNEYS.eye!.deep); assert.ok(JOURNEYS.dna!.real < JOURNEYS.virus!.real && JOURNEYS.virus!.real < JOURNEYS.blood!.real && JOURNEYS.blood!.real < JOURNEYS.ear!.real);
   for (const [m, text] of [[0.12, "10 cm"], [0.0061, "5 mm"], [2.4e-5, "20 µm"], [9e-9, "5 nm"]] as const) { const got = measure(m); assert.equal(got.text, text); assert.ok(got.long <= m * 1.001); }
 });

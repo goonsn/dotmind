@@ -61,7 +61,7 @@ function More({ to, stale, close }: { to: (s: Screen) => void; stale: number; cl
 /** What the phone's back button closes, one thing at a time. Says no when there is nothing left. */
 export function back(): boolean {
   const a = get(), v = a.view;
-  if (a.pairing) set({ pairing: "" }); else if (a.palette) set({ palette: false }); else if (a.review) set({ review: null }); else if (a.more) set({ more: false });
+  if (a.pairing) set({ pairing: "" }); else if (a.palette) set({ palette: false }); else if (a.review) set({ review: null }); else if (a.checks?.open) set({ checks: { ...a.checks, open: false } }); else if (a.more) set({ more: false });
   else if (a.tour) set({ tour: 0 }); else if (a.chatOpen) set({ chatOpen: false }); else if (a.viewMenu && !v.entry) set({ viewMenu: false });
   else if (v.entry) go({ entry: undefined }); else if (v.note && v.screen === "notes") go({ note: undefined }); else if (a.past) leavePast();
   else if (v.screen !== "brain") go({ screen: "brain" }); else return false;

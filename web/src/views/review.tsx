@@ -1,4 +1,4 @@
-import { ask, count, day, folderOf, tintOf, go, num, run, useApp } from "../store.ts";
+import { ask, count, day, folderOf, get, tintOf, go, num, run, set, useApp } from "../store.ts";
 import { Dot, EntryRow } from "../ui.tsx";
 import { useNote } from "./notes.tsx";
 
@@ -21,6 +21,7 @@ function Card({ id }: { id: number }) {
 export function Review() {
   const notes = useApp((a) => a.server!.notes);
   const engine = useApp((a) => a.server!.engine);
+  const waiting = useApp((a) => a.checks?.items.length ?? 0);
   const stale = notes.filter((n) => n.stale);
   const fresh = notes.filter((n) => !n.stale).sort((a, b) => b.reviewed - a.reviewed);
   return (
@@ -28,7 +29,7 @@ export function Review() {
       <div className="page wide">
         <header className="page-head">
           <div><h1>Review</h1><p>{stale.length ? `You wrote more about ${stale.length === 1 ? "1 note" : `${stale.length} notes`} since ${stale.length === 1 ? "it was" : "they were"} last checked.` : notes.length ? "Every note agrees with your latest words." : "Notes show up here when you write something newer on their subject."}</p></div>
-          {stale.length > 0 && (engine === "none"
+          {waiting > 0 ? <button className="solid" onClick={() => set({ checks: { ...get().checks!, open: true } })}>Look at {waiting === 1 ? "the checked note" : `the ${waiting} checked notes`}</button> : stale.length > 0 && (engine === "none"
             ? <button className="solid" onClick={() => void run("freshen_notes")}>Add my newest words to {stale.length === 1 ? "it" : `all ${stale.length}`}</button>
             : <button className="solid" onClick={() => ask("Go through my out-of-date notes one by one. Read the newer entries for each, then update the lines that changed or mark the note as still right.")}>Have your AI check {stale.length === 1 ? "it" : `all ${stale.length}`}</button>)}
         </header>

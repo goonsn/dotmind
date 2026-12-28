@@ -126,7 +126,8 @@ test("plain sentences without an AI", () => {
     ["Synth build and Modular rack are the same project", "merge_folders", { from: "Modular rack", into: "Synth build" }],
     ["This conversation isn't mine", "not_mine", { id: `e${picked}` }],
     ["Keep my ChatGPT messages out of my record", "keep_out", { kind: "source", value: "ChatGPT" }],
-    ["Bring my notes up to date", "stale_notes", {}],
+    ["Which notes are out of date?", "stale_notes", {}],
+    ["update my notes", "freshen_notes", {}],
     ["Make my folders", "tidy_folders", {}],
     ["Remember that the barrel holds 200 litres", "remember", { text: "the barrel holds 200 litres" }],
     ["undo that", "undo", {}],
@@ -137,9 +138,6 @@ test("plain sentences without an AI", () => {
     assert.equal(step?.call, call, text);
     for (const [k, v] of Object.entries(args)) assert.ok(String(step.args[k]).toLowerCase().endsWith(String(v).toLowerCase()), `${text} → ${k}: ${step.args[k]}`);
   }
-  const ask = understand("bring my notes up to date", ctx(s));
-  assert.equal(ask.then, "freshen_notes");
-  assert.equal(understand("yes", ctx(s), ask.then).steps[0].call, "freshen_notes");
   const said = act(understand("show me everything about the greenhouse", ctx(s)), ctx(s), (_c, _a, run) => run());
   assert.match(said, /entries are lit/);
 });

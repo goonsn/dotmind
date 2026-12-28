@@ -5,22 +5,21 @@ import type { V } from "./bodies.ts";
 /**
  * The body taken apart: how far each part goes from its place, so that all of them can be seen at once.
  * The skeleton stays the middle, with the spine behind the ribs. The organs come out to both sides, the arms beyond them.
+ * Everything keeps its true size, so the heart out there is the one that fits in the ribs.
  */
 const TO: Record<string, V> = {
-  brain: [0, 0.92, 0], skull: [0, 0.32, 0], spine: [0, 0, -0.85], ribs: [0, 0, 0.5], legs: [0, -0.42, 0], leftfoot: [0.04, -0.62, 0], rightfoot: [-0.04, -0.62, 0],
-  arms: [1.62, 0, 0], lefthand: [1.62, -0.8, 0], righthand: [-1.62, -0.8, 0],
-  thyroid: [-1.18, 0.68, 0], lungs: [-1.2, 0.2, 0], liver: [-1.14, -0.36, 0], gallbladder: [-1.06, -0.94, 0], kidneys: [-1.14, -1.46, 0],
-  heart: [1.06, 0.46, 0], stomach: [1.12, -0.12, 0], gut: [1.12, -0.98, 0],
+  brain: [1.12, 0.06, 0], skull: [0, 0.14, 0], spine: [0, 0.12, -0.92], ribs: [0, 0, 0.5], legs: [0, -0.16, 0], leftfoot: [0.04, -0.3, 0], rightfoot: [-0.04, -0.3, 0],
+  arms: [1.36, 0, 0], lefthand: [1.36, -0.72, 0], righthand: [-1.36, -0.72, 0],
+  thyroid: [-1.12, 0.52, 0], lungs: [-1.16, 0.24, 0], liver: [-1.12, -0.02, 0], gallbladder: [-1.04, -0.5, 0], kidneys: [-1.12, -1.02, 0],
+  heart: [1.04, 0.16, 0], stomach: [1.06, -0.2, 0], gut: [1.12, -0.86, 0],
 };
-/** How much larger an organ is shown out there. The small ones would hardly be seen next to a whole skeleton. */
-const SWELL: Record<string, number> = { brain: 1.3, skull: 1.1, thyroid: 2, lungs: 1.6, liver: 1.35, gallbladder: 1.9, kidneys: 1.2, heart: 1.8, stomach: 1.5, gut: 1.3 };
 /** Both arms are one part, and each goes to its own side. */
 const BOTH = new Set(["arms"]);
 export const AWAY: readonly V[] = PARTS.map((p) => TO[p.key]);
 /** What goes first, from 0 to 1. The limbs make room, and the small organs come out last. */
 const LATE = PARTS.map((p) => ({ arms: 0, lefthand: 0, righthand: 0, legs: 0, leftfoot: 0, rightfoot: 0, skull: 0.15, brain: 0.35, ribs: 0.1, spine: 0.1, lungs: 0.4, gut: 0.45, liver: 0.55, stomach: 0.6, kidneys: 0.7, heart: 0.75, gallbladder: 0.9, thyroid: 1 } as Record<string, number>)[p.key] ?? 0);
 /** The room it takes then, and the side it is best looked at from: a little from the side, where the spine comes out behind the ribs. */
-export const OPENED = { tall: 6.9, wide: 4.85, deep: 1.6, front: 0.42 };
+export const OPENED = { tall: 5.75, wide: 4.2, deep: 1.6, front: 0.42 };
 
 const soft = (x: number) => { const t = Math.max(0, Math.min(1, x)); return t * t * t * (t * (6 * t - 15) + 10); };
 
@@ -29,11 +28,11 @@ const soft = (x: number) => { const t = Math.max(0, Math.min(1, x)); return t * 
  * it goes along with the part its entry is in.
  */
 export const BURST = /* glsl */ `
-  uniform float uCarry, uFling; uniform vec4 uApart[${PARTS.length}], uSwell[${PARTS.length}], uTumble[${PARTS.length}];
+  uniform float uCarry, uFling; uniform vec4 uApart[${PARTS.length}], uMids[${PARTS.length}], uTumble[${PARTS.length}];
   vec3 burst(float zone, vec3 p) {
-    if (zone < -.5) return vec3(0.); int i = int(zone + .5); vec4 o = uApart[i], s = uSwell[i], t = uTumble[i]; vec3 a = p - s.xyz, b = a;
+    if (zone < -.5) return vec3(0.); int i = int(zone + .5); vec4 o = uApart[i], t = uTumble[i]; vec3 a = p - uMids[i].xyz, b = a;
     if (t.w != 0.) { float c = cos(t.w); b = a * c + cross(t.xyz, a) * sin(t.w) + t.xyz * dot(t.xyz, a) * (1. - c); }
-    return vec3(p.x < 0. && o.w > .5 ? -o.x : o.x, o.yz) + b * (1. + s.w) - a;
+    return vec3(p.x < 0. && o.w > .5 ? -o.x : o.x, o.yz) + b - a;
   }
   // When it goes off, every speck is flung away from the middle for a moment, most of them a little and a few of them far.
   vec3 flung(float zone, vec3 q) {
@@ -57,14 +56,14 @@ const FUSE = 0.2, PULL = 0.1;
 export class Burst {
   on = false; /** From 0, in one piece, to 1. The picture makes room by it. */ clock = 0;
   readonly now = PARTS.map((p) => new Vector4(0, 0, 0, BOTH.has(p.key) ? 1 : 0));
-  /** The middle of each part, and how much it has grown around it. */
-  readonly swell = PARTS.map(() => new Vector4());
+  /** The middle of each part, which it turns about. */
+  readonly mids = PARTS.map(() => new Vector4());
   /** The axis each part turns about, and how far round it is. */
   readonly tumble = AXES.map((a) => new Vector4(...a, 0));
   /** How far the specks are flung off their parts, and how hard the picture shakes. */
   fling = 0; kick = 0; private flung = 0; private kicked = 0;
   /** Where the parts of this body are. */
-  settleIn(parts: { zone: number; mid: V }[]) { for (const p of parts) { const s = this.swell[p.zone]; s.set(...p.mid, s.w); } }
+  settleIn(parts: { zone: number; mid: V }[]) { for (const p of parts) this.mids[p.zone].set(...p.mid, 0); }
   /** The part you go up to returns to its place on the way, so there it is as if nothing had moved. */
   private home = PARTS.map(() => 0);
   /** How far out each part is, how fast it goes, and how fast it looks. */
@@ -103,17 +102,17 @@ export class Burst {
       this.home[z] = go(this.home[z], open === z ? 1 : 0, 1.25);
       const near = parts ? 1 - soft(this.home[z]) : 0, k = this.out[z] * near, fly = this.rush[z] * near, p = AWAY[z], key = PARTS[z].key;
       // On its way a part swings out towards you or away from you.
-      o.x = p[0] * k; o.y = p[1] * k; o.z = p[2] * k + fly * (z > SKULL ? 0.45 * Math.cos(z * 2.1) : 0); this.swell[z].w = ((SWELL[key] ?? 1) - 1) * k; this.tumble[z].w = (TURNS[key] ?? 0.95) * fly;
+      o.x = p[0] * k; o.y = p[1] * k; o.z = p[2] * k + fly * (z > SKULL ? 0.45 * Math.cos(z * 2.1) : 0); this.tumble[z].w = (TURNS[key] ?? 0.95) * fly;
     });
   }
   /** Is home at once, for a part that is entered from the inside. */
-  settle(zone: number) { this.home[zone] = 1; this.now[zone].set(0, 0, 0, this.now[zone].w); this.swell[zone].w = 0; this.tumble[zone].w = 0; }
+  settle(zone: number) { this.home[zone] = 1; this.now[zone].set(0, 0, 0, this.now[zone].w); this.tumble[zone].w = 0; }
   /** In one piece at once, for another shape. */
-  reset() { this.on = this.was = false; this.clock = 0; this.since = 9; this.rest(); this.home.fill(0); for (const o of this.now) o.set(0, 0, 0, o.w); for (const s of [...this.swell, ...this.tumble]) s.w = 0; }
+  reset() { this.on = this.was = false; this.clock = 0; this.since = 9; this.rest(); this.home.fill(0); for (const o of this.now) o.set(0, 0, 0, o.w); for (const t of this.tumble) t.w = 0; }
   /** How far a point of a part is from its place. The specks that are flung off it for a moment are left out. */
   of(zone: number | undefined, x: number, y: number, z: number): V {
     if (zone === undefined || zone < 0) return [0, 0, 0];
-    const o = this.now[zone], s = this.swell[zone], t = this.tumble[zone], a: V = [x - s.x, y - s.y, z - s.z], b = t.w ? spin(a, [t.x, t.y, t.z], t.w) : a, big = 1 + s.w;
-    return [(x < 0 && o.w ? -o.x : o.x) + b[0] * big - a[0], o.y + b[1] * big - a[1], o.z + b[2] * big - a[2]];
+    const o = this.now[zone], m = this.mids[zone], t = this.tumble[zone], a: V = [x - m.x, y - m.y, z - m.z], b = t.w ? spin(a, [t.x, t.y, t.z], t.w) : a;
+    return [(x < 0 && o.w ? -o.x : o.x) + b[0] - a[0], o.y + b[1] - a[1], o.z + b[2] - a[2]];
   }
 }

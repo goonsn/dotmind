@@ -1,4 +1,12 @@
 {
+  "1.7.0": [
+    "Zooming into cells is one smooth trip, in and back out: an organ's own dots turn into its cells",
+    "In the exploded view every organ keeps its true size next to the others",
+    "Updating your notes opens a window from the left that shows what changed, and nothing changes until you say it looks right",
+    "Ask for a table, of everything or one subject, and it opens by itself with a dot for every entry",
+    "Colours stay the same between the brain and the table, and the brain builds up from its dots",
+    "A table of everything no longer shows only the organ you had open"
+  ],
   "1.6.0": [
     "The exploded view really explodes: the body pulls in, blows apart with flying specks, then settles",
     "The brain's outline is clearer, drawn with your unsorted notes first",

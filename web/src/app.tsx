@@ -6,6 +6,7 @@ import { SPACES } from "../../shared/spaces.ts";
 import type { Screen } from "../../shared/types.ts";
 import { Chat, engineName } from "./chat.tsx";
 import { EntryPanel } from "./entry.tsx";
+import { Checking } from "./checking.tsx";
 import { Reviewing } from "./reviewing.tsx";
 import { Palette } from "./palette.tsx";
 import { PHONE, UPDATER } from "./device.ts";
@@ -163,6 +164,7 @@ export function App() {
   const palette = useApp((a) => a.palette);
   // Its own edits add to the changes it shows, so the first one names it.
   const reviewing = useApp((a) => a.review?.ids[0]);
+  const checking = useApp((a) => !!a.checks?.open);
   useApp((a) => `${a.look.palette}${a.look.one}${a.look.oneAll}${JSON.stringify(a.look.own)}${a.look.page}`);
   const chatOpen = useApp((a) => a.chatOpen);
   // Between the brain and a table the dots themselves make the trip.
@@ -225,6 +227,7 @@ export function App() {
       </main>
       <Chat />
       {palette && <Palette />}
+      {checking && <Checking />}
       {reviewing && <Reviewing key={reviewing} />}
     </div>
   );

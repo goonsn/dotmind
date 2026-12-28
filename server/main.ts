@@ -66,7 +66,7 @@ function setWorking(agent: string, doing: string) {
 /** This computer's part in keeping your devices alike. It does nothing until you connect one. */
 const copy = new Replica(mine);
 const here = core({
-  store, mine, onActor: setWorking, send: (type, data) => (type === "changed" ? changed() : send(type, data)),
+  store, mine, holds: true, onActor: setWorking, send: (type, data) => (type === "changed" ? changed() : send(type, data)),
   // What an assistant saves goes into the real record even while the window shows the sample.
   keep: (path, body, run) => (onSample && !["remember", SAVING].includes((body as { name?: string }).name ?? "") ? run() : copy.keep(path, body, run)),
 });
@@ -93,7 +93,7 @@ function windowNow(at: Core): string {
 
 async function chat(text: string, engine: string, at = here, tell = send, using?: string) {
   if (chatting) throw new Error("Still answering the last message.");
-  chatting = true; seat = at; seat.begin();
+  chatting = true; seat = at; seat.begin(text);
   const id = Date.now(), talk = talkOf(at), { history } = talk;
   const say = (said: string, yes = false) => tell("chat", { id, text: said, yes });
   try {

@@ -9,7 +9,7 @@ const close = () => set({ review: null });
 const bare = (s: string) => s.replace(/\[\[|\]\]|\*\*/g, "");
 const look = (s: string) => (/^#+\s/.test(s) ? { cls: " head", text: bare(s.replace(/^#+\s+/, "")) } : /^[-*]\s/.test(s) ? { cls: " li", text: bare(s.slice(2)) } : { cls: "", text: bare(s) });
 
-function Line({ kind, text, other }: { kind: "same" | "added" | "cut"; text: string; other?: string }) {
+export function Line({ kind, text, other }: { kind: "same" | "added" | "cut"; text: string; other?: string }) {
   const l = look(text);
   const parts = other === undefined ? null : kind === "cut" ? words(l.text, look(other).text).was : words(look(other).text, l.text).now;
   return (
@@ -22,7 +22,7 @@ function Line({ kind, text, other }: { kind: "same" | "added" | "cut"; text: str
 
 const NEAR = 1, LONG = 14;
 /** The changed lines, each with its neighbour. Longer stretches that stayed the same are folded away. */
-function Changes({ before, after }: { before: NoteLine[]; after: NoteLine[] }) {
+export function Changes({ before, after }: { before: NoteLine[]; after: NoteLine[] }) {
   const [all, setAll] = useState(false);
   const list = useMemo(() => rows(before.map((l) => l.text), after.map((l) => l.text)).filter((r) => (r.is === "cut" ? r.was : r.now).trim()), [before, after]);
   const shown = list.map((r, i) => all || r.is !== "same" || list.slice(Math.max(0, i - NEAR), i + NEAR + 1).some((x) => x.is !== "same"));

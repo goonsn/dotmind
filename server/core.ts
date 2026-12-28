@@ -2,8 +2,8 @@
 import { guessGroups, GROUPS, type GroupMap } from "../shared/groups.ts";
 import { cleanLook, parseLook } from "../shared/look.ts";
 import { cleanSight, parseSight } from "../shared/sight.ts";
-import type { View } from "../shared/types.ts";
-import { ACTION, type Ctx, type Result, SAVING } from "./actions.ts";
+import type { Check, Checks, View } from "../shared/types.ts";
+import { ACTION, type Ctx, draft, type Result, SAVING } from "./actions.ts";
 import { alike } from "./alike.ts";
 import { type Topic, topics } from "./topics.ts";
 import { fromBase64 } from "../shared/channel.ts";
@@ -26,6 +26,8 @@ export interface Options {
   wear?(look: Result["look"], sight: Result["sight"]): void;
   /** Runs a change. A device that follows another also writes it down here, to hand it over later. */
   keep?<T>(path: string, body: unknown, run: () => T): T;
+  /** Keeps checked notes until the person looked at them, also when the window closes in between. */
+  holds?: boolean;
 }
 
 const HOME_VIEW: View = { screen: "brain", filter: {} };
@@ -38,6 +40,8 @@ export function core(o: Options) {
   let view: View = { ...HOME_VIEW }, selected: number | undefined;
   /** What the chat changed while it answered, to be shown together. */
   let turn: { ids: number[]; by: string } | null = null;
+  /** The table that was asked for in this turn, and whether it is there yet. */
+  let table: Record<string, any> | null = null, tabled = false;
   let pending: string | undefined;
   const ctx = (into = store(), actor = "You"): Ctx => ({ store: into, actor, view, selected });
 
@@ -47,17 +51,69 @@ export function core(o: Options) {
     changed();
   }
 
-  /** Every action goes through here, whoever asks: a click, a typed command, or an assistant over MCP. */
-  function perform(name: string, args: any, actor: string, asked = false): Result {
+  // ---- notes that were checked and wait for a yes ----
+
+  let waiting: Check[] = [], checking = false;
+  /** The ones that still make sense: a note that changed or went since has to be checked again. */
+  function checks(): Check[] {
+    const s = store();
+    let list = waiting;
+    if (o.holds) try { list = JSON.parse(s.setting("checks", "[]")); } catch { list = []; }
+    return list.filter((c) => { const n = s.note(c.id); return n && !s.noteRow(c.id)?.gone && n.updated === c.updated; });
+  }
+  function hold(list: Check[], working = checking) {
+    if (o.holds) store().setSetting("checks", JSON.stringify(list)); else waiting = list;
+    const has = new Set(list.map((c) => c.id));
+    send("checks", { items: list, total: list.length + (working ? store().notes().filter((n) => n.stale && !has.has(n.id)).length : 0), working } satisfies Checks);
+  }
+  /** Writes the checked notes the person agreed with. The rest stays as it was. */
+  function settle(items: Check[]) {
+    const s = store(), was = turn, done: { ids: number[]; updated: number; held: number; missed: string[] } = { ids: [], updated: 0, held: 0, missed: [] };
+    turn = null;
+    for (const c of items) {
+      const n = s.notes().find((x) => x.id === c.id);
+      if (!n || n.updated !== c.updated) { done.missed.push(c.title); continue; }
+      const r = perform("review_note", { title: n.title, verdict: c.holds ? "holds" : "updated", ...(!c.holds && { lines: c.after }) }, c.by, true, true);
+      if (r.changeId) done.ids.push(r.changeId);
+      if (c.holds) done.held++; else done.updated++;
+    }
+    turn = was;
+    if (o.holds) s.setSetting("checks", "[]"); else waiting = [];
+    return done;
+  }
+
+  /** Every action goes through here, whoever asks: a click, a typed command, or an assistant over MCP. `sure` writes a checked note at once. */
+  function perform(name: string, args: any, actor: string, asked = false, sure = false): Result {
     const action = ACTION.get(name);
     if (!action) throw new Error(`There is no tool called ${name}.`);
     for (const key of action.required ?? []) if (args?.[key] === undefined || args[key] === "") throw new Error(`${name} needs "${key}".`);
     // What an assistant saves belongs in the real record, even while the window shows the sample.
     const into = (name === "remember" || name === SAVING) && actor !== "You" ? mine : store();
+    if (asked && name === "stale_notes") checking = true;
+    // Notes brought up to date are shown first, and written when the person says they look right.
+    if (!sure && (name === "freshen_notes" || (actor !== "You" && (name === "review_note" || (name === "edit_note" && checking))))) {
+      if (asked) checking = true;
+      const held = checks(), made = draft(into, name, args ?? {}, actor, held);
+      if (made && !made.length) return { chip: "Checking the notes", text: "Every note is up to date." };
+      if (made) {
+        const has = new Set(made.map((c) => c.id)), [one] = made;
+        hold([...held.filter((c) => !has.has(c.id)), ...made]);
+        if (actor !== "You") o.onActor?.(actor, `Checking ${one.title}`);
+        return {
+          chip: made.length > 1 ? `Checked ${made.length} notes` : one.holds ? `${one.title} still holds` : `${one.title} updated`,
+          text: actor === "You" ? `I checked ${made.length === 1 ? "1 note" : `${made.length} notes`} against your newest words. Look ${made.length === 1 ? "it" : "them"} over on the left. Your notes change when you press “Everything looks right”.`
+            : `Noted. It is in the side window, and is written once the person presses "Everything looks right" there.${name === "edit_note" ? ` It would read:\n${one.after.map((l) => l.text).join("\n")}` : ""}`,
+        };
+      }
+    }
+    // Dots, unless the person themself named another way to draw it.
+    if (asked && table && name === "table") args = { ...args, form: table.form };
     const go = () => action.run(ctx(into, actor), args ?? {});
     const r = action.kind === "write" ? keep("act", { name, args, actor, view, selected }, go) : go();
     if (r.look || r.sight) (o.wear ?? wear)(r.look, r.sight);
-    if (r.view) {
+    if (asked && name === "table" && r.view) tabled = true;
+    // What is looked up for the answer afterwards leaves the table open.
+    if (r.view && !(asked && table && tabled && name !== "table" && r.view.screen === "brain")) {
       const before = view;
       view = { ...view, ...r.view, entry: r.view.entry ?? (("entry" in r.view) ? undefined : view.entry) };
       if ("entry" in r.view) selected = r.view.entry;
@@ -82,8 +138,14 @@ export function core(o: Options) {
     const said = act(reply, ctx(), (call, args) => { const r = perform(call, args, "You", true); send("chat", { id, chip: r.chip }); return r; });
     return said;
   }
-  function begin() { turn = { ids: [], by: "" }; }
+  /** What a request for a table asks for, or nothing when it is about something else. */
+  const tableOf = (text: string) => { const s = text ? understand(text, ctx()).steps[0] : null; return s?.call === "table" ? s.args : null; };
+  function begin(text = "") { turn = { ids: [], by: "" }; checking = false; tabled = false; table = tableOf(text); }
   function finish(id: number) {
+    // Whoever asks for a table gets to see one, also when the assistant only talked about it.
+    if (table && !tabled) try { const r = perform("table", table, "You", true); if (r.view) send("chat", { id, chip: r.chip }); } catch { /* the answer in words will do */ }
+    table = null;
+    if (checking) { checking = false; hold(checks()); }
     const t = turn, n = t?.ids.length ? review(store(), t.ids).length : 0;
     turn = null;
     if (n) send("review", { id, ids: t!.ids, by: t!.by, n });
@@ -104,7 +166,7 @@ export function core(o: Options) {
   /** The part of the window's state that comes from the record itself. */
   const state = () => {
     const s = store();
-    return { ownCount: mine.count({}), folders: s.folders(), notes: s.notes(), changes: s.changes(30), rules: s.rules(), view, groups: groups(), look: mine.setting("look", ""), sight: mine.setting("sight", "") };
+    return { ownCount: mine.count({}), folders: s.folders(), notes: s.notes(), changes: s.changes(30), rules: s.rules(), view, groups: groups(), look: mine.setting("look", ""), sight: mine.setting("sight", ""), checks: checks() };
   };
 
   /** One page of the entries a filter leaves in. */
@@ -163,6 +225,8 @@ export function core(o: Options) {
     "GET /api/find": (a) => ({ entries: store().search(a.q ?? "", {}, 12).map(short), notes: store().notes().filter((n) => n.title.toLowerCase().includes((a.q ?? "").toLowerCase())).slice(0, 4) }),
     "GET /api/note": (a) => { const n = store().note(Number(a.id)); if (!n) throw new Error("That note is gone."); return { ...n, cited: store().entries([...new Set(n.lines.flatMap((l) => l.cites))]).map(short) }; },
     "GET /api/review": (a) => review(store(), idList(a.ids)),
+    // The window sends back what it showed, because the notes may have been checked on another device.
+    "POST /api/checks": (a) => { const done = settle((a.items ?? []) as Check[]); changed(); return done; },
     "GET /api/verify": () => store().verify(),
 
     "POST /api/act": (a) => perform(a.name, a.args, "You"),
@@ -211,6 +275,8 @@ export function core(o: Options) {
     get view() { return view; },
     get selected() { return selected; },
     look(v: View, e?: number) { view = v; selected = e; },
+    /** Notes another device checked for this one. */
+    held(list: Check[]) { if (o.holds) store().setSetting("checks", JSON.stringify(list)); else waiting = list; },
     reset() { view = { ...HOME_VIEW }; selected = undefined; pending = undefined; },
     forget() { pending = undefined; },
   };
@@ -225,7 +291,7 @@ export function redo(seat: Core, store: Store, path: string, b: any, from = "ano
   if (path === "rows") return takeRows(store, b, from);
   if (path === "file") { takeFile(store, String(b.name), fromBase64(b.bytes), b.ts); return; }
   if (!AGAIN.has(path)) throw new Error("The other device has an older Dotmind. Update it first.");
-  if (path === "act") { seat.look(b.view, b.selected); seat.perform(b.name, b.args, String(b.actor ?? "You").slice(0, 40)); return; }
+  if (path === "act") { seat.look(b.view, b.selected); seat.perform(b.name, b.args, String(b.actor ?? "You").slice(0, 40), false, true); return; }
   if (path === "setting") { if (SHARED.has(b.key)) store.setSetting(b.key, String(b.value)); return; }
   void seat.routes[`POST /api/${path}`](b);
 }

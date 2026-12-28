@@ -101,7 +101,8 @@ export function Stage({ awake, trip, landed }: { awake: boolean; trip: Trip; lan
         air: (a) => air.current?.(a),
         burst: (can, on) => setBurst((b) => (b.can === can && b.on === on ? b : { can, on })),
         topic: (label, ids) => filterBy({ ids, label }),
-        part: (key, label, ids) => { const f = get().view.filter; if (f.part !== key || f.ids?.length !== ids.length || f.ids.some((id, i) => id !== ids[i])) filterBy({ ids, label, part: key }); },
+        // A part that is still open only brings its notes along. It never comes back once something else was asked for.
+        part: (key, label, ids, still) => { const f = get().view.filter; if (still && f.part !== key) return; if (f.part !== key || f.ids?.length !== ids.length || f.ids.some((id, i) => id !== ids[i])) filterBy({ ids, label, part: key }); },
         way: (w, x, y) => {
           const box = canvas.current!.getBoundingClientRect(), ids = get().brain!.ids;
           setWay((was) => (!w ? null : was?.of === w && was.x === x + box.left && was.y === y + box.top ? was : { label: w.label, color: typeof w.ink === "number" ? w.ink : -1, ends: was?.of === w ? was.ends : w.ends.map((e) => ({ label: e.label, ids: e.ids.map((i) => ids[i]) })), x: x + box.left, y: y + box.top, of: w }));
@@ -111,7 +112,8 @@ export function Stage({ awake, trip, landed }: { awake: boolean; trip: Trip; lan
     } catch (e) { console.error(e); setBroken(true); return; }
     scene.current = s;
     const off = onLit((ids) => s.pulse(ids));
-    flight.brain.spots = () => s.spots(); flight.brain.away = (on) => s.away(on);
+    flight.brain.spots = () => s.spots(); flight.brain.away = (on) => s.away(on); flight.brain.back = (secs) => s.comeBack(secs);
+    flight.brain.tone = (c) => { const v = flight.parts(c), t = s.hueNow(v.map((x) => x / 255)); return `rgb(${t.map((x) => Math.round(x * 255)).join()})`; };
     const late = onPast((t, spark) => s.setUntil(t, spark));
     studio.open = (r) => s.film(r); ahead.of = (name) => s.prepare(name);
     return () => { off(); late(); studio.open = null; ahead.of = null; s.dispose(); scene.current = null; };
@@ -121,8 +123,8 @@ export function Stage({ awake, trip, landed }: { awake: boolean; trip: Trip; lan
   // Coming back from a table, its dots fly to where they belong. The brain may well have turned by the time they land.
   useEffect(() => {
     if (trip !== "back") return;
-    flight.brain.away(true);
-    flight.fly({ from: flight.placed(), to: flight.brain.spots, ms: 1000, spread: 380, land: () => { flight.brain.away(false); landed(); } });
+    flight.brain.back(1.3);
+    flight.fly({ from: flight.placed(), to: flight.brain.spots, ms: 1000, spread: 380, home: true, land: () => { flight.brain.away(false); landed(); } });
   }, [trip]);
   useEffect(() => { scene.current?.setLook(look); }, [look]);
   const picked = useApp((a) => a.picked);

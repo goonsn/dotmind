@@ -46,6 +46,14 @@ export function understand(input: string, c: Ctx, pending?: string): Reply {
     }
   }
 
+  // Without two properties to count by it is a table of everything, or of one subject.
+  if ((m = text.match(/^(?:(?:please|now|ok(?:ay)?|hey|can you|could you|i want(?: you to)?|i need)[, ]+)*(?:(?:build|make|create|show|give|draw|open|do|put)\b(?: me| up| together)?\s+)?(?:an?|the|my|another|one)?\s*(?:new |big |full |whole |dot(?:ted)? |heat ?|bar )*(?:table|heat ?map)(?: with (?:dots|numbers|bars))?(?:\s+(?:of|on|about|for|with|from|that shows|showing)\s+(.+))?$/i)) && (m[1] || /^(?:[\w ,]*\b(?:build|make|create|draw|give|want|need|another|new)\b)/i.test(text))) {
+    const p = m[1] ? findPeriod(m[1]) : null, form: Form = /heat/.test(low) ? "heat" : /\bbars?\b/.test(low) ? "bars" : /\bnumbers?\b|\bcounts?\b/.test(low) ? "numbers" : "dots";
+    const about = clean((p ? m[1].replace(p.match, " ") : m[1] ?? "").replace(/[.!?]+$/, "").replace(/\s+(?:with|as|in|using) (?:dots|numbers|bars|counts)$/i, "").replace(/\s+(?:from|in|during|on|since)\s*$/i, "")
+      .replace(/^(?:absolutely |just )?(?:everything|anything|all|every ?thing|entries|stuff|things)?\s*(?:(?:that |which )?(?:i|we)(?:'ve| have)? (?:said|wrote|written|know|did|done|have|got)\b\s*)?(?:about|on|for|in|from|with|regarding|related to|to do with)?\s*(?:the |my |all )?/i, "").replace(/^(?:entries|notes|chats|record|messages|stuff|things|there is|i have|of it|it)$/i, ""));
+    return one("table", { ...(about && { about }), ...(p && { period: p.match }), form }, (r) => (r.view ? `The table is open${about ? `, with everything on ${about}` : ""}. ${form === "dots" ? "Each dot is one entry." : "Hover a cell for its count."}` : `Nothing in your record matches “${about}”, so there is no table to show.`));
+  }
+
   const titled = (s: string) => clean(s.replace(/^(?:called|named|titled|about|on)\s+/i, "")), linesOf = (s: string) => s.trim().split(/\r?\n/).map((t) => ({ text: t.trimEnd() }));
   const noteCalled = (s: string) => c.store.notes().find((n) => n.title.toLowerCase() === titled(s).toLowerCase());
   if ((m = text.match(/^(?:please )?(?:add|write|make|create|start) (?:a |an |this )?(?:new )?note\s+([^:\n]{1,120}?)\s*[:\n]\s*(\S[\s\S]*)$/i)) || (m = text.match(/^(?:please )?add to (?:the |my )?note\s+([^:\n]{1,120}?)\s*[:\n]\s*(\S[\s\S]*)$/i))) {
@@ -85,9 +93,9 @@ export function understand(input: string, c: Ctx, pending?: string): Reply {
   }
 
   if (/\bnotes?\b.*\b(?:up to date|out of date|stale)\b|\breview\b.*\bnotes?\b|\b(?:update|refresh|freshen)\b.*\bnotes\b/.test(low)) {
-    const n = c.store.notes().filter((x) => x.stale).length;
-    if (!n) return one("stale_notes", {}, () => "Every note is up to date.");
-    return { steps: [{ call: "stale_notes", args: {}, say: () => `${n === 1 ? "1 note" : `${n} notes`} may be out of date, because you wrote more on the subject since. Shall I update ${n === 1 ? "it" : "them"}?` }], then: "freshen_notes" };
+    // Only a question about them gets an answer in words. The rest is checked at once and shown before anything is written.
+    if (/^(?:which|what|are|is|how many|do i|any)\b/.test(low)) return one("stale_notes", {});
+    return one(c.store.notes().some((x) => x.stale) ? "freshen_notes" : "stale_notes", {});
   }
 
   if ((m = text.match(/^(?:remember|note|keep|save|jot down)(?: that|:| this:?)? (.{3,})$/is)) && !/^out\b/i.test(m[1]) && !/out of (?:my |the )?record/i.test(text)) return one("remember", { text: m[1].trim() });

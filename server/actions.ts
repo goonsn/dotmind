@@ -2,10 +2,10 @@ import { randomUUID } from "node:crypto";
 import { BODIES, type BodyName, type Look, PLAIN, THEMES, colour } from "../shared/look.ts";
 import { PALETTES } from "../shared/palette.ts";
 import { KINDS, type KindName, type Sight } from "../shared/sight.ts";
-import type { Dim, Entry, Filter, Form, NoteLine, Period, Screen, View } from "../shared/types.ts";
+import type { Check, Dim, Entry, Filter, Form, NoteLine, Period, Screen, View } from "../shared/types.ts";
 import { SOURCE_NAMES } from "../shared/types.ts";
 import { findPeriod } from "../shared/period.ts";
-import { buildTable } from "../shared/table.ts";
+import { buildTable, passes } from "../shared/table.ts";
 import { fileLoose, loose, proposeFolders } from "./organise.ts";
 import type { Store } from "./store.ts";
 import { TAGS } from "./words.ts";
@@ -87,6 +87,14 @@ function filterOf(store: Store, a: any): Filter {
   if (a.speaker) f.speaker = a.speaker;
   return f;
 }
+/** What a table of these entries shows best, when nobody said. */
+function suits(store: Store, f: Filter): { rows: Dim; cols: Dim } {
+  const d = store.brain(), ids = f.ids ? new Set(f.ids) : null, folders = new Set<number>(), sources = new Set<number>(), speakers = new Set<number>();
+  let from = Infinity, to = 0;
+  for (let i = 0; i < d.ids.length; i++) if (passes(d, i, f, ids)) { folders.add(d.folder[i]); sources.add(d.source[i]); speakers.add(d.speaker[i]); from = Math.min(from, d.ts[i]); to = Math.max(to, d.ts[i]); }
+  const days = (to - from) / 86400000;
+  return { rows: folders.size > 1 ? "folder" : sources.size > 1 ? "source" : speakers.size > 1 ? "speaker" : "weekday", cols: days > 75 ? "month" : days > 10 ? "week" : folders.size > 1 || sources.size > 1 || speakers.size > 1 ? "weekday" : "hour" };
+}
 export function describe(store: Store, f: Filter): string {
   const names = f.folders?.map((id) => store.folders().find((x) => x.id === id)?.name ?? "Unsorted");
   const who = f.speaker === "me" ? "your words" : f.speaker === "ai" ? "AI words" : f.speaker === "other" ? "other people's words" : "";
@@ -117,6 +125,58 @@ const toLines = (store: Store, raw: any[], by: string): NoteLine[] => raw.map((l
   for (const id of cites) if (!store.entry(id)) throw new Error(`Line "${l.text}" names e${id}, and there is no such entry.`);
   return { text: String(l.text), cites, by };
 });
+
+/** How a note reads once some of its lines are changed, taken out or added. `lines` stands in for the note as it is, when a check already changed it. */
+function edited(store: Store, a: any, actor: string, lines?: NoteLine[]) {
+  const id = store.findNote(a.title), n = id && store.note(id);
+  if (!n) throw new Error(`There is no note called "${a.title}". Notes: ${store.notes().map((x) => x.title).join(", ") || "none yet"}.`);
+  const bare = (s: unknown) => String(s).replace(/^\s*(?:#+|[-*])\s+/, "").replace(/\s+/g, " ").trim().toLowerCase();
+  const find = (list: NoteLine[], s: unknown) => {
+    let at = list.findIndex((l) => bare(l.text) === bare(s));
+    if (at < 0 && bare(s)) { const some = list.flatMap((l, i) => (bare(l.text).includes(bare(s)) ? [i] : [])); if (some.length === 1) at = some[0]; }
+    if (at < 0) throw new Error(`"${n.title}" has no single line that says "${s}". It reads:\n${list.map((l) => l.text).join("\n")}`);
+    return at;
+  };
+  let next = [...(lines ?? n.lines)];
+  for (const c of a.change ?? []) {
+    const at = find(next, c.line), text = String(c.text ?? "").trim();
+    if (!text) { next.splice(at, 1); continue; }
+    // A point stays a point and a heading stays a heading, unless the new wording says otherwise.
+    const mark = /^\s*(?:#+|[-*])\s+/.exec(next[at].text)?.[0] ?? "";
+    const [line] = toLines(store, [{ text: /^(?:#+|[-*])\s/.test(text) ? text : mark + text, cites: c.cites }], actor);
+    next[at] = c.cites ? line : { ...line, cites: next[at].cites };
+  }
+  if (a.add?.length) {
+    let at = next.length;
+    if (a.under) {
+      at = find(next, a.under) + 1;
+      if (/^#+\s/.test(next[at - 1].text)) { while (at < next.length && !/^#+\s/.test(next[at].text)) at++; while (at > 1 && !next[at - 1].text.trim()) at--; }
+    }
+    next = [...next.slice(0, at), ...toLines(store, a.add, actor), ...next.slice(at)];
+  }
+  return { n, next };
+}
+/** A note with the person's newest words on its subject under it. */
+function freshened(store: Store, id: number, actor: string): NoteLine[] {
+  const n = store.note(id)!;
+  return [...n.lines, ...n.newer.slice(0, 3).reverse().map((e) => ({ text: `- ${day(e.ts)}: “${firstSentence(e.text)}”`, cites: [e.id], by: actor }))];
+}
+/** What bringing notes up to date would do, without doing it yet. Null when the call is about something else. */
+export function draft(store: Store, name: string, a: any, actor: string, held: Check[]): Check[] | null {
+  const check = (id: number, after: NoteLine[] | null): Check => { const n = store.note(id)!; return { id, title: n.title, folderId: n.folderId, holds: !after, before: n.lines, after: after ?? n.lines, by: actor, updated: n.updated }; };
+  if (name === "freshen_notes") return store.notes().filter((n) => n.stale).map((n) => check(n.id, freshened(store, n.id, actor)));
+  if (name === "edit_note") {
+    if (a.rename || a.folder) return null;
+    const id = store.findNote(a.title), { n, next } = edited(store, a, actor, held.find((h) => h.id === id)?.after);
+    return [check(n.id, next)];
+  }
+  if (name !== "review_note") return null;
+  const id = store.findNote(a.title);
+  if (!id) throw new Error(`There is no note called "${a.title}".`);
+  if (a.verdict === "updated" && !a.lines?.length) throw new Error("Give the updated lines.");
+  const after = a.verdict === "updated" ? toLines(store, a.lines, actor) : null;
+  return [check(id, after && JSON.stringify(after.map((l) => l.text)) !== JSON.stringify(store.note(id)!.lines.map((l) => l.text)) ? after : null)];
+}
 
 export const ACTIONS: Action[] = [
   {
@@ -219,12 +279,12 @@ export const ACTIONS: Action[] = [
   },
   {
     name: "stale_notes", kind: "read",
-    about: "Which notes may be out of date because the person wrote more on the subject since. Follow with read_note, then review_note, for each.",
+    about: "Which notes may be out of date because the person wrote more on the subject since. To update their notes, follow with read_note, then review_note, for each.",
     props: {},
     run: ({ store }) => {
       const stale = store.notes().filter((n) => n.stale);
       return {
-        chip: "Checking which notes may be out of date", view: { screen: "review" },
+        chip: "Checking which notes may be out of date",
         text: stale.length ? stale.map((n) => `${n.title}: ${plural(n.stale, "newer entry", "newer entries")}, last checked ${day(n.reviewed)}`).join("\n") : "Every note is up to date.",
       };
     },
@@ -257,18 +317,23 @@ export const ACTIONS: Action[] = [
   },
   {
     name: "table", kind: "window",
-    about: "Build a table of any two properties and show it. Returns the counts.",
-    props: { rows: S("Down the side.", DIMS), cols: S("Across the top.", DIMS), form: S("How cells are drawn. dots by default.", FORMS), folder: FOLDER, period: PERIOD, speaker: SPEAKER },
-    required: ["rows", "cols"],
+    about: "Build a table and open it in the window, with a dot for every entry. Use it whenever they ask for a table, of everything or of one subject: it is the only thing that opens one. Returns the counts, for you to read.",
+    props: { rows: S("Down the side. Leave out for what suits it.", DIMS), cols: S("Across the top. Leave out for what suits it.", DIMS), about: S("Only entries about this subject, name or project, such as Dotmind. Leave out for a table of everything."), form: S("Leave out for dots. Only if they ask for one of the others by name.", FORMS), folder: FOLDER, period: PERIOD, speaker: SPEAKER },
     run: ({ store }, a) => {
+      const about = String(a.about ?? "").trim(), named = about || (a.folder && !/^unsorted$/i.test(a.folder) && !store.findFolder(a.folder) ? String(a.folder) : ""), own = named ? store.findFolder(named) : null;
+      const f = filterOf(store, { ...a, folder: named ? own?.name ?? (about ? a.folder : undefined) : a.folder });
+      if (named && !own) { f.ids = store.search(named, f, 20000).map((e) => e.id); f.label = `“${named}”`; }
+      const best = suits(store, f);
+      if (a.rows === undefined || a.rows === "") a = { ...a, rows: a.cols === best.rows ? best.cols : best.rows };
+      if (a.cols === undefined || a.cols === "") a = { ...a, cols: a.rows === best.cols ? best.rows : best.cols };
       if (!DIMS.includes(a.rows) || !DIMS.includes(a.cols)) throw new Error(`Rows and cols must be one of: ${DIMS.join(", ")}.`);
-      const f = filterOf(store, a);
       const t = buildTable(store.brain(), store.folders(), a.rows, a.cols, f);
+      if (!t.total && named) return { chip: `Looking for ${describe(store, f)}`, text: `No entries match ${describe(store, f)}, so no table was opened.` };
       const form = (a.form ?? "dots") as Form;
       return {
-        chip: `Building a table of ${DIM_WORDS[a.rows as Dim]} by ${DIM_WORDS[a.cols as Dim]}`,
+        chip: `Building a table of ${DIM_WORDS[a.rows as Dim]} by ${DIM_WORDS[a.cols as Dim]}${named ? ` for ${own?.name ?? named}` : ""}`,
         view: { screen: "table", filter: f, table: { rows: a.rows, cols: a.cols, form } },
-        text: t.total ? [["", ...t.cols.map((c) => c.label)].join(" | "), ...t.rows.map((r, i) => [r.label, ...t.cells[i].map((c) => c.length)].join(" | "))].join("\n") : "No entries match.",
+        text: t.total ? [`The table is open in the window with ${entries(t.total)}: ${describe(store, f)}, ${DIM_WORDS[a.rows as Dim]} by ${DIM_WORDS[a.cols as Dim]}.${form === "dots" ? " Every dot is one entry." : ""}`, ["", ...t.cols.map((c) => c.label)].join(" | "), ...t.rows.map((r, i) => [r.label, ...t.cells[i].map((c) => c.length)].join(" | "))].join("\n") : "No entries match.",
       };
     },
   },
@@ -502,7 +567,7 @@ export const ACTIONS: Action[] = [
   },
   {
     name: "review_note", kind: "write",
-    about: "Finish checking a note against newer entries. holds: still right as written. updated: give the whole note again with the changed lines.",
+    about: "Finish checking a note against newer entries. holds: still right as written. updated: give the whole note again with the changed lines. A side window lists every note you checked, and the person confirms them there all at once, so don't ask them first.",
     props: { title: S("Note title."), verdict: S("The outcome.", ["holds", "updated"]), lines: NOTE_LINES }, required: ["title", "verdict"],
     run: ({ store, actor }, a) => {
       const id = store.findNote(a.title);
@@ -511,7 +576,7 @@ export const ACTIONS: Action[] = [
       if (a.verdict === "updated" && !a.lines?.length) throw new Error("Give the updated lines.");
       const { changeId } = store.change(actor, a.verdict === "holds" ? `Checked ${n.title}: still holds` : `Updated the note ${n.title}`, () =>
         a.verdict === "holds" ? store.holdNote(n.id) : store.saveNote({ id: n.id, title: n.title, lines: toLines(store, a.lines, actor), by: actor }));
-      return { chip: a.verdict === "holds" ? `${n.title} still holds` : `Updating ${n.title}`, changeId, view: { screen: "review" }, text: "Saved." };
+      return { chip: a.verdict === "holds" ? `${n.title} still holds` : `Updating ${n.title}`, changeId, text: "Saved." };
     },
   },
   {
@@ -524,32 +589,7 @@ export const ACTIONS: Action[] = [
       rename: S("A better title."), folder: S("Move the note to this folder."),
     }, required: ["title"],
     run: ({ store, actor }, a) => {
-      const id = store.findNote(a.title), n = id && store.note(id);
-      if (!n) throw new Error(`There is no note called "${a.title}". Notes: ${store.notes().map((x) => x.title).join(", ") || "none yet"}.`);
-      const bare = (s: unknown) => String(s).replace(/^\s*(?:#+|[-*])\s+/, "").replace(/\s+/g, " ").trim().toLowerCase();
-      const find = (list: NoteLine[], s: unknown) => {
-        let at = list.findIndex((l) => bare(l.text) === bare(s));
-        if (at < 0 && bare(s)) { const some = list.flatMap((l, i) => (bare(l.text).includes(bare(s)) ? [i] : [])); if (some.length === 1) at = some[0]; }
-        if (at < 0) throw new Error(`"${n.title}" has no single line that says "${s}". It reads:\n${list.map((l) => l.text).join("\n")}`);
-        return at;
-      };
-      let next = [...n.lines];
-      for (const c of a.change ?? []) {
-        const at = find(next, c.line), text = String(c.text ?? "").trim();
-        if (!text) { next.splice(at, 1); continue; }
-        // A point stays a point and a heading stays a heading, unless the new wording says otherwise.
-        const mark = /^\s*(?:#+|[-*])\s+/.exec(next[at].text)?.[0] ?? "";
-        const [line] = toLines(store, [{ text: /^(?:#+|[-*])\s/.test(text) ? text : mark + text, cites: c.cites }], actor);
-        next[at] = c.cites ? line : { ...line, cites: next[at].cites };
-      }
-      if (a.add?.length) {
-        let at = next.length;
-        if (a.under) {
-          at = find(next, a.under) + 1;
-          if (/^#+\s/.test(next[at - 1].text)) { while (at < next.length && !/^#+\s/.test(next[at].text)) at++; while (at > 1 && !next[at - 1].text.trim()) at--; }
-        }
-        next = [...next.slice(0, at), ...toLines(store, a.add, actor), ...next.slice(at)];
-      }
+      const { n, next } = edited(store, a, actor);
       const title = String(a.rename ?? "").trim() || n.title, folderId = a.folder ? folderNamed(store, a.folder).id : undefined;
       if (title === n.title && folderId === undefined && JSON.stringify(next) === JSON.stringify(n.lines)) throw new Error("Say what to change: change, add, rename or folder.");
       const { changeId } = store.change(actor, `Changed the note ${n.title}`, () => store.saveNote({ id: n.id, title, lines: next, folderId, by: actor }));
@@ -573,15 +613,11 @@ export const ACTIONS: Action[] = [
     props: {},
     run: ({ store, actor }) => {
       const stale = store.notes().filter((n) => n.stale);
-      if (!stale.length) return { chip: "Checking the notes", view: { screen: "review" }, text: "Every note is up to date." };
+      if (!stale.length) return { chip: "Checking the notes", text: "Every note is up to date." };
       const { changeId } = store.change(actor, `Brought ${plural(stale.length, "note")} up to date`, () => {
-        for (const m of stale) {
-          const n = store.note(m.id)!;
-          const add = n.newer.slice(0, 3).reverse().map((e) => ({ text: `- ${day(e.ts)}: “${firstSentence(e.text)}”`, cites: [e.id], by: actor }));
-          store.saveNote({ id: n.id, title: n.title, lines: [...n.lines, ...add], by: actor });
-        }
+        for (const m of stale) store.saveNote({ id: m.id, title: m.title, lines: freshened(store, m.id, actor), by: actor });
       });
-      return { chip: `Reviewing ${plural(stale.length, "note")}`, changeId, view: { screen: "review" }, text: `${plural(stale.length, "note")} updated with your newest words on each subject. Every new line names the entry it came from.` };
+      return { chip: `Reviewing ${plural(stale.length, "note")}`, changeId, text: `${plural(stale.length, "note")} updated with your newest words on each subject. Every new line names the entry it came from.` };
     },
   },
   {

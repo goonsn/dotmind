@@ -15,7 +15,7 @@ export const CLOSER = /* glsl */ `
   vec3 spun(vec3 v) { float c = cos(uTwBy), s = sin(uTwBy); return v * c + cross(uTwDir, v) * s + uTwDir * dot(uTwDir, v) * (1. - c); }
   vec3 twist(vec3 p) { return mine() > .5 && uTwBy != 0. ? spun(p - uTwAt) + uTwAt : p; }
   ${BURST}`;
-export const closerUni = () => ({ uPart: { value: -9 }, uPartOn: { value: 0 }, uDetail: { value: 0 }, uLift: { value: 1 }, uHotPart: { value: -9 }, uTwBy: { value: 0 }, uTumble: { value: [] as THREE.Vector4[] }, uFling: { value: 0 }, uTwAt: { value: new THREE.Vector3() }, uTwDir: { value: new THREE.Vector3(0, 1, 0) }, uSelf: { value: 0 }, /** How far each part is from its place while the body is taken apart. */ uApart: { value: PARTS.map(() => new THREE.Vector4()) }, uSwell: { value: PARTS.map(() => new THREE.Vector4()) }, /** Whether the connections go along with their parts. In an arrangement they are somewhere else. */ uCarry: { value: 1 }, /** Where the opened part ends at the top. */ uTop: { value: 9 } });
+export const closerUni = () => ({ uPart: { value: -9 }, uPartOn: { value: 0 }, uDetail: { value: 0 }, uLift: { value: 1 }, uHotPart: { value: -9 }, uTwBy: { value: 0 }, uTumble: { value: [] as THREE.Vector4[] }, uFling: { value: 0 }, uTwAt: { value: new THREE.Vector3() }, uTwDir: { value: new THREE.Vector3(0, 1, 0) }, uSelf: { value: 0 }, /** How far each part is from its place while the body is taken apart. */ uApart: { value: PARTS.map(() => new THREE.Vector4()) }, uMids: { value: PARTS.map(() => new THREE.Vector4()) }, /** Whether the connections go along with their parts. In an arrangement they are somewhere else. */ uCarry: { value: 1 }, /** Where the opened part ends at the top. */ uTop: { value: 9 } });
 
 /** The side each part is best looked at from. */
 const FACE: Record<string, number> = { brain: 0.42, spine: Math.PI - 0.55, ribs: 0.3, arms: 0.14, legs: 0.2, lefthand: 0, righthand: 0, leftfoot: 0.35, rightfoot: -0.35, skull: 0.2, heart: 0, lungs: 0.04, gallbladder: -0.6 };
@@ -27,13 +27,13 @@ const EASY: Record<string, number> = { thyroid: 0.7, gallbladder: 0.6, heart: 0.
 /** Taken apart, these are named on the other side: the spine comes out behind the ribs, and beside the legs there is more room. */
 const SWAPS = new Set(["spine", "legs"]), FEET = new Set(["leftfoot", "rightfoot"]);
 /** On a phone there is no room beside the body taken apart, so each name is at its part: across and up, 1 being its edge. Under it unless it says otherwise here. */
-const SPOTS: Record<string, [number, number]> = { brain: [0, 1.1], arms: [0, 1.1], thyroid: [0, 1.3], spine: [0, 1.06], skull: [1.75, -0.3], legs: [1.5, -0.35], lungs: [-1.55, -0.85], liver: [-0.75, -1.06], gallbladder: [-2.5, -0.15] };
+const SPOTS: Record<string, [number, number]> = { brain: [0, 1.1], heart: [0, 1.12], arms: [0, 1.1], thyroid: [0, 1.3], spine: [0, 1.06], skull: [1.75, -0.3], legs: [1.5, -0.35], lungs: [-1.55, -0.85], liver: [-0.75, -1.06], gallbladder: [-2.5, -0.15] };
 /** How far above its middle a part is pointed at. The middle of the kidneys is between them and the bladder. */
 const LIFTS: Record<string, number> = { kidneys: 0.27 };
 const HALVES: Record<string, number> = { arms: 0.42, legs: 0.3, lungs: 0.28, kidneys: 0.3, ribs: 0.4, spine: 0 };
 const ease = (x: number) => { const t = Math.max(0, Math.min(1, x)); return t * t * (3 - 2 * t); };
 /** Gets going, keeps one pace, and comes to a stop. */
-const even = (x: number) => { const a = 0.3, t = Math.max(0, Math.min(1, x)), up = (v: number) => a * ((v / a) ** 3 - (v / a) ** 4 / 2); return (t < a ? up(t) : t > 1 - a ? 1 - a - up(1 - t) : t - a / 2) / (1 - a); };
+const even = (x: number) => { const a = 0.38, t = Math.max(0, Math.min(1, x)), up = (v: number) => a * ((v / a) ** 3 - (v / a) ** 4 / 2); return (t < a ? up(t) : t > 1 - a ? 1 - a - up(1 - t) : t - a / 2) / (1 - a); };
 /** Starts and stops without any jolt. */
 const soft = (x: number) => { const t = Math.max(0, Math.min(1, x)); return t * t * t * (t * (6 * t - 15) + 10); };
 /** Where the picture is: how large everything is drawn, the point it is drawn around, and the frame (height, width, depth, and the size of a dot as a logarithm). */
@@ -56,7 +56,7 @@ export class Closer {
   private uni: ReturnType<typeof closerUni>; private pick: (p: Part) => void;
   constructor(rig: THREE.Object3D, uniforms: Record<string, { value: unknown }>, uni: ReturnType<typeof closerUni>, shader: { vertexShader: string; fragmentShader: string }, inside: THREE.ShaderMaterialParameters, beside: HTMLElement, pick: (p: Part) => void) {
     this.pick = pick;
-    this.uni = uni; uni.uApart.value = this.burst.now; uni.uSwell.value = this.burst.swell; uni.uTumble.value = this.burst.tumble;
+    this.uni = uni; uni.uApart.value = this.burst.now; uni.uMids.value = this.burst.mids; uni.uTumble.value = this.burst.tumble;
     this.detail = new THREE.Points(new THREE.BufferGeometry(), new THREE.ShaderMaterial({ ...shader, uniforms: { ...uniforms, uSelf: { value: 1 } }, transparent: true, depthWrite: false }));
     this.core = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.ShaderMaterial({ ...inside, uniforms: uniforms as Record<string, THREE.IUniform> }));
     this.detail.renderOrder = 1; this.core.renderOrder = -1;
@@ -164,6 +164,8 @@ export class Closer {
   yield() { if (!this.detail.userData.on) return null; const g = this.detail.geometry; this.detail.geometry = new THREE.BufferGeometry(); this.detail.userData.on = false; return { geometry: g, turn: this.detail.quaternion.clone(), at: this.detail.position.clone() }; }
   /** The specks of the open part and the place each one belongs to, once it is there. */
   get skin() { const it = this.part && this.goal === this.part && this.detail.visible ? this.known.get(this.part.zone) : null; return it ? { pos: it.made.pos, n: it.made.n, near: it.near, at: this.detail.matrixWorld } : null; }
+  /** The fine picture of a part, if it has been worked out for this body. */
+  fine(zone: number, body: Body) { return this.knownOf === body ? this.known.get(zone) ?? null : null; }
   sizeOf(p: Part) { return SIZE / Math.max(p.tall, p.wide * 0.82); }
   get scale() { return this.part ? this.sizeOf(this.part) : 1; }
   get face() { const p = this.goal; return p ? Closer.front(p) : null; }
@@ -189,7 +191,7 @@ export class Closer {
     u.uDetail.value = now && this.detail.userData.on ? ease((k - 0.15) / 0.5) * ease(this.late = Math.min(1, this.late + dt * 3)) : 0; u.uTwBy.value = by; if (!now) u.uPart.value = -9;
     u.uHotPart.value = !now && this.hot !== null ? this.hot : -9;
     this.detail.visible = u.uDetail.value > 0.004; this.core.visible = !!now && this.core.userData.on && k > 0.05 && body.visible;
-    for (const o of [this.detail, this.core]) { o.position.set(0, 0, 0); this.twist(o); if (now) { const a = this.burst.of(now.zone, 0, 0, 0); o.scale.setScalar(1 + this.burst.swell[now.zone].w); o.position.x += a[0]; o.position.y += a[1]; o.position.z += a[2]; } }
+    for (const o of [this.detail, this.core]) { o.position.set(0, 0, 0); this.twist(o); if (now) { const a = this.burst.of(now.zone, 0, 0, 0); o.position.x += a[0]; o.position.y += a[1]; o.position.z += a[2]; } }
     // What gives the rest of the body its depth would hide a part from behind once that is gone.
     const own = now && k > 0.05 ? cores?.filter((c) => c.zone === now.zone) ?? [] : null;
     body.geometry.setDrawRange(own ? own[0]?.from ?? 0 : 0, own ? (this.core.userData.on ? 0 : own.reduce((s, c) => s + c.to - c.from, 0)) : Infinity);
@@ -255,7 +257,7 @@ export class Closer {
     if (this.burst.clock > 0 && !small) { if ((this.lookAgain -= dt) < 0) { this.lookAgain = 0.4; const key = this.names.parentElement?.querySelector<HTMLElement>(".key"), r = key?.getBoundingClientRect(); this.low = r && r.width ? r.top - this.names.getBoundingClientRect().top : Infinity; } } else { this.low = Infinity; this.lookAgain = 0; }
     for (const goal of [1, -1]) {
       const list = this.tags.filter((t) => t.goal === goal).map((t) => { const p = t.part, side = (RIGHT.has(p.key) ? 1 : -1) * p.wide * (HALVES[p.key] ?? 0), w = p.twist, up = p.tall * (LIFTS[p.key] ?? 0), m = w ? spin([p.mid[0] - w.at[0], p.mid[1] - w.at[1], p.mid[2] - w.at[2]], w.dir, -w.by).map((v, c) => v + w.at[c]) : p.mid, o = this.burst.of(p.zone, m[0] + side, m[1] + up, m[2]), [x, y] = spot(m[0] + side + o[0], m[1] + up + o[1], m[2] + o[2]);
-        if (small && this.burst.room > 0) { const [a, b] = SPOTS[p.key] ?? [0, -1.06], big = 1 + this.burst.swell[p.zone].w, q = this.burst.of(p.zone, m[0], m[1], m[2]), broad = (p.key === "legs" || p.key === "skull" ? 0.36 : p.wide / 2) * big, [ax, ay] = spot(m[0] + (p.key === "arms" ? side : 0) + (p.key === "arms" ? this.burst.of(p.zone, 1, m[1], m[2])[0] : q[0]) + a * broad, m[1] + q[1] + (b * p.tall * big) / 2, m[2] + q[2]); t.ax = ax; t.ay = ay - Math.sign(b) * (Math.abs(b) > 1 ? 7 : 0); }
+        if (small && this.burst.room > 0) { const [a, b] = SPOTS[p.key] ?? [0, -1.06], q = this.burst.of(p.zone, m[0], m[1], m[2]), broad = p.key === "legs" || p.key === "skull" ? 0.36 : p.wide / 2, [ax, ay] = spot(m[0] + (p.key === "arms" ? side : 0) + (p.key === "arms" ? this.burst.of(p.zone, 1, m[1], m[2])[0] : q[0]) + a * broad, m[1] + q[1] + (b * p.tall) / 2, m[2] + q[2]); t.ax = ax; t.ay = ay - Math.sign(b) * (Math.abs(b) > 1 ? 7 : 0); }
         return { t, x, y, to: y }; }).sort((a, b) => a.y - b.y);
       // Names that would touch push each other apart evenly.
       for (let r = 0; r < 60; r++) { let moved = 0; for (let i = 1; i < list.length; i++) { const less = gap - (list[i].to - list[i - 1].to); if (less > 0.05) { list[i].to += less / 2; list[i - 1].to -= less / 2; moved++; } } if (!moved) break; }

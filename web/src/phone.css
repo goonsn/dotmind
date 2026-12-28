@@ -162,3 +162,4 @@
 .phone .afloat .solid { min-height: 44px; }
 /* After a tap a phone keeps the look of pointing at it, and this button stays where it is. */
 .phone .stage .heading .burst:hover { background: none; color: var(--ink); }
+.phone .checking { width: min(420px, 94%); padding-top: env(safe-area-inset-top); padding-bottom: var(--foot); z-index: 47; }

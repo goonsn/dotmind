@@ -25,6 +25,10 @@ test("taken apart, no part covers another", () => {
   for (const set of cells.values()) for (const p of set) { own.set(p, (own.get(p) ?? 0) + 1); for (const q of set) if (p < q) both.set(`${p} ${q}`, (both.get(`${p} ${q}`) ?? 0) + 1); }
   for (const [k, n] of both) { const [p, q] = k.split(" ").map(Number); assert.ok(n / Math.min(own.get(p)!, own.get(q)!) < 0.05, `${PARTS[p].key} and ${PARTS[q].key}: ${n}`); }
 });
+test("taken apart, everything keeps its true size, so the heart out there still fits in the ribs", () => {
+  const b = open(), far = (zone: number, p: number[], q: number[]) => { const o = b.of(zone, p[0], p[1], p[2]), u = b.of(zone, q[0], q[1], q[2]); return Math.hypot(...p.map((v, k) => v + o[k] - q[k] - u[k])); };
+  PARTS.forEach((p, z) => assert.ok(Math.abs(far(z, [0.1, 0.9, 0.05], [0.3, 1.4, -0.1]) - Math.hypot(0.2, 0.5, 0.15)) < 1e-9, p.key));
+});
 test("putting it together again brings every part back to its place, also from halfway", () => {
   const b = new Burst(); b.settleIn(body.parts!); b.on = true; for (let i = 0; i < 40; i++) b.step(1 / 60, false, true, -1);
   assert.ok(b.clock > 0.2 && b.clock < 0.6); b.on = false; for (let i = 0; i < 110; i++) b.step(1 / 60, false, true, -1);

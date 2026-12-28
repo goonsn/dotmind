@@ -31,6 +31,10 @@ export interface ReviewItem {
   /** Changed again since, so undoing it would lose something newer. */
   later: boolean;
 }
+/** A note that was checked against newer words, and what would become of it. Nothing is written until the person says it looks right. */
+export interface Check { id: number; title: string; folderId: number | null; holds: boolean; before: NoteLine[]; after: NoteLine[]; by: string; updated: number }
+/** `total` is how many there will be, and `working` says more are on their way. */
+export interface Checks { items: Check[]; total: number; working: boolean }
 export interface NoteLine {
   text: string;
   cites: number[];

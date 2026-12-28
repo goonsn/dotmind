@@ -20,7 +20,7 @@ export function record({ store: mine, wire, air, name, id, send, hand }: Options
   const out = () => { if (onSample) { mine.setSetting("sample", "off"); onSample = false; here.reset(); } };
   let sample: Store | null = null, onSample = mine.setting("sample") === "on";
   const store = () => (onSample ? (sample ??= (() => { const s = new Store(":memory:"); fillSample(s); return s; })()) : mine);
-  const here = core({ store, mine, send: tell, keep: (path, body, run) => (onSample ? run() : copy.keep(path, body, run)) });
+  const here = core({ store, mine, holds: true, send: tell, keep: (path, body, run) => (onSample ? run() : copy.keep(path, body, run)) });
   function tell(type: string, data: unknown) {
     send(type, data);
     if (type === "changed" && !onSample) main.soon();
@@ -78,8 +78,9 @@ export function record({ store: mine, wire, air, name, id, send, hand }: Options
         for (const { n, type, data } of got.events) {
           after = n;
           // What the answer changed has to be here before the window shows it.
-          if (type === "change" || type === "review" || (type === "view" && data.wrote) || data.done) await main.sync(true).catch(() => {});
+          if (type === "change" || type === "review" || type === "checks" || (type === "view" && data.wrote) || data.done) await main.sync(true).catch(() => {});
           if (type === "wear") { here.wear(data.look, data.sight); continue; }
+          if (type === "checks") here.held(data.items);
           if (type === "view") here.look(data.view, data.view.entry);
           if (type === "chat" && data.done) { on = false; continue; }
           if (type !== "working") send(type, data);
