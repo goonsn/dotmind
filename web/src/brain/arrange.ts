@@ -25,7 +25,7 @@ export interface Arrangement {
   /** Corners of triangles that hide what is behind them, for solids that are not round. */
   solid: number[];
   /** Fine coloured grain that fills the shapes: a point, the way its face looks (or nothing), and the entry whose colour it takes (-1 rising, -2 falling, -3 ink). */
-  grain: number[]; grainFace: number[]; grainOf: number[];
+  grain: number[] | Float32Array; grainFace: number[] | Float32Array; grainOf: number[] | Int32Array;
   /** How it first stands, turned and tipped. */
   face: [number, number];
   /** Good from every side, so it can keep turning by itself. A chart stands still until it is turned. */
@@ -212,7 +212,7 @@ export class Board {
     const put = (p: At, l: number): At => [c[0] + p[0] * l, c[1] + p[1] * l, c[2] + p[2] * l];
     this.balls.push(...c, r * 0.955);
     for (const i of ids) { const p = tip(dir()); this.put(i, ...put(p, r * 1.015)); }
-    const m = Math.min(60000, Math.max(80, Math.round((12 * Math.PI * r * r) / (this.grit * (o.fine ?? 3) * 0.62) ** 2)));
+    const m = Math.min(60000, Math.max(80, Math.round((12 * Math.PI * r * r) / (this.grit * (o.fine ?? 2.5) * 0.62) ** 2)));
     const speck = (p: At, face: At, of: number) => { this.grain.push(...p); this.grainFace.push(...face); this.grainOf.push(of); };
     const g = globe(look, m);
     for (let j = 0; j < m; j++) {
@@ -227,18 +227,67 @@ export class Board {
       speck(put(tip([q * Math.cos(a), 0.012 * (rnd() - 0.5), q * Math.sin(a)]), r), [0, 0, 0], rnd() < 0.12 ? -3 : ids[j % n]);
     }
   }
-  /** A planet: sand all through it, thickest at the skin, with a pale core. */
-  planet(ids: number[], c: At, r: number, o: { fine?: number; core?: number; halo?: number } = {}) {
-    if (this.flat) return this.disc(ids, c, r);
-    const dir = (): At => { const y = 1 - 2 * this.rnd(), q = Math.sqrt(1 - y * y), a = this.rnd() * TAU; return [q * Math.cos(a), y, q * Math.sin(a)]; };
-    const spot = (l: number): At => { const p = dir(); return [c[0] + p[0] * l, c[1] + p[1] * l, c[2] + p[2] * l]; };
+  private way(): At { const y = 1 - 2 * this.rnd(), q = Math.sqrt(1 - y * y), a = this.rnd() * TAU; return [q * Math.cos(a), y, q * Math.sin(a)]; }
+  private many(area: number, fine: number, most: number) { return Math.min(most, Math.max(24, Math.round(area / (this.grit * fine * 0.62) ** 2))); }
+  private speck(p: At, face: At, of: number) { this.grain.push(p[0], p[1], p[2]); this.grainFace.push(face[0], face[1], face[2]); this.grainOf.push(of); }
+  /** A small solid ball in the light, with faint clouds in its skin. */
+  pearl(ids: number[], c: At, r: number) {
     const n = ids.length; if (!n) return;
-    for (const i of ids) this.put(i, ...spot(r * Math.cbrt(0.25 + 0.75 * this.rnd())));
-    const m = Math.min(30000, Math.max(30, Math.round((4.2 * Math.PI * r * r) / (this.grit * (o.fine ?? 4.2) * 0.62) ** 2)));
-    const add = (p: At, of: number) => { this.grain.push(...p); this.grainFace.push(0, 0, 0); this.grainOf.push(of); };
-    for (let j = 0; j < m; j++) add(spot(r * Math.cbrt(this.rnd()) * (this.rnd() < 0.05 ? 1.06 : 1)), ids[j % n]);
-    for (let j = 0; j < m * 0.5 * (o.core ?? 0); j++) add(spot(r * 0.62 * Math.sqrt(this.rnd())), -3);
-    for (let j = 0; j < m * (o.halo ?? 0); j++) add(spot(r * (1 + 0.55 * this.rnd() ** 2.2)), ids[j % n]);
+    if (this.flat) return this.disc(ids, c, r);
+    const o = this.rnd() * 90, on = (p: At, l: number): At => [c[0] + p[0] * l, c[1] + p[1] * l, c[2] + p[2] * l];
+    this.balls.push(...c, r * 0.95);
+    for (const i of ids) this.put(i, ...on(this.way(), r * 1.015));
+    for (let j = this.many(4 * Math.PI * r * r, 1.25, 20000); j > 0; j--) { const p = this.way(); if (this.rnd() < 0.72 + 1.1 * noise(p[0] * 2.6 + o, p[1] * 2.6, p[2] * 2.6)) this.speck(on(p, r), [p[0] * 1.12, p[1] * 1.12, p[2] * 1.12], ids[j % n]); }
+  }
+  /** A star: thick with light in the middle and thinning out all round. */
+  star(ids: number[], c: At, r: number) {
+    const n = ids.length; if (!n) return;
+    if (this.flat) return this.disc(ids, c, r);
+    const on = (l: number): At => { const p = this.way(); return [c[0] + p[0] * l, c[1] + p[1] * l, c[2] + p[2] * l]; };
+    this.balls.push(...c, r * 0.9);
+    for (const i of ids) this.put(i, ...on(r * (1.01 + 0.5 * this.rnd() ** 5)));
+    const m = this.many(4 * Math.PI * r * r, 1.9, 26000);
+    for (let j = 0; j < m; j++) this.speck(on(r), [0, 0, 0], -3);
+    for (let j = 0; j < m * 0.55; j++) this.speck(on(r * (1 + 0.75 * this.rnd() ** 3.2)), [0, 0, 0], -3);
+  }
+  /** A ball with a piece cut out of it. The oldest entries lie at the core, and every layer round it is a later stretch. */
+  opened(ids: number[], c: At, r: number, seed = 0) {
+    const n = ids.length; if (!n) return;
+    if (this.flat) return this.disc(ids, c, r);
+    // The missing piece faces you, a little to the upper right, and never quite the same way.
+    const unit = (p: At): At => { const l = Math.hypot(...p); return [p[0] / l, p[1] / l, p[2] / l]; }, cross = (a: At, e: At): At => [a[1] * e[2] - a[2] * e[1], a[2] * e[0] - a[0] * e[2], a[0] * e[1] - a[1] * e[0]];
+    const out = unit([0.2 + 0.12 * Math.sin(seed * 2.4), 0.22 + 0.1 * Math.cos(seed * 1.7), 1]), side = unit(cross([0, 1, 0], out)), top = cross(out, side), roll = 0.52 + 0.24 * Math.sin(seed * 3.1);
+    const axis = [0, 1, 2].map((k): At => { const a = roll + (k * TAU) / 3, u = Math.cos(a) * Math.SQRT2, v = Math.sin(a) * Math.SQRT2; return unit([out[0] + side[0] * u + top[0] * v, out[1] + side[1] * u + top[1] * v, out[2] + side[2] * u + top[2] * v]); });
+    const dot = (a: At, e: At) => a[0] * e[0] + a[1] * e[1] + a[2] * e[2], gone = (p: At) => axis.every((a) => dot(p, a) > 0), on = (p: At, l: number): At => [c[0] + p[0] * l, c[1] + p[1] * l, c[2] + p[2] * l];
+    const skin = (): At => { let p = this.way(); while (gone(p)) p = this.way(); return p; };
+    // A spot on one of the three cut faces, `q` of the way from the core to the skin.
+    const cutAt = (k: number, q: number, lift = 0): At => { const a = this.rnd() * Math.PI / 2, u = axis[(k + 1) % 3], v = axis[(k + 2) % 3], w = axis[k], x = Math.cos(a) * q * r, y = Math.sin(a) * q * r; return [0, 1, 2].map((z) => c[z] + u[z] * x + v[z] * y + w[z] * lift) as At; };
+    const layers = Math.max(2, Math.min(5, Math.round(1 + Math.log10(n) * 1.5))), core = 0.34, edge = (k: number) => core + (1 - core) * Math.pow(k / layers, 0.85);
+    ids.forEach((i, k) => {
+      const f = (k + 0.5) / n;
+      if (f < 0.1) { this.put(i, ...on(this.way(), r * core * 1.03)); return; }
+      if (f > 0.55) { this.put(i, ...on(skin(), r * 1.015)); return; }
+      const t = ((f - 0.1) / 0.45) * layers, l = Math.floor(t); this.put(i, ...cutAt(k % 3, lerp(edge(l) + 0.02, edge(l + 1) - 0.02, Math.sqrt(t - l)), r * 0.012));
+    });
+    const hull = this.many(3.5 * Math.PI * r * r, 1.55, 42000), o = seed * 13.7;
+    // The skin is folded like bark: thick on the ridges, thin in the furrows.
+    for (let j = 0; j < hull; j++) { const p = skin(), bend = noise(p[0] * 1.7 + o, p[1] * 1.7, p[2] * 1.7), ridge = 1 - Math.abs(noise(p[0] * 4 + o + bend * 1.6, p[1] * 4 + bend, p[2] * 4)) * 2.6; if (this.rnd() < 0.42 + 0.75 * Math.max(0, ridge)) this.speck(on(p, r), [p[0] * 1.12, p[1] * 1.12, p[2] * 1.12], ids[Math.floor(n * (0.55 + 0.45 * this.rnd()))]); }
+    const flat = this.many(0.75 * Math.PI * r * r, 1.3, 32000);
+    for (let j = 0; j < flat; j++) {
+      const q = Math.sqrt(lerp(core * core, 1, this.rnd())); let l = 0; while (l < layers - 1 && q > edge(l + 1)) l++;
+      const into = (q - edge(l)) / (edge(l + 1) - edge(l)), rim = into > 0.88 || q > 0.965; if (!rim && this.rnd() > (l % 2 ? 0.3 : 0.95) * (0.5 + 0.5 * into)) continue;
+      const k = j % 3, a = axis[k]; this.speck(cutAt(k, q), [a[0] * 1.12, a[1] * 1.12, a[2] * 1.12], rim ? -3 : ids[Math.floor(n * 0.55 * ((l + this.rnd()) / layers))]);
+    }
+    this.balls.push(...c, r * core * 0.95);
+    // The core glows into the gap.
+    for (let j = this.many(4 * Math.PI * (r * core) ** 2, 1.4, 9000); j > 0; j--) { const p = this.way(); this.speck(on(p, r * core), [p[0] * 1.12, p[1] * 1.12, p[2] * 1.12], j % 5 < 2 ? ids[Math.floor(n * 0.1 * this.rnd())] : -3); if (j % 3 === 0 && gone(p)) this.speck(on(p, r * (core + 0.34 * this.rnd() ** 2.6)), [0, 0, 0], j % 2 ? -3 : ids[0]); }
+    // What hides the far side: the ball without its missing piece, and the three faces of the cut.
+    const S = 7, tri = (x: At, y: At, z: At) => this.solid.push(...x, ...y, ...z);
+    for (let m = 1; m < 8; m++) {
+      const [u, v, w] = axis.map((a, k): At => (m & (1 << k) ? [-a[0], -a[1], -a[2]] : a)), spot = (i: number, j: number): At => { const e = S - i - j; return on(unit([0, 1, 2].map((z) => u[z] * i + v[z] * j + w[z] * e) as At), r * 0.965); };
+      for (let i = 0; i < S; i++) for (let j = 0; j < S - i; j++) { tri(spot(i, j), spot(i + 1, j), spot(i, j + 1)); if (i + j < S - 1) tri(spot(i + 1, j), spot(i + 1, j + 1), spot(i, j + 1)); }
+    }
+    for (let k = 0; k < 3; k++) { const u = axis[(k + 1) % 3], v = axis[(k + 2) % 3], a = axis[k], at = (t: number): At => [0, 1, 2].map((z) => c[z] - a[z] * r * 0.012 + (u[z] * Math.cos(t) + v[z] * Math.sin(t)) * r * 0.965) as At, mid = on(a, -r * 0.012); for (let i = 0; i < 12; i++) tri(mid, at((i / 12) * Math.PI / 2), at(((i + 1) / 12) * Math.PI / 2)); }
   }
   /** A circle of entries, the oldest in the middle, wound outwards like the seeds of a sunflower. */
   disc(ids: number[], [x, y]: At, r: number) {
@@ -536,7 +585,7 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
   switch (s.kind) {
     case "grid": {
       // Short stretches are put together, so the towers stay stout.
-      const per = Math.ceil(B.length / 14), raw = cross(), c = raw.map((r) => Array.from({ length: Math.ceil(B.length / per) }, (_, k) => r.slice(k * per, (k + 1) * per).flat())), cols = c[0].length;
+      const per = Math.ceil(B.length / 18), raw = cross(), c = raw.map((r) => Array.from({ length: Math.ceil(B.length / per) }, (_, k) => r.slice(k * per, (k + 1) * per).flat())), cols = c[0].length;
       const cw = 2.0 / Math.max(8, cols), cd = Math.min(0.17, 1.8 / A.length), x0 = (-cw * cols) / 2, z0 = (-cd * A.length) / 2, y0 = -0.42, max = Math.max(...c.flat().map((x) => x.length), 1);
       let best = [0, 0];
       for (let k = 0; k <= cols; k++) b.seg([x0 + k * cw, y0, z0], [x0 + k * cw, y0, -z0], 0.13);
@@ -554,7 +603,7 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
       c[0].forEach((_, k) => { const g = B[k * per]; b.label(g.label, x0 + (k + 0.5) * cw, y0 - 5 * px, 0, { z: -z0 + 0.05, up: -1, kind: "soft", rank: 50 }); });
       const top = c[best[0]][best[1]].length;
       b.label(`${A[best[0]].label}, ${num(top)}`, x0 + (best[1] + 0.5) * cw, y0 + 1.04 + 8 * px, 0, { z: z0 + (best[0] + 0.5) * cd, up: 1, kind: "box", rank: 1e9 });
-      return done(`The tallest tower is ${A[best[0]].label}, ${per > 1 ? `from ${B[best[1] * per].label}` : B[best[1] * per].label}, with ${entries(top)}.`, [-0.62, 0.42]);
+      return done(`The tallest tower is ${A[best[0]].label}, ${per > 1 ? `from ${B[best[1] * per].label} to ${B[Math.min(B.length, (best[1] + 1) * per) - 1].label}` : B[best[1] * per].label}, with ${entries(top)}.`, [-0.62, 0.42]);
     }
     case "ribbon": {
       // One loose strip through space. It turns over as it goes, the way fresh pasta falls.
@@ -619,20 +668,31 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
       return done(`It runs clockwise from ${A[0].label}. ${top.label} is the fullest slice, with ${entries(top.ids.length)}, most of it ${topOf(c[A.indexOf(top)].map((ids, k) => ({ ...B[k], ids }))).label}.`, [-0.34, 0.44]);
     }
     case "spheres": {
-      // Every project is a planet. What belongs to none of them drifts between them as a pale cloud.
-      const loose = A.filter((g) => g.ids.every((i) => !d.folder[i])).flatMap((g) => g.ids), list = A.filter((g) => g.ids.some((i) => d.folder[i])).sort((x, y) => y.ids.length - x.ids.length), max = list[0]?.ids.length ?? 1, rnd = random(11);
-      const put: { g: Group; r: number; p: At }[] = [];
+      // Every project is a planet going round a pale sun, which is made of what belongs to none of them.
+      const loose = A.filter((g) => g.ids.every((i) => !d.folder[i])).flatMap((g) => g.ids), list = A.filter((g) => g.ids.some((i) => d.folder[i])).sort((x, y) => y.ids.length - x.ids.length), max = Math.max(list[0]?.ids.length ?? 1, loose.length), rnd = random(11);
+      const face: [number, number] = [-0.12, 0.68], [cy, sy, cp, sp] = [Math.cos(face[0]), Math.sin(face[0]), Math.cos(face[1]), Math.sin(face[1])], size = (n: number) => Math.max(0.04, 0.27 * Math.pow(n / max, 0.42)), wide = Math.max(0.8, Math.min(1.35, W / H));
+      // As they are first seen: across, up, and towards you.
+      const seen = ([x, y, z]: At): At => { const w = -x * sy + z * cy; return [x * cy + z * sy, y * cp - w * sp, y * sp + w * cp]; };
+      const put: { g: Group; r: number; p: At; q: number }[] = [], sun = loose.length ? size(loose.length) * 0.8 : 0;
       list.forEach((g, i) => {
-        const r = Math.max(0.035, 0.27 * Math.pow(g.ids.length / max, 0.42)); let best: At = [0, 0, 0], score = -Infinity;
-        // Big ones stand clear of each other on a wide ring, small ones settle wherever there is room.
-        for (let t = 0; t < 500; t++) { const a = rnd() * TAU, q = 0.55 + 0.5 * rnd(), p: At = [1.12 * q * Math.cos(a), 0.74 * q * Math.sin(a), (rnd() - 0.5) * 0.9], near = Math.min(...put.map((o) => Math.hypot(o.p[0] - p[0], o.p[1] - p[1], (o.p[2] - p[2]) * 0.35) - o.r - r), 0.8), v = Math.min(near, i < 4 ? 0.8 : 0.16 + rnd() * 0.2) - (i < 4 ? 0.3 * Math.abs(p[2]) : 0); if (v > score) { score = v; best = p; } }
-        put.push({ g, r, p: best });
+        const r = size(g.ids.length); let best: At = [0, 0, 0], way = 0, score = -Infinity;
+        if (i || sun) for (let t = 0; t < 700; t++) {
+          const a = rnd() * TAU, q = (sun || put[0]?.r || 0) + r + 0.12 + rnd() * (0.5 + 0.75 * Math.min(1, list.length / 8)), p: At = [q * wide * Math.cos(a), 0.05 * (rnd() - 0.5), q * wide * Math.sin(a)], o = seen(p);
+          // The names hang underneath, so there is more room to keep above and below.
+          const near = Math.min(Math.hypot(o[0], o[1]) - sun - r - 0.03, ...put.map((u) => { const v = seen(u.p); return Math.hypot(v[0] - o[0], (v[1] - o[1]) * 0.8) - u.r - r - 0.02; })), clear = Math.min(1, ...put.map((u) => Math.abs(u.q - q) / 0.07));
+          const v = Math.min(near, 0.13) * 6 - 0.3 * q + 0.1 * clear; if (v > score) { score = v; best = p; way = q; }
+        }
+        put.push({ g, r, p: best, q: way });
       });
-      for (const [i, { g, r, p }] of put.entries()) { b.world(g.ids, p, r, [3, 1, 2, 0, 4, 5, 7, 6][i % 8]); b.label(name(g), p[0], p[1] - r - 7 * px, 0, { z: p[2], up: -1, rank: g.ids.length, ids: g.ids }); }
-      const g3 = () => (rnd() + rnd() + rnd() + rnd() - 2) * 0.75, cloud = (): At => { if (rnd() < 0.5) return [-0.04 + g3() * 0.36, 0.16 + g3() * 0.34, g3() * 0.36]; const t = rnd(); return [lerp(-0.04, 0.24, t * t) + g3() * lerp(0.36, 0.2, t), lerp(0.1, -0.95, t) + g3() * 0.1, g3() * lerp(0.36, 0.2, t)]; };
-      loose.forEach((i) => b.put(i, ...cloud())); if (!s.flat) for (let j = 0; j < 9000; j++) { b.grain.push(...cloud()); b.grainFace.push(0, 0, 0); b.grainOf.push(-3); }
-      if (loose.length) b.label("Unsorted", -0.04, 0.16, 0, { kind: "soft", rank: 1e6, ids: loose });
-      return done(`${list[0]?.label ?? "Nothing"} is the biggest planet, with ${entries(max)}, ${share(max, total)} of what is shown.${loose.length ? ` ${entries(loose.length)} drift between them.` : ""}`, [-0.12, 0.14]);
+      // Drawn flat it is the same sky, as it is first seen.
+      const lie = (p: At): At => { if (!s.flat) return p; const o = seen(p); return [o[0], o[1], 0]; };
+      for (const [i, { g, r, p: far, q }] of put.entries()) {
+        const p = lie(far);
+        b.world(g.ids, p, r, [3, 0, 2, 1, 4, 5, 7, 6][i % 8]); b.label(name(g), p[0], p[1] - r - 7 * px, 0, { z: p[2], up: -1, rank: g.ids.length, ids: g.ids });
+        if (q) b.trail((t) => lie([q * wide * Math.cos(t * TAU), 0, q * wide * Math.sin(t * TAU)]), 150, 0.13);
+      }
+      if (loose.length) { b.star(loose, [0, 0, 0], sun); b.label("Unsorted", 0, -sun - 7 * px, 0, { up: -1, kind: "soft", rank: loose.length, ids: loose }); }
+      return done(`${list[0]?.label ?? "Nothing"} is the biggest planet, with ${entries(list[0]?.ids.length ?? 0)}, ${share(list[0]?.ids.length ?? 0, total)} of what is shown.${loose.length ? ` The sun in the middle is ${entries(loose.length)} without a project.` : ""}`, face);
     }
     case "shells": {
       // Balls that float as high as they matter: the biggest at the top, the smallest near the ground, and no two in a line.
@@ -662,9 +722,9 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
         }
         return "";
       };
-      A.forEach((g, i) => { const z = (rnd() - 0.5) * 0.42, text = named(g, i); b.planet(g.ids, [at[i][0], at[i][1], z], r[i], { fine: 2.9, halo: 0.02 }); if (text) b.label(text, at[i][0], at[i][1] - r[i] - 5 * px, 0, { z, up: -1, kind: r[i] > 0.09 ? "" : "soft", rank: g.ids.length, ids: g.ids }); });
+      A.forEach((g, i) => { const z = (rnd() - 0.5) * 0.42, text = named(g, i); b.opened(g.ids, [at[i][0], at[i][1], z], r[i], i); if (text) b.label(text, at[i][0], at[i][1] - r[i] - 5 * px, 0, { z, up: -1, kind: r[i] > 0.09 ? "" : "soft", rank: g.ids.length, ids: g.ids }); });
       const top = topOf(A), low = A.reduce((m, g) => (g.ids.length < m.ids.length ? g : m), A[0]);
-      return done(n < 2 ? `${top.label} is all there is, with ${entries(max)}.` : `The higher it floats, the more is in it. ${top.label} is on top with ${entries(max)}, and ${low.label} is lowest with ${num(low.ids.length)}.`, [-0.1, 0.03]);
+      return done(n < 2 ? `${top.label} is all there is, with ${entries(max)}.` : `The higher it floats, the more is in it, and the oldest lies at the core. ${top.label} is on top with ${entries(max)}, and ${low.label} is lowest with ${num(low.ids.length)}.`, [-0.1, 0.03]);
     }
     case "galaxy": {
       // It began in the middle and grew outwards. Every project is a lane of stars in one of the arms.
@@ -755,19 +815,20 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
       const c = cross(); let list = c.flatMap((r, i) => r.map((ids, k) => ({ label: `${A[i].label.replace("Week of ", "").replace(/ \d{4}$/, "")}, ${B[k].label}`, ids }))).filter((g) => g.ids.length).sort((x, y) => y.ids.length - x.ids.length);
       if (list.length > 160) list = [...list.slice(0, 159), { label: `${list.length - 159} smaller`, ids: list.slice(159).flatMap((g) => g.ids) }];
       const at = pack(list.map((g) => 0.5 + Math.pow(g.ids.length, 0.52)), 2.35, 1.5, (r) => 0.034 + r * 0.24);
-      at.forEach((q, i) => { const g = list[i], z = 0.5 * Math.sqrt(Math.max(0, 1 - (q.x / 1.25) ** 2 - (q.y / 0.85) ** 2)) - 0.2; b.planet(g.ids, [q.x, q.y, z], q.r, { fine: 3, halo: 0.02 }); if (i < 9) b.label(cut(g.label, 34), q.x, q.y - q.r - 4 * px, 0, { z, up: -1, kind: "box", rank: g.ids.length, ids: g.ids }); });
+      at.forEach((q, i) => { const g = list[i], z = 0.5 * Math.sqrt(Math.max(0, 1 - (q.x / 1.25) ** 2 - (q.y / 0.85) ** 2)) - 0.2; b.pearl(g.ids, [q.x, q.y, z], q.r); if (i < 9) b.label(cut(g.label, 34), q.x, q.y - q.r - 4 * px, 0, { z, up: -1, kind: "box", rank: g.ids.length, ids: g.ids }); });
       return done(`The biggest is ${list[0].label}, with ${entries(list[0].ids.length)}. ${some(list.length, "cluster")} in all.`, [-0.1, 0.1]);
     }
     case "folders": {
-      // A map of what holds what. Panes you touched lately float closer.
+      // A map of what holds what. Blocks stand out further the later they are.
       const c = cross(), big = boxes(A.map((g) => Math.pow(g.ids.length, 0.72)), -1.12, -0.8, 2.24, 1.6), g0 = 8 * px, head = 17 * px;
       A.forEach((g, i) => {
         const q = big[i], z = 0.5 * ((d.ts[g.ids[g.ids.length - 1]] - t0) / (t1 - t0 || 1)) ** 2 - 0.25, x = q.x + g0, y = q.y + g0, w = q.w - 2 * g0, h = q.h - 2 * g0 - head;
-        b.label(name(g), x, y + h + head / 2 + 1 * px, 1, { z: z + 0.05, rank: 1000 + g.ids.length, ids: g.ids });
+        b.label(name(g), x, y + h + head / 2 + 1 * px, 1, { z: z + 0.05, out: 0, rank: 1000 + g.ids.length, ids: g.ids });
         const inner = boxes(c[i].map((l) => (l.length ? Math.pow(l.length, 0.8) + 0.4 : 0)), x, y, w, h);
-        c[i].forEach((ids, k) => { if (!ids.length) return; const o = inner[k], m = 2.5 * px, room = o.w > 70 * px && o.h > 42 * px, t = room ? 13 * px : 0, area = (o.w - 2 * m) * (o.h - 2 * m - t); if (room) b.label(B[k].label.replace("Week of ", "").replace(/ \d{4}$/, ""), o.x + m, o.y + o.h - 6 * px, 1, { z: z + 0.05, kind: "soft", rank: ids.length, ids }); if (s.flat) b.frame(o.x, o.y, o.w, o.h, 0.4); b.fill(ids, area, (u, v) => [o.x + m + v * (o.w - 2 * m), o.y + m + u * (o.h - 2 * m - t), z + 0.05], { fine: Math.max(2.8, Math.min(5.4, Math.sqrt(area / (px * px * ids.length)) * 0.32)) }); });
+        const last = Math.max(1, ...c[i].map((l, k) => (l.length ? k : 0)));
+        c[i].forEach((ids, k) => { if (!ids.length) return; const o = inner[k], front = z + (s.flat ? 0 : 0.03 + 0.17 * (k / last)), m = 2.5 * px, room = o.w > 70 * px && o.h > 42 * px, t = room ? 13 * px : 0, area = (o.w - 2 * m) * (o.h - 2 * m - t); if (room) b.label(B[k].label.replace("Week of ", "").replace(/ \d{4}$/, ""), o.x + m, o.y + o.h - 6 * px, 1, { z: front, out: 0.012, kind: "soft", rank: ids.length, ids }); if (s.flat) b.frame(o.x, o.y, o.w, o.h, 0.4); if (!s.flat) { b.thick = (front + 0.42) / 2; b.mid = (front - 0.42) / 2; } b.fill(ids, area, (u, v) => [o.x + m + v * (o.w - 2 * m), o.y + m + u * (o.h - 2 * m - (s.flat ? t : 0)), 0], { fine: s.flat ? Math.max(2.8, Math.min(5.4, Math.sqrt(area / (px * px * ids.length)) * 0.32)) : 1.9 }); b.thick = 0; if (!s.flat) { b.mid = front + 0.003; b.frame(o.x + m, o.y + m, o.w - 2 * m, o.h - 2 * m, 0.42, A[i].color ?? "ink"); } b.mid = 0; });
       });
-      return done(`${some(A.length, "folder")}, each with its own stretches of time inside. ${topOf(A).label} is the biggest, with ${share(topOf(A).ids.length, total)} of everything. The ones you touched last float closest.`, [-0.3, 0.16]);
+      return done(`${some(A.length, "folder")}, each with its own stretches of time inside. ${topOf(A).label} is the biggest, with ${share(topOf(A).ids.length, total)} of everything. The ones you touched last stand out the furthest.`, [-0.3, 0.16]);
     }
     // ---- answers ----
     case "stream": {

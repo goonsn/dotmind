@@ -1,5 +1,5 @@
 import { BodyIcon, KindIcon } from "./kind-icons.tsx";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { calledIn, groupNames, homeOf } from "../../shared/groups.ts";
 import { BODIES, PULSING, type BodyName, type DotForm, FORMS, type Look, ONES, RANGES, THEMES, inkOn, LINKS, type LinkStyle } from "../../shared/look.ts";
 import { REAL, SCANNED } from "./brain/scans.ts";
@@ -8,6 +8,7 @@ import { DIMS, KINDS, type KindName, type Order, type Sight, type Tint, kindOf }
 import type { Dim } from "../../shared/types.ts";
 import { axesOf, tinting, valuesOf } from "./brain/arrange.ts";
 import { PHONE } from "./device.ts";
+import { ahead } from "./past.ts";
 import { Choices, Choose, Colour, Slide, Toggle } from "./controls.tsx";
 import { Dot } from "./ui.tsx";
 import { api, fail, filterBy, get, matcher, num, resetView, set, setBig, setGroup, setLook, setSight, useApp, useGroups } from "./store.ts";
@@ -107,20 +108,21 @@ function DataColours() {
 
 /** The parts of the body, and what belongs to the one that is showing. */
 function Anatomy() {
-  const [at, setAt] = useState<BodyName | null>(null);
-  const look = useApp((a) => a.look), pulses = PULSING.includes(look.body), strings = !SCANNED.includes(look.body) || look.body === "liver";
+  const [at, setAt] = useState<BodyName | null>(null), rest = useRef(0);
+  const look = useApp((a) => a.look), hearts = look.body === "heart" || look.body === "grown", pulses = PULSING.includes(look.body) && !(look.body === "heart" && look.heartbeat), strings = !SCANNED.includes(look.body) || look.body === "liver";
   return (
     <>
       <h3 className="named">Forms<span>{BODIES[at ?? look.body]}</span></h3>
       <div className="choices kinds shapes" role="group" aria-label="Forms" onMouseLeave={() => setAt(null)}>
-        {(Object.entries(BODIES) as [BodyName, string][]).map(([k, name]) => <button key={k} title={name} aria-label={name} aria-pressed={k === look.body} onMouseEnter={() => setAt(k)} onFocus={() => setAt(k)} onBlur={() => setAt(null)} onClick={() => { setLook({ body: k, ...(["nerves", "spine", "eye", "lungs"].includes(k) && { limit: true }) }); setSight({ mix: 0 }); set({ picked: get().picked + 1 }); }}><BodyIcon of={k} /></button>)}
+        {(Object.entries(BODIES) as [BodyName, string][]).map(([k, name]) => <button key={k} title={name} aria-label={name} aria-pressed={k === look.body} onPointerEnter={() => { setAt(k); rest.current = window.setTimeout(() => ahead.of?.(k), 70); }} onPointerLeave={() => clearTimeout(rest.current)} onFocus={() => setAt(k)} onBlur={() => setAt(null)} onClick={() => { setLook({ body: k, ...(["nerves", "spine", "eye", "lungs"].includes(k) && { limit: true }) }); setSight({ mix: 0 }); set({ picked: get().picked + 1 }); }}><BodyIcon of={k} /></button>)}
       </div>
       {look.body === "brain" && <><div style={{ height: 6 }} /><Toggle label="Brain stem" on={look.stem} set={(stem) => setLook({ stem })} /></>}
       {look.body === "nerves" && <><div style={{ height: 6 }} /><Toggle label="Notes all over the back" on={look.back} set={(back) => setLook({ back })} /></>}
-      {look.body === "grown" && <><div style={{ height: 6 }} /><Toggle label="Whole body now" on={look.whole} set={(whole) => setLook({ whole })} /><p className="small">{look.whole ? "Every bone and organ holds some of your notes. Click one to go in." : "Chats fill the brain. Notes and files fill the stem and the spine. When one is full, a skeleton grows around them, and then its organs."}</p></>}
+      {look.body === "grown" && <><div style={{ height: 6 }} /><Toggle label="Whole body now" on={look.whole} set={(whole) => setLook({ whole })} /><p className="small">{look.whole ? "Every bone and organ holds some of your notes. Click one to go in, or zoom in to open single notes." : "Chats fill the brain. Notes and files fill the stem and the spine. When one is full, a skeleton grows around them, and then its organs."}</p></>}
       {(look.body === "grown" || REAL.includes(look.body)) && <p className="small" style={{ marginTop: 10 }}>Made from BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International.</p>}
       {look.body !== "brain" && (
         <>
+          {hearts && <><h3>Heart</h3><Toggle label="Real heartbeat" on={look.heartbeat} set={(heartbeat) => setLook({ heartbeat })} />{look.heartbeat && <Knob label="Beats a minute" k="heartRate" show={String(Math.round(look.heartRate))} />}</>}
           <h3>{pulses ? "Nerves" : "Detail"}</h3>
           {pulses && <Toggle label="Pulses" on={look.pulse} set={(pulse) => setLook({ pulse })} />}
           {pulses && look.pulse && <Knob label="Pulse speed" k="pulseSpeed" />}

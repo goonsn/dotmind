@@ -62,7 +62,7 @@ test("every graph places every entry inside the page", () => {
 
 test("a flat line graph lies exactly over the dots that fill it", () => {
   for (const size of [room, { ...room, w: room.w * 0.35 }]) {
-    const a = arrange(data, folders, { ...SIGHT, on: true, kind: "candles", flat: true }, null, size), line: number[] = [], fill = a.grain.filter((_, i) => i % 3 === 0);
+    const a = arrange(data, folders, { ...SIGHT, on: true, kind: "candles", flat: true }, null, size), line: number[] = [], fill = [...a.grain].filter((_, i) => i % 3 === 0);
     a.inks.forEach((k, i) => { if (k === "up" || k === "down") line.push(a.lines[i * 6], a.lines[i * 6 + 3]); });
     const span = (l: number[]) => l.reduce(([p, q], v) => [Math.min(p, v), Math.max(q, v)], [9, -9]), [l0, l1] = span(line), [f0, f1] = span(fill);
     assert.ok(fill.length > 100 && Math.abs(l0 - f0) < 0.01 && Math.abs(l1 - f1) < 0.01, `line ${l0} to ${l1}, dots ${f0} to ${f1}`);

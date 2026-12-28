@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { tinting } from "./brain/arrange.ts";
 import { type Air, BrainScene } from "./brain/scene.ts";
 import { BODIES, type BodyName } from "../../shared/look.ts";
@@ -9,7 +9,7 @@ import { FolderKey } from "./folder-key.tsx";
 import { HERE, PHONE } from "./device.ts";
 import { SearchButton } from "./phone.tsx";
 import { Cockpit, FlyButton } from "./fly.tsx";
-import { onPast, studio } from "./past.ts";
+import { ahead, onPast, studio } from "./past.ts";
 import { PastHeading, Studio, TimeMachine } from "./time-machine.tsx";
 import * as flight from "./flight.ts";
 import { api, count, detect, fail, filterBy, folderOf, get, go, importVault, isFiltered, matcher, num, onLit, open, set, useApp, useGroups } from "./store.ts";
@@ -56,6 +56,9 @@ const ReadThem = () => { const s = useApp((a) => a.view.screen); return s === "t
 
 /** Keeps showing what it held when `still` began, and catches up once that ends. */
 function useHeld<T>(now: T, still: boolean) { const kept = useRef(now); if (!still) kept.current = now; return kept.current; }
+
+// Pointing at a dot redraws the stage. What lies around the picture has nothing to do with that.
+const Key = memo(FolderKey), Machine = memo(TimeMachine), Head = memo(Heading), Panel = memo(SightPanel), Menu = memo(ViewMenu), Sliders = memo(SlidersButton), Search = memo(SearchButton), Fly = memo(FlyButton), Walk = memo(Tour), Past = memo(PastHeading), Film = memo(Studio);
 
 /** On the way out to a table, or back from one. */
 export type Trip = "out" | "back" | null;
@@ -104,8 +107,8 @@ export function Stage({ awake, trip, landed }: { awake: boolean; trip: Trip; lan
     const off = onLit((ids) => s.pulse(ids));
     flight.brain.spots = () => s.spots(); flight.brain.away = (on) => s.away(on);
     const late = onPast((t, spark) => s.setUntil(t, spark));
-    studio.open = (r) => s.film(r);
-    return () => { off(); late(); studio.open = null; s.dispose(); scene.current = null; };
+    studio.open = (r) => s.film(r); ahead.of = (name) => s.prepare(name);
+    return () => { off(); late(); studio.open = null; ahead.of = null; s.dispose(); scene.current = null; };
   }, []);
   const seen = awake || trip === "out";
   useEffect(() => { scene.current?.setAwake(seen); if (!awake) { setHover(null); setWay(null); } }, [awake, seen]);
@@ -123,7 +126,7 @@ export function Stage({ awake, trip, landed }: { awake: boolean; trip: Trip; lan
   const crowded = !!entry && size.w < 1080, [asked, setAsked] = useState(false), closed = shut || (crowded && !asked);
   useEffect(() => { if (!crowded) setAsked(false); }, [crowded]);
   const panel = sight.on && !closed, wide = size.w > 560, fold = !PHONE && size.w < (menu ? 1000 : 700);
-  useEffect(() => { scene.current?.setEdges(PHONE ? { l: 14, r: 14, t: filter.part ? 138 : 78, b: entry ? size.h * 0.6 + 8 : menu || panel ? size.h * 0.56 + 8 : chat ? size.h * 0.67 : 136 } : flying ? { l: 0, r: entry && size.w > 760 ? 400 : 0, t: 0, b: 0 } : { l: !wide ? 24 : panel ? 304 : crowded || fold ? 24 : 258, r: entry && size.w > 760 ? 412 : menu && wide ? 306 : 42, t: 62, b: 96 }); }, [flying, panel, wide, fold, menu, crowded, !entry, size.w > 760, chat, size.h, PHONE && !!filter.part]);
+  useEffect(() => { scene.current?.setEdges(PHONE ? { l: 14, r: 14, t: filter.part ? 138 : 78, b: entry ? size.h * 0.6 + 8 : menu || panel ? size.h * 0.56 + 8 : chat ? size.h * 0.67 : 136 } : flying ? { l: 0, r: entry && size.w > 760 ? 400 : 0, t: 0, b: 0 } : { l: !wide ? 24 : panel ? 304 : crowded || fold ? 24 : 258, r: entry && size.w > 760 ? 412 : menu && wide ? 306 : 42, t: 62, b: 96, wall: panel }); }, [flying, panel, wide, fold, menu, crowded, !entry, size.w > 760, chat, size.h, PHONE && !!filter.part]);
 
   // Colours and counts matter to the layout, names only to labels.
   const big = useHeld(useGroups(), flying), full = big?.brain ?? brain, sets = big?.folders ?? folders;
@@ -136,16 +139,16 @@ export function Stage({ awake, trip, landed }: { awake: boolean; trip: Trip; lan
   const goal = flying ? Math.round(sight.mix) : sight.mix;
   useEffect(() => { scene.current?.fly(flying); if (flying) { setHover(null); setWay(null); } }, [flying]);
   const plan = JSON.stringify([sight.kind, sight.mode, sight.first, sight.firstOrder, sight.then, sight.thenOrder, sight.counts, sight.scatter, sight.flat, sight.unsorted, sight.keep, sight.merge, sight.split]);
-  useEffect(() => { scene.current?.setSight({ ...sight, mix: goal }, small ? null : matcher(brain, filter)); }, [plan, filter, data, shape]);
+  useEffect(() => { scene.current?.setSight({ ...sight, mix: goal }, small ? null : matcher(brain, filter), data); }, [plan, filter, data, shape]);
   useEffect(() => { scene.current?.setMix(goal); }, [goal]);
   useEffect(() => {
     const m = over !== null ? (i: number) => data.folder[i] === over : some ? (i: number) => some.has(i) : small ? null : matcher(brain, filter);
-    scene.current?.setLit(m && ((i) => (m(i) ? 1 : 0)));
+    scene.current?.setLit(m && ((i) => (m(i) ? 1 : 0)), data);
   }, [data, shape, paint, look.body, look.stem, look.back, look.whole, look.mixed && !look.names, tint, newest, even, filter, over, some]);
   // Only the growing body has parts to be close to. Any other shape is seen whole.
   const close = look.body === "grown" && goal < 0.5 && !flying && !past ? filter.part ?? null : null;
   useEffect(() => { if (!small) scene.current?.setPart(close); }, [close, small]);
-  useEffect(() => { if (filter.part && worn.body !== "grown") filterBy({}); }, [worn.body]);
+  useEffect(() => { if (filter.part && worn.body !== "grown") filterBy({}); }, [worn.body, filter.part]);
   const known = useMemo(() => new Map<number, number[]>(), [brain]);
   useEffect(() => {
     if (!entry) { scene.current?.select(null); return; }
@@ -172,7 +175,9 @@ export function Stage({ awake, trip, landed }: { awake: boolean; trip: Trip; lan
     }, rest === null ? 90 : 130);
     return () => { live = false; clearTimeout(t); };
   }, [rest, known]);
-  const onOver = useCallback((id: number | null) => setOver(id), []);
+  const onOver = useCallback((id: number | null) => setOver(id), []), step = useCallback((by: number) => scene.current?.next(by), []);
+  const flip = useCallback(() => (crowded && !shut ? setAsked((a) => !a) : set({ shut: !shut })), [crowded, shut]);
+  const answering = sight.on && closed && !crowded && goal > 0.5, answer = useMemo(() => answering && <Answer {...told} />, [answering, told]);
 
   const empty = !whole.ids.length;
   return (
@@ -181,21 +186,21 @@ export function Stage({ awake, trip, landed }: { awake: boolean; trip: Trip; lan
       <div className="ball-names" ref={labels} />
       <div className="ball-names parts" ref={called} />
       {broken && <p className="center soft">This window can't draw in 3D. The other views still work.</p>}
-      {!empty && <Studio />}
+      {!empty && <Film />}
       {empty ? <Welcome /> : flying ? <Cockpit hear={air} scene={() => scene.current} /> : filming ? null : (
         <>
-          {past ? <PastHeading /> : <Heading back={!!close || !!small} step={(by) => scene.current?.next(by)}>{sight.on && closed && !crowded && goal > 0.5 && <Answer {...told} />}</Heading>}
+          {past ? <Past /> : <Head back={!!close || !!small} step={step}>{answer}</Head>}
           {!brain.ids.length && <p className="center soft boxed"><span>No projects in this space yet. Choose them at the bottom of the menu.</span></p>}
-          <div className="under" inert={panel || crowded}><FolderKey onOver={onOver} fold={fold} /></div>
-          {sight.on && <SightPanel told={told} onOver={setSome} shut={closed} flip={() => (crowded && !shut ? setAsked(!asked) : set({ shut: !shut }))} />}
-          <TimeMachine />
+          <div className="under" inert={panel || crowded}><Key onOver={onOver} fold={fold} /></div>
+          {sight.on && <Panel told={told} onOver={setSome} shut={closed} flip={flip} />}
+          <Machine />
         </>
       )}
-      {!entry && !flying && !filming && <SlidersButton />}
-      {PHONE && !entry && !filming && <SearchButton />}
-      {!entry && !flying && !filming && !empty && !broken && !(sight.flat && sight.mix >= 0.5) && <FlyButton />}
-      {menu && !entry && !flying && !filming && <ViewMenu />}
-      {!flying && !filming && !menu && !panel && !(PHONE && (entry || chat)) && <Tour />}
+      {!entry && !flying && !filming && <Sliders />}
+      {PHONE && !entry && !filming && <Search />}
+      {!entry && !flying && !filming && !empty && !broken && !(sight.flat && sight.mix >= 0.5) && <Fly />}
+      {menu && !entry && !flying && !filming && <Menu />}
+      {!flying && !filming && !menu && !panel && !(PHONE && (entry || chat)) && <Walk />}
       {!flying && hover && hover.aim !== null && hover.aim !== entry && <PeekTip id={hover.aim} x={hover.x} y={hover.y} />}
       {way && !hover && <WayTip {...way} />}
     </section>

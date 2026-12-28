@@ -1,6 +1,6 @@
 import type { BodyName } from "../../../shared/look.ts";
 import { ARMS, BONES, BRAIN, BRAIN_AT, BRAIN_SIZE, canalAt, LAYER_PART, LEGS, LEFT_FOOT, LEFT_HAND, PARTS, type Place, RIBS, RIGHT_FOOT, RIGHT_HAND, SKULL, SPINE, toBody, toReal, turnBy, TWIST, type Twist, twisted } from "./anatomy.ts";
-import { add, ball, bent, type Body, len, lerp, Line, mixV, scatter, soft, sub, trunkOf, type V, Wires } from "./bodies.ts";
+import { add, ball, bent, type Body, keepWith, len, lerp, Line, mixV, scatter, soft, sub, trunkOf, type V, Wires } from "./bodies.ts";
 import { inks, scanOf } from "./scans.ts";
 import { brainCloud, noise, random } from "./shape.ts";
 
@@ -8,7 +8,7 @@ import { brainCloud, noise, random } from "./shape.ts";
 export interface Part { zone: number; key: string; name: string; mid: V; tall: number; wide: number; n: number; twist?: Twist }
 
 /** A phone draws fewer specks. */
-const PHONE_SPECKS = typeof window !== "undefined" && (!!window.dotmindPhone || localStorage.getItem("dotmind.phone") === "1") ? 62000 : 1e6;
+const PHONE_SPECKS = (typeof window !== "undefined" ? !!window.dotmindPhone || localStorage.getItem("dotmind.phone") === "1" : (globalThis as { name?: string }).name === "phone") ? 62000 : 1e6;
 
 export const FULL = { brain: PARTS[BRAIN].room, cord: PARTS[SPINE].room };
 /** What is built from the notes the brain and the spine have no room for, one step after the other. Left and right grow together. */
@@ -65,7 +65,7 @@ function layBones(): Specks[] {
   for (let i = 0; i < s.n; i += step) many[LAYER_PART[s.layer[i]]]++;
   const out = PARTS.map((_, z) => blank(z > SPINE && z <= SKULL ? many[z] : 0)), at = PARTS.map(() => 0);
   // The model's hiding surface doesn't know its bones, so every piece of it goes with the speck that lies closest.
-  const cell = 0.05, near = new Map<number, number[]>(), key = (x: number, y: number, z: number) => (Math.floor(x / cell) + 64) * 65536 + (Math.floor(y / cell) + 64) * 256 + Math.floor(z / cell) + 64;
+  const cell = 0.025, near = new Map<number, number[]>(), key = (x: number, y: number, z: number) => (Math.floor(x / cell) + 64) * 65536 + (Math.floor(y / cell) + 64) * 256 + Math.floor(z / cell) + 64;
   for (let i = 0; i < s.n; i += step) {
     const z = LAYER_PART[s.layer[i]], o = out[z], j = at[z]++, mm = toReal(BONES, [s.pos[i * 3], s.pos[i * 3 + 1], s.pos[i * 3 + 2]]);
     o.pos.set(toBody(mm, z === SKULL), j * 3); o.face.set([s.face[i * 3], s.face[i * 3 + 1], s.face[i * 3 + 2]], j * 3);
@@ -128,14 +128,19 @@ function strew(z: number, s: Specks, n: number, till: number) {
 const SHELL = [[0.72, 0.1, 0.1, 0], [0.55, 0.15, 0.12, 0], [0.35, 0.3, 0.22, 0.06], [0.1, 0.38, 0.28, 0.1], [-0.2, 0.41, 0.3, 0.1], [-0.5, 0.4, 0.28, 0.08], [-0.8, 0.36, 0.22, 0.05], [-1.1, 0.4, 0.22, 0.03], [-1.6, 0.4, 0.22, 0.03]];
 const shell = (y: number, a: number, k = 1): V => { const i = Math.max(1, SHELL.findIndex((q) => q[0] <= y)), [p, q] = [SHELL[i - 1], SHELL[i]], t = Math.min(1, Math.max(0, (p[0] - y) / (p[0] - q[0]))), at = (j: number) => lerp(p[j], q[j], t); return [at(1) * Math.sin(a) * k, y, at(3) - at(2) * Math.cos(a) * k]; };
 
-const cache = new Map<string, Body>();
+const cache = new Map<string, Body>(), keyOf = (many: number[], whole: boolean) => `${whole}:${many.join(":")}`;
+const store = (key: string, b: Body) => { cache.set(key, b); if (cache.size > 6) cache.delete(cache.keys().next().value!); };
+/** The body for so many chats and notes, if it has been made already. */
+export const grownKnown = (chats: number, notes: number, whole: boolean) => cache.get(keyOf(shares(chats, notes, whole).n, whole));
+/** Takes in a body that was made in another thread. */
+export function keepGrown(chats: number, notes: number, whole: boolean, m: Parameters<typeof keepWith>[0]) { store(keyOf(shares(chats, notes, whole).n, whole), m.body); keepWith(m); }
 /**
  * A body that grows with the record. Chats fill the brain and make it bigger. Notes fill the stem, then the spinal cord, which gets longer and
  * sends out nerves. What neither has room for builds a skeleton from the ribs to the skull, and then the organs inside it.
  * With `whole` every part is there from the start and the entries are shared out. Every dot is an entry.
  */
 export function grownBody(chats: number, notes: number, whole = false): Body {
-  const { n: many, till } = shares(chats, notes, whole), key = `${whole}:${many.join(":")}`, known = cache.get(key); if (known) return known;
+  const { n: many, till } = shares(chats, notes, whole), key = keyOf(many, whole), known = cache.get(key); if (known) return known;
   const inBrain = many[BRAIN], inCord = many[SPINE], inBack = many.reduce((s, k, z) => s + (z > SPINE ? k : 0), 0), n = inBrain + inCord + inBack, rnd = random(9), START = 0.5;
   // Every ten times as many make about the same step, so it already shows with a few and never runs out of room. A skull is made to measure.
   const cap = many[SKULL] ? soft(till[SKULL] * 1.5) : 0, size = lerp(lerp(0.6, 1.06, Math.min(1, Math.log1p(inBrain / 120) / Math.log1p(FULL.brain / 120))), 1, cap), K = lerp(0.37 * size, BRAIN_SIZE, cap);
@@ -227,8 +232,7 @@ export function grownBody(chats: number, notes: number, whole = false): Body {
   const crowd = Math.max(inBrain, inCord * 0.8, Math.min(inBack, 14000) * 0.5, 400);
   let reach = 0; for (const d of far) reach = Math.max(reach, d); for (let k = 0; k < fibres.n; k++) reach = Math.max(reach, fibres.m[k * 4 + 1]);
   const body: Body = { n, pos, shade, gap: Math.min(whole ? 0.021 : 1, (2.75 / Math.sqrt(crowd)) * 0.37 * 1.5), along: far, reach, strands: fibres, dust, core: hull.length ? hull : undefined, cores, trunk, lay, lie, mirror: 0, tall: high - low, wide: round * 2, deep: round, zone, parts, heart };
-  cache.set(key, body);
-  if (cache.size > 6) cache.delete(cache.keys().next().value!);
+  store(key, body);
   return body;
 }
 
@@ -248,11 +252,8 @@ export function* closeUpJob(part: Part, body: Body): Generator<void, CloseUp | n
     out.pos.set(place(s.pos[i * 3], s.pos[i * 3 + 1], s.pos[i * 3 + 2]), j * 3); out.face.set(way(s.face[i * 3], s.face[i * 3 + 1], s.face[i * 3 + 2]), j * 3);
     out.speck.set([0, 0.55 + 0.35 * rnd(), s.tone[i] * bright(i) * (rest ? 1.45 : 1)], j * 3); out.kind[j] = rnd() < 0.3 + 0.7 * tint(i) ? 3 : 2;
   }
-  // Hands and feet come with a piece of the next bones. Those fade away instead of ending at a cut.
-  if (part.zone >= LEFT_HAND && part.zone <= RIGHT_FOOT) {
-    const from = part.mid[1] + part.tall / 2; let top = from + 0.01; for (let j = 0; j < many; j++) top = Math.max(top, out.pos[j * 3 + 1]);
-    for (let j = 0; j < many; j++) out.speck[j * 3 + 2] *= 1 - soft(Math.max(0, Math.min(1, (out.pos[j * 3 + 1] - from) / (top - from) / 0.92)));
-  }
+  // A hand fills the window, so its forearm is gone before the top of it.
+  if (rest) { const from = part.mid[1] + part.tall / 2 - part.tall * 0.03; for (let j = 0; j < many; j++) out.speck[j * 3 + 2] *= 1 - soft((out.pos[j * 3 + 1] - from) / (part.tall * 0.2)); }
   if (s.core) { out.core = new Float32Array(s.core.length); for (let i = 0; i < s.core.length; i += 3) { if (i % 9000 === 8997) yield; out.core.set(place(s.core[i], s.core[i + 1], s.core[i + 2]), i); } }
   return out;
 }

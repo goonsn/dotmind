@@ -105,6 +105,10 @@ kbd { font: inherit; }
 .ball-names .soft { font-size: 12px; font-weight: 450; }
 .ball-names .box { font-size: 12px; line-height: 15px; padding: 0 5px; border: 1px solid var(--edge); background: var(--bg); text-shadow: none; }
 .ball-names .big { font-size: 34px; font-weight: 600; line-height: 1; }
+/* How long things really are, while you look at what an organ is made of. */
+.ruler { position: absolute; left: 50%; bottom: 108px; width: var(--long, 100px); transform: translateX(-50%); height: 6px; border: 1px solid var(--ink); border-top: 0; pointer-events: none; opacity: 0; transition: opacity .5s; }
+.ruler.on { opacity: 1; }
+.ruler span { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); font-size: 12px; font-weight: 600; line-height: 16px; white-space: nowrap; font-variant-numeric: tabular-nums; padding: 0 5px; background: var(--bg); }
 .organs { position: absolute; inset: 0; pointer-events: none; overflow: hidden; visibility: hidden; }
 .organs svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .organs polyline { fill: none; stroke: var(--ink); stroke-width: 1; opacity: .34; }

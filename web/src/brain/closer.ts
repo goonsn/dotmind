@@ -1,8 +1,10 @@
 import * as THREE from "three";
 import { BRAIN, PARTS, RIBS, SKULL, SPINE, spin } from "./anatomy.ts";
-import { finder, random, type Body, type V } from "./bodies.ts";
+import type { Body, V } from "./bodies.ts";
 import type { BodyName } from "../../../shared/look.ts";
-import { closeUpJob, type CloseUp, type Part } from "./grown.ts";
+import type { Part } from "./grown.ts";
+import { helped, lookCloser } from "./maker.ts";
+import { type Close, close, type Want } from "./work.ts";
 import { fetchScan, ready } from "./scans.ts";
 
 /** What the shaders need to know about the part that is open: which one it is, how far the rest has gone, and how far a hand has turned. */
@@ -22,16 +24,16 @@ const EASY: Record<string, number> = { thyroid: 0.7, heart: 0.42, stomach: 0.38,
 /** Parts with two halves are pointed at on the side of their name. */
 const HALVES: Record<string, number> = { arms: 0.42, legs: 0.3, lungs: 0.28, kidneys: 0.3, ribs: 0.4, spine: 0 };
 const ease = (x: number) => { const t = Math.max(0, Math.min(1, x)); return t * t * (3 - 2 * t); };
+/** Gets going, keeps one pace, and comes to a stop. */
+const even = (x: number) => { const a = 0.3, t = Math.max(0, Math.min(1, x)), up = (v: number) => a * ((v / a) ** 3 - (v / a) ** 4 / 2); return (t < a ? up(t) : t > 1 - a ? 1 - a - up(1 - t) : t - a / 2) / (1 - a); };
 /** Starts and stops without any jolt. */
 const soft = (x: number) => { const t = Math.max(0, Math.min(1, x)); return t * t * t * (t * (6 * t - 15) + 10); };
 /** Where the picture is: how large everything is drawn, the point it is drawn around, and the frame (height, width, depth, and the size of a dot as a logarithm). */
 interface Stand { s: number; m: V; box: number[] | null }
-/** How long going from an organ to its cells takes, and the way back. */
-export const DIVE = 1.9;
 /** How large a part stands in the window, next to a shape that is shown on its own. */
 const SIZE = 1.75;
 
-interface Tag { part: Part; el: HTMLButtonElement; count: HTMLElement; line: SVGPolylineElement; dot: SVGCircleElement; y: number }
+interface Tag { part: Part; el: HTMLButtonElement; count: HTMLElement; line: SVGPolylineElement; dot: SVGCircleElement; y: number; go: number; goal: number; wait: number; way: string }
 
 /** One part of the body, seen from close by. A hand turns its palm to you before you get there. */
 export class Closer {
@@ -58,7 +60,7 @@ export class Closer {
       this.tags = parts.map((part) => {
         const el = document.createElement("button"), count = document.createElement("i"), line = document.createElementNS("http://www.w3.org/2000/svg", "polyline"), dot = document.createElementNS("http://www.w3.org/2000/svg", "circle");
         el.append(part.name, count); el.type = "button"; dot.setAttribute("r", "2.5");
-        const tag: Tag = { part, el, count, line, dot, y: NaN };
+        const tag: Tag = { part, el, count, line, dot, y: NaN, go: 1, goal: 1, wait: 0, way: "" };
         el.onclick = () => this.pick(tag.part); el.onpointerenter = () => { this.hot = part.zone; this.held = true; }; el.onpointerleave = () => { this.hot = null; this.held = false; };
         this.names.append(el); this.svg.append(line, dot);
         return tag;
@@ -72,9 +74,11 @@ export class Closer {
   // One clock moves the picture, the frame and the turn towards you, so they set off together and arrive together.
   private now: Stand = { s: 1, m: [0, 0, 0], box: null }; private was: Stand = { s: 1, m: [0, 0, 0], box: null }; private clock = 1; private secs = 1; private wait = 0; private round: Part | null = null; private hop = false;
   /** How far the picture is on its way, from 0 to 1, and whether it is moving at all. */
-  get way() { return soft(this.clock); }
+  get way() { return this.even ? even(this.clock) : soft(this.clock); }
+  /** On a long fall the pace is even in between. */
+  private even = false;
   get moving() { return this.clock < 1; }
-  private start(part: Part | null, secs: number, wait = 0) { this.was = { s: this.now.s, m: [...this.now.m], box: this.now.box && [...this.now.box] }; this.hop = !!part && !!this.part && part.key !== this.part.key; this.round = part ?? this.part ?? this.round; this.clock = 0; this.secs = secs; this.wait = wait; }
+  private start(part: Part | null, secs: number, wait = 0) { this.was = { s: this.now.s, m: [...this.now.m], box: this.now.box && [...this.now.box] }; this.hop = !!part && !!this.part && part.key !== this.part.key; this.round = part ?? this.part ?? this.round; this.clock = 0; this.even = false; this.secs = secs; this.wait = wait; }
 
   /** Goes to a part, or back out to the whole body. */
   go(part: Part | null, body: Body | null, paint: (near: Int32Array) => Uint8Array) {
@@ -91,32 +95,33 @@ export class Closer {
     for (const o of [this.detail, this.core]) { o.geometry.dispose(); o.geometry = new THREE.BufferGeometry(); o.userData.on = false; }
     // The hands, the feet and the skull have a finer picture in a file of their own. It is read on the way there.
     const file = PARTS[part.zone].model?.file; if (!file) return;
-    if (ready(file)) this.fill(part, body, paint); else fetchScan(file).then(() => { if (this.part === part) this.fill(part, body, paint); }, (e) => console.error(e));
+    const fill = () => { if (this.part === part) this.fill(part, body, paint); }, here = () => { if (ready(file)) fill(); else fetchScan(file).then(fill, (e) => console.error(e)); };
+    // The thread reads the file itself. If it couldn't finish, the page has yet to.
+    if (this.ahead(part, body)) this.coming.get(part.zone)?.then(() => (this.known.has(part.zone) ? fill() : here())); else here();
   }
   private late = 1;
   /** What has been worked out for a body already, so a second visit starts at once. */
-  private known = new Map<number, { made: CloseUp; near: Int32Array }>(); private knownOf: Body | null = null; private job: Generator<void> | null = null;
+  private known = new Map<number, Close>(); private coming = new Map<number, Promise<void>>(); private knownOf: Body | null = null; private job: Generator<void> | null = null;
   private fill(part: Part, body: Body, paint: (near: Int32Array) => Uint8Array) {
-    if (this.knownOf !== body) { this.known.clear(); this.knownOf = body; }
+    this.of(body);
     this.job = this.prepare(part, body, paint);
     if (this.known.has(part.zone)) this.work();
+  }
+  private of(body: Body) { if (this.knownOf !== body) { this.known.clear(); this.coming.clear(); this.knownOf = body; } }
+  /** What the body was made from, so the thread can find it again. */
+  want: Want | null = null;
+  /** Has the thread work out a part, on its way there or already when the pointer rests on it. False if the page has to do it. */
+  ahead(part: Part, body: Body) {
+    if (!helped() || !this.want || !PARTS[part.zone].model) return false;
+    this.of(body); const z = part.zone; if (this.known.has(z)) return false;
+    if (!this.coming.has(z)) this.coming.set(z, lookCloser(part, this.want).then((c) => { if (c && this.knownOf === body) this.known.set(z, c); }, (e) => console.error(e)).finally(() => this.coming.delete(z)));
+    return true;
   }
   /** A few milliseconds of it at a time, while the picture is already on its way. */
   private work(ms = 5) { const until = performance.now() + ms; while (this.job && performance.now() < until) if (this.job.next().done) this.job = null; }
   private *prepare(part: Part, body: Body, paint: (near: Int32Array) => Uint8Array): Generator<void> {
     let it = this.known.get(part.zone);
-    if (!it) {
-      const made = yield* closeUpJob(part, body); if (!made) return;
-      const dots: number[] = [], near = new Int32Array(made.n).fill(-1); body.zone!.forEach((z, i) => { if (z === part.zone) dots.push(i); });
-      if (dots.length) {
-        // Colours run into each other where two projects meet, instead of ending at a border.
-        const size = Math.max(part.tall, part.wide), blur = size / Math.sqrt(dots.length), rnd = random(23), loose = new Float32Array(made.pos.length);
-        for (let i = 0; i < loose.length; i++) { if (i % 9000 === 8999) yield; loose[i] = made.pos[i] + (rnd() + rnd() + rnd() - 1.5) * blur * 1.5; }
-        yield; const find = finder(body.pos, dots, loose, size * Math.max(0.03, 1.4 / Math.sqrt(dots.length)), near);
-        for (let from = 0; from < made.n; from += 1500) { yield; find(Array.from({ length: Math.min(1500, made.n - from) }, (_, i) => from + i)); }
-      }
-      this.known.set(part.zone, (it = { made, near })); yield;
-    }
+    if (!it) { const c = yield* close(part, body); if (!c) return; this.known.set(part.zone, (it = c)); yield; }
     if (this.part !== part) return;
     const { made, near } = it, g = this.detail.geometry, set = (name: string, a: Float32Array | Uint8Array, k: number, full = false) => g.setAttribute(name, new THREE.BufferAttribute(a, k, full));
     set("position", made.pos, 3); set("speck", made.speck, 3); set("face", made.face, 3); set("kind", made.kind, 1); set("zone", new Float32Array(made.n).fill(-5), 1);
@@ -124,25 +129,33 @@ export class Closer {
     if (made.core) { this.core.geometry.setAttribute("position", new THREE.BufferAttribute(made.core, 3)); this.core.userData.on = true; }
   }
   /** Is in a part at once, coming back from what it is made of. */
-  jump(part: Part, body: Body, paint: (near: Int32Array) => Uint8Array) { this.goal = part; this.body = body; this.paint = paint; this.open(part, body, paint); this.near = 1; this.turn = part.twist ? 1 : 0; this.late = 1; const s = this.scale; this.now.s = s; this.now.m = [part.mid[0] * s, part.mid[1] * s, part.mid[2] * s]; this.start(part, DIVE); }
+  jump(part: Part, body: Body, paint: (near: Int32Array) => Uint8Array, secs: number) { this.goal = part; this.body = body; this.paint = paint; this.open(part, body, paint); this.near = 1; this.turn = part.twist ? 1 : 0; this.late = 1; const s = this.scale; this.now.s = s; this.now.m = [part.mid[0] * s, part.mid[1] * s, part.mid[2] * s]; this.start(part, secs); this.even = true; }
   /** Where a point of the open part is in the window, as if it were a shape of its own, and the way back. */
   outward(p: V): V { const { m, s } = this.now, q = this.turned(p); return [q[0] * s - m[0], q[1] * s - m[1], q[2] * s - m[2]]; }
   get stands(): Readonly<Stand> { return this.now; }
   static inward(p: V, part: Part): V { const s = SIZE / Math.max(part.tall, part.wide * 0.82); return [p[0] / s + part.mid[0], p[1] / s + part.mid[1], p[2] / s + part.mid[2]]; }
   /** Forgets the open part at once, when its body is gone. */
-  drop() { this.part = this.goal = null; this.near = this.turn = 0; this.now.s = 1; this.now.m = [0, 0, 0]; this.start(null, DIVE); this.round = null; }
+  drop(secs: number) { this.part = this.goal = null; this.near = this.turn = 0; this.now.s = 1; this.now.m = [0, 0, 0]; this.start(null, secs); this.even = true; this.round = null; }
+  /** Turning round halfway carries on from where you are. */
+  get spent() { return this.clock; }
+  since(clock: number) { this.clock = clock; }
+  /** Whoever doesn't want to wait gets there sooner. */
+  hurry = false; private haste = 1;
   /** Hands over the picture of the open part, so it can be seen leaving while something else comes. */
   yield() { if (!this.detail.userData.on) return null; const g = this.detail.geometry; this.detail.geometry = new THREE.BufferGeometry(); this.detail.userData.on = false; return { geometry: g, turn: this.detail.quaternion.clone(), at: this.detail.position.clone() }; }
+  /** The specks of the open part and the place each one belongs to, once it is there. */
+  get skin() { const it = this.part && this.goal === this.part && this.detail.visible ? this.known.get(this.part.zone) : null; return it ? { pos: it.made.pos, n: it.made.n, near: it.near, at: this.detail.matrixWorld } : null; }
   sizeOf(p: Part) { return SIZE / Math.max(p.tall, p.wide * 0.82); }
   get scale() { return this.part ? this.sizeOf(this.part) : 1; }
-  get face() { const p = this.goal; return p ? FACE[p.key] ?? 0.14 : null; }
+  get face() { const p = this.goal; return p ? Closer.front(p) : null; }
+  static front(p: Part) { return FACE[p.key] ?? 0.14; }
   /** Whether everything stands still: all the way in or all the way out. */
   get settled() { return this.goal ? this.part === this.goal && this.near === 1 && !this.moving : !this.part && !this.moving; }
 
   step(dt: number, calm: boolean, body: THREE.Mesh, cores: Body["cores"]) {
     if (this.job) this.work(dt > 0.05 ? 30 : 5);
     const u = this.uni, p = this.part, inside = !!p && this.goal === p;
-    if (calm) this.clock = 1; else if (this.wait > 0) this.wait -= dt; else this.clock = Math.min(1, this.clock + dt / this.secs);
+    if (calm) this.clock = 1; else if (this.wait > 0) this.wait -= dt; else { this.haste += ((this.hurry ? 4.5 : 1) - this.haste) * Math.min(1, dt * 6); this.clock = Math.min(1, this.clock + (dt * this.haste) / this.secs); if (this.clock === 1) { this.hurry = false; this.haste = 1; } }
     if (p) {
       const quick = calm ? 1e3 : 1, to = (v: number, goal: number, secs: number) => (goal > v ? Math.min(goal, v + (dt / secs) * quick) : Math.max(goal, v - (dt / secs) * quick));
       // First the hand turns, and it is already on its way when the picture starts to move. Going out, it turns back at the end.
@@ -198,27 +211,38 @@ export class Closer {
   }
 
   /** Puts every name in its column, as close to its part as the ones above and below allow. */
-  write(on: boolean, dt: number, rig: THREE.Object3D, cam: THREE.Camera, w: number, h: number, wide: number, back: boolean, small: boolean) {
+  write(on: boolean, dt: number, rig: THREE.Object3D, cam: THREE.Camera, w: number, h: number, wide: number, facing: number, small: boolean, calm: boolean) {
     this.shown = Math.max(0, Math.min(1, this.shown + (on ? dt * 2.5 : -dt * 6)));
     const seen = this.shown > 0.01; this.names.style.visibility = seen ? "visible" : "hidden"; this.names.style.opacity = String(ease(this.shown)); this.names.classList.toggle("away", !on);
     if (!seen || !this.tags.length) return;
     const v = new THREE.Vector3(), spot = (x: number, y: number, z: number) => { v.set(x, y, z).applyMatrix4(rig.matrixWorld).project(cam); return [(v.x + 1) * w / 2, (1 - v.y) * h / 2]; };
-    const [cx] = spot(0, 0, 0), half = Math.abs(spot(0, 1, 0)[1] - spot(0, 0, 0)[1]) * wide / 2, gap = small ? 21 : 27, out = half + (small ? 14 : 58);
-    for (const right of [false, true]) {
-      const list = this.tags.filter((t) => (RIGHT.has(t.part.key) !== back) === right).map((t) => { const p = t.part, side = (right !== back ? 1 : -1) * p.wide * (HALVES[p.key] ?? 0), w = p.twist, m = w ? spin([p.mid[0] - w.at[0], p.mid[1] - w.at[1], p.mid[2] - w.at[2]], w.dir, -w.by).map((v, c) => v + w.at[c]) : p.mid, [x, y] = spot(m[0] + side, m[1], m[2]); return { t, x, y, to: y }; }).sort((a, b) => a.y - b.y);
+    const [cx, cy] = spot(0, 0, 0), unit = Math.max(1, Math.abs(spot(0, 1, 0)[1] - cy)), half = unit * wide / 2, gap = small ? 21 : 27, out = half + (small ? 14 : 58), first = this.shown <= dt * 2.5 + 1e-6;
+    // Past the side view the names change places, one after the other. A little further than halfway, so they never go back and forth.
+    if (first) this.behind = facing < 0; else if (this.behind ? facing > 0.14 : facing < -0.14) this.behind = !this.behind;
+    this.tags.forEach((t, i) => {
+      const goal = RIGHT.has(t.part.key) !== this.behind ? 1 : -1;
+      if (first || calm) { t.go = goal; t.wait = 0; } else if (goal !== t.goal) t.wait = (i % 6) * 0.045;
+      t.goal = goal; if (t.wait > 0) t.wait -= dt; else t.go += Math.max(-dt * 3.4, Math.min(dt * 3.4, goal - t.go));
+    });
+    for (const goal of [1, -1]) {
+      const list = this.tags.filter((t) => t.goal === goal).map((t) => { const p = t.part, side = (RIGHT.has(p.key) ? 1 : -1) * p.wide * (HALVES[p.key] ?? 0), w = p.twist, m = w ? spin([p.mid[0] - w.at[0], p.mid[1] - w.at[1], p.mid[2] - w.at[2]], w.dir, -w.by).map((v, c) => v + w.at[c]) : p.mid, [x, y] = spot(m[0] + side, m[1], m[2]); return { t, x, y, to: y }; }).sort((a, b) => a.y - b.y);
       // Names that would touch push each other apart evenly.
-      for (let r = 0; r < 60; r++) for (let i = 1; i < list.length; i++) { const less = gap - (list[i].to - list[i - 1].to); if (less > 0) { list[i].to += less / 2; list[i - 1].to -= less / 2; } }
+      for (let r = 0; r < 60; r++) { let moved = 0; for (let i = 1; i < list.length; i++) { const less = gap - (list[i].to - list[i - 1].to); if (less > 0.05) { list[i].to += less / 2; list[i - 1].to -= less / 2; moved++; } } if (!moved) break; }
       const over = list.length ? Math.min(0, h - 20 - list[list.length - 1].to) : 0;
       for (const { t, x, y, to } of list) {
-        const at = to + over; t.y = Number.isNaN(t.y) || !this.shown ? at : t.y + (at - t.y) * Math.min(1, dt * 8);
-        const ex = cx + (right ? out : -out), hot = this.hot === t.part.zone;
-        t.el.style.transform = `translate(${ex.toFixed(1)}px, ${t.y.toFixed(1)}px) translate(${right ? "0" : "-100%"}, -50%)`;
+        // Kept as a height on the body, so a name goes along at once when the body is moved or zoomed.
+        const at = (to + over - cy) / unit; t.y = Number.isNaN(t.y) || first ? at : t.y + (at - t.y) * Math.min(1, dt * 8);
+        const s = ease((t.go + 1) / 2) * 2 - 1, ex = cx + out * s, ny = cy + t.y * unit, hot = this.hot === t.part.zone, seen = ease((Math.abs(s) - 0.35) / 0.6), way = `${ex.toFixed(1)} ${ny.toFixed(1)} ${x.toFixed(1)} ${y.toFixed(1)} ${hot} ${seen.toFixed(2)}`;
+        if (way === t.way) continue; t.way = way;
+        t.el.style.transform = `translate(${ex.toFixed(1)}px, ${ny.toFixed(1)}px) translate(${((s - 1) * 50).toFixed(1)}%, -50%)`;
+        t.el.style.opacity = t.line.style.strokeOpacity = t.dot.style.fillOpacity = seen.toFixed(2); t.el.style.pointerEvents = seen < 0.5 ? "none" : "";
         t.el.classList.toggle("hot", hot); t.line.classList.toggle("hot", hot); t.dot.classList.toggle("hot", hot);
-        const bend = ex + (right ? -1 : 1) * (small ? 6 : 22);
-        t.line.setAttribute("points", `${ex.toFixed(1)},${t.y.toFixed(1)} ${bend.toFixed(1)},${t.y.toFixed(1)} ${x.toFixed(1)},${y.toFixed(1)}`); t.dot.setAttribute("cx", x.toFixed(1)); t.dot.setAttribute("cy", y.toFixed(1));
+        const bend = ex - s * (small ? 6 : 22);
+        t.line.setAttribute("points", `${ex.toFixed(1)},${ny.toFixed(1)} ${bend.toFixed(1)},${ny.toFixed(1)} ${x.toFixed(1)},${y.toFixed(1)}`); t.dot.setAttribute("cx", x.toFixed(1)); t.dot.setAttribute("cy", y.toFixed(1));
       }
     }
   }
+  private behind = false;
 }
 export const partOf = (body: Body | null, key: string | null) => (key && body?.parts?.find((p) => p.key === key)) || null;
 /** What a part is made of. */

@@ -1,3 +1,4 @@
+import type { BodyName } from "../../shared/look.ts";
 import type { Word } from "./brain/scene.ts";
 import { moment, share, upTo } from "./past-time.ts";
 import { type BrainData, fail, get, go, set, toast } from "./store.ts";
@@ -49,6 +50,8 @@ export function leavePast() { if (get().past?.film) { stopFilm?.(); return; } se
 
 /** What the film draws with. The brain page sets it. */
 export const studio: { open: ((r: { w: number; h: number; dpr: number; draw: (c: HTMLCanvasElement, words: Word[]) => void } | null) => void) | null; show: ((c: HTMLCanvasElement | null) => void) | null } = { open: null, show: null };
+/** Has a shape made while the pointer rests on its button. */
+export const ahead: { of: ((name: BodyName) => void) | null } = { of: null };
 let stopFilm: (() => void) | null = null;
 
 export async function film() {

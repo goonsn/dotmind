@@ -3,6 +3,7 @@ import type { BodyName } from "../../../shared/look.ts";
 import { brainCloud, growingBrain, noise, random } from "./shape.ts";
 import { grownBody, type Part } from "./grown.ts";
 import { SCANNED, scanned } from "./scans.ts";
+import { keepOrder } from "./pour.ts";
 
 type V = [number, number, number];
 /** Thin fibres, cut into straight pieces. `m` holds the distance the pulse has travelled at both ends, then both widths. */
@@ -421,16 +422,24 @@ export function finder(dot: Float32Array, dots: number[], pos: Float32Array, cel
 
 /** The shapes that are worked out here. All others come from a file. */
 const MAKE: Partial<Record<BodyName, (n: number) => Body>> = { brain: plain, spine: (n) => column(n, false), nerves: (n) => column(n, true), grown: (n) => grownBody(Math.round(n * 0.6), Math.round(n * 0.4)) };
-const cache = new Map<string, Body>();
+const cache = new Map<string, Body>(), keyOf = (name: BodyName, n: number, more: boolean) => `${name}:${n}:${more && (name === "brain" || name === "nerves")}`;
+/** How many shapes are kept. The thread that makes them has already handed them over. */
+const KEPT = typeof window === "undefined" ? 2 : 14;
+/** A shape, if it has been made already. */
+export const known = (name: BodyName, n: number, more: boolean) => cache.get(keyOf(name, n, more));
+const store = (key: string, b: Body) => { cache.set(key, b); if (cache.size > KEPT) cache.delete(cache.keys().next().value!); };
+/** What was worked out along with a body goes where it is looked for. */
+export function keepWith(m: { body: Body; near: Int32Array | null; rows: Uint32Array | null }) { nearby.set(m.body, m.near); if (m.rows) keepOrder(m.body.dust.pos, m.rows); }
+/** Takes in a shape that was made in another thread. */
+export function keepBody(name: BodyName, n: number, more: boolean, m: { body: Body; near: Int32Array | null; rows: Uint32Array | null }) { store(keyOf(name, n, more), m.body); keepWith(m); }
 /** `more` is what a shape can have on top: the stem under the brain, or the whole back over the nervous system. */
 export function bodyOf(name: BodyName, n: number, more = false): Body {
   more &&= name === "brain" || name === "nerves";
-  const key = `${name}:${n}:${more}`;
+  const key = keyOf(name, n, more);
   let b = cache.get(key);
   if (!b) {
     b = SCANNED.includes(name) ? scanned(name, n) : !more ? MAKE[name]!(n) : name === "brain" ? stemmed(n) : column(n, true, true);
-    cache.set(key, b);
-    if (cache.size > 8) cache.delete(cache.keys().next().value!);
+    store(key, b);
   }
   return b;
 }

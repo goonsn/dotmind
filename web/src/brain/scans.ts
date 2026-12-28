@@ -17,17 +17,23 @@ export const ready = (name: BodyName) => !SCANNED.includes(name) || kept.has(nam
 export function read(file: ArrayBuffer): Scan {
   const [n, nerves, cv, ct, w] = new Uint32Array(file, 0, 6);
   let at = 24;
-  const few = (many: number, by: number) => { const a = Float32Array.from(new Int16Array(file, at, many), (v) => v / by); at += many * 2; return a; };
+  // Plain loops: the ready-made ways to turn one list into another take several times as long.
+  const over = (from: ArrayLike<number>, by: number) => { const many = from.length, a = new Float32Array(many); for (let i = 0; i < many; i++) a[i] = from[i] / by; return a; };
+  const few = (many: number, by: number) => { const a = over(new Int16Array(file, at, many), by); at += many * 2; return a; };
   const pos = few(n * 3, 16000), along = few(n, 8000), corners = few(cv * 3, 16000);
   const tri = new Uint16Array(file, at, ct * 3); at += ct * 6;
   const way = few(w * 6, 16000), far = few(w * 2, 8000), thick = few(w * 2, 500000);
-  const face = Float32Array.from(new Int8Array(file, at, n * 3), (v) => v / 127), tone = Float32Array.from(new Uint8Array(file, at + n * 3, n), (v) => v / 150), layer = new Uint8Array(file, at + n * 4, n);
+  const face = over(new Int8Array(file, at, n * 3), 127), tone = over(new Uint8Array(file, at + n * 3, n), 150), layer = new Uint8Array(file, at + n * 4, n);
   const strands: Strands = { n: w, a: new Float32Array(w * 3), b: new Float32Array(w * 3), m: new Float32Array(w * 4) };
-  for (let i = 0; i < w; i++) { strands.a.set(way.subarray(i * 6, i * 6 + 3), i * 3); strands.b.set(way.subarray(i * 6 + 3, i * 6 + 6), i * 3); strands.m.set([far[i * 2], far[i * 2 + 1], thick[i * 2], thick[i * 2 + 1]], i * 4); }
+  for (let i = 0; i < w; i++) {
+    for (let k = 0; k < 3; k++) { strands.a[i * 3 + k] = way[i * 6 + k]; strands.b[i * 3 + k] = way[i * 6 + 3 + k]; }
+    for (let k = 0; k < 2; k++) { strands.m[i * 4 + k] = far[i * 2 + k]; strands.m[i * 4 + 2 + k] = thick[i * 2 + k]; }
+  }
   let core: Float32Array | undefined;
-  if (ct) { core = new Float32Array(ct * 9); for (let i = 0; i < ct * 3; i++) core.set(corners.subarray(tri[i] * 3, tri[i] * 3 + 3), i * 3); }
+  if (ct) { core = new Float32Array(ct * 9); for (let i = 0; i < ct * 3; i++) for (let k = 0, c = tri[i] * 3; k < 3; k++) core[i * 3 + k] = corners[c + k]; }
   let low = Infinity, high = -Infinity, round = 0, reach = 0;
-  for (let i = 0; i < n; i++) { low = Math.min(low, pos[i * 3 + 1]); high = Math.max(high, pos[i * 3 + 1]); round = Math.max(round, Math.hypot(pos[i * 3], pos[i * 3 + 2])); reach = Math.max(reach, along[i]); }
+  for (let i = 0; i < n; i++) { const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2], r = x * x + z * z; if (y < low) low = y; if (y > high) high = y; if (r > round) round = r; if (along[i] > reach) reach = along[i]; }
+  round = Math.sqrt(round);
   return { n, nerves, pos, face, tone, along, layer, core, strands, tall: high - low, round, reach };
 }
 

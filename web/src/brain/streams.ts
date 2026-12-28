@@ -24,6 +24,15 @@ export interface Streams {
   inside: number[];
 }
 
+/** From afar only the connections that rank low are drawn, spread evenly over all of them. */
+export const rankOf = (i: number) => ((i * 0.61803399) % 1) * 0.94 + 0.03;
+/** For smooth lines the ones that lead somewhere come first: those between two projects, then the longer ones. */
+export function ranks(pairs: ArrayLike<number>, long: Float32Array, folder: ArrayLike<number>) {
+  const n = long.length, most = long.reduce((a, b) => Math.max(a, b), 1e-6), score = Float32Array.from(long, (l, i) => rankOf(i) - 0.9 * (l / most) - (folder[pairs[i * 2]] !== folder[pairs[i * 2 + 1]] ? 0.35 : 0)), out = new Float32Array(n);
+  [...score.keys()].sort((a, b) => score[a] - score[b]).forEach((i, k) => { out[i] = (k / Math.max(1, n - 1)) * 0.94 + 0.03; });
+  return out;
+}
+
 /** Which of these places lie in the trunk, and how far down it each of them is. */
 export function within(at: ArrayLike<number>, count: number, trunk: Float32Array): { e: number; t: number }[] {
   const n = trunk.length / 4, out: { e: number; t: number }[] = [];

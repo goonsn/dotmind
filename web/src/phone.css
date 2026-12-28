@@ -48,6 +48,8 @@
 .phone .key li > button:first-child { padding: 0 12px; min-height: 38px; gap: 8px; }
 .phone .key li:has([aria-pressed="true"]) { border-color: var(--ink); }
 .phone .key .n { color: var(--ink2); font-size: 13px; }
+/* The scale of a dive stands clear of the projects. */
+.phone .ruler { bottom: 150px; }
 .phone .key .more, .phone .key > .quiet { display: none !important; }
 .phone .play { left: 16px; bottom: 28px; width: 44px; height: 44px; }
 .phone .stage .strip { left: 72px; right: 16px; bottom: 10px; }
