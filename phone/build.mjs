@@ -12,6 +12,8 @@ cpSync(join(root, "web", "dist"), out, { recursive: true });
 // A finger points at nothing. What a mouse lights up by pointing is lit while the finger is on it, and does not stay lit afterwards.
 for (const f of readdirSync(join(out, "assets")).filter((f) => f.endsWith(".css"))) writeFileSync(join(out, "assets", f), readFileSync(join(out, "assets", f), "utf8").replaceAll(":hover", ":active"));
 rmSync(join(out, "app.webmanifest"), { force: true });
+// It opens over other programs on a computer. A phone has its Share button for that.
+rmSync(join(out, "jot.html"), { force: true });
 cpSync(fileURLToPath(import.meta.resolve("@sqlite.org/sqlite-wasm/sqlite3.wasm")), join(out, "sqlite3.wasm"));
 
 const node = join(here, "shims/node.ts"), sqlite = join(here, "shims/sqlite.ts");

@@ -106,7 +106,7 @@ export function BringIn() {
         <h2>Exports and files</h2>
         <button className={`drop ${over ? "over" : ""}`} onClick={choose} disabled={!!busy}>
           <b>{busy ? `Reading ${busy}` : PHONE ? "Choose files" : "Drop files here, or choose them"}</b>
-          <span>An export from Claude, ChatGPT, Gemini, Notion or Google Keep as it arrived (.zip), Evernote (.enex), or any .md, .txt, .docx, .html or .csv file. Bringing the same one in again only adds what is new.</span>
+          <span>An export from Claude, ChatGPT, Gemini, Notion or Google Keep as it arrived (.zip), Evernote (.enex), a WhatsApp chat made with Export chat (.zip or .txt), or any .md, .txt, .docx, .html or .csv file. Bringing the same one in again only adds what is new.</span>
         </button>
         {input}
         <Imports again={busy} />

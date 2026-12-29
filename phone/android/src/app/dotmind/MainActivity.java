@@ -6,11 +6,13 @@ import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
+import android.database.Cursor;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.DocumentsContract;
+import android.provider.OpenableColumns;
 import android.provider.Settings;
 import android.util.Base64;
 import android.view.View;
@@ -29,6 +31,8 @@ import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.window.OnBackInvokedDispatcher;
 
+import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.ByteArrayInputStream;
@@ -38,8 +42,11 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -72,6 +79,9 @@ public final class MainActivity extends Activity {
     private long endedAt;
     /** What went missing because Android ended the app in between. */
     private String missed = "";
+    /** What other apps handed over and the page has not seen yet, and where the files in it are. */
+    private JSONArray handed = new JSONArray();
+    private final List<Uri> shared = new CopyOnWriteArrayList<>();
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -92,7 +102,42 @@ public final class MainActivity extends Activity {
             });
         }
         if (Build.VERSION.SDK_INT >= 33) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::back);
+        // Coming back from the list of open apps brings the old question along, and it was answered then.
+        if (saved == null && (getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) take(getIntent());
         open();
+    }
+
+    @Override
+    protected void onNewIntent(Intent i) { super.onNewIntent(i); take(i); }
+
+    // ---- shared by other apps ----
+
+    @SuppressWarnings("deprecation")
+    private void take(Intent i) {
+        if (i == null || !(Intent.ACTION_SEND.equals(i.getAction()) || Intent.ACTION_SEND_MULTIPLE.equals(i.getAction()))) return;
+        work.execute(() -> {
+            try {
+                CharSequence title = i.getCharSequenceExtra(Intent.EXTRA_SUBJECT), text = i.getCharSequenceExtra(Intent.EXTRA_TEXT);
+                List<Uri> all = new ArrayList<>();
+                if (Intent.ACTION_SEND_MULTIPLE.equals(i.getAction())) { List<Uri> l = i.getParcelableArrayListExtra(Intent.EXTRA_STREAM); if (l != null) all.addAll(l); }
+                else { Uri u = i.getParcelableExtra(Intent.EXTRA_STREAM); if (u != null) all.add(u); }
+                JSONArray files = new JSONArray();
+                // Another app may not hand over a file of this one.
+                for (Uri u : all) if (u != null && "content".equals(u.getScheme())) files.put(about(u));
+                JSONObject one = new JSONObject().put("title", title == null ? "" : title.toString()).put("text", text == null ? "" : text.toString()).put("files", files);
+                synchronized (shared) { handed.put(one); }
+                run("window.dotmindPhone && dotmindPhone.came()");
+            } catch (JSONException | RuntimeException e) { /* there is nothing in it that can be read */ }
+        });
+    }
+
+    private JSONObject about(Uri u) throws JSONException {
+        String name = u.getLastPathSegment();
+        long size = 0;
+        try (Cursor c = getContentResolver().query(u, new String[] {OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE}, null, null, null)) {
+            if (c != null && c.moveToFirst()) { if (!c.isNull(0)) name = c.getString(0); if (!c.isNull(1)) size = c.getLong(1); }
+        } catch (RuntimeException e) { /* it has no name then */ }
+        synchronized (shared) { shared.add(u); return new JSONObject().put("at", "/shared/" + (shared.size() - 1)).put("name", name == null ? "" : name).put("size", size); }
     }
 
     private void open() {
@@ -242,6 +287,10 @@ public final class MainActivity extends Activity {
         @JavascriptInterface
         public String missed() { String m = missed; missed = ""; return m; }
 
+        /** What other apps handed over, once. */
+        @JavascriptInterface
+        public String handed() { synchronized (shared) { String all = handed.toString(); handed = new JSONArray(); return all; } }
+
         /** The phone's own window for saving, which has Drive in it when that is installed. */
         @JavascriptInterface
         public void write(int id, String name, String body) {
@@ -341,6 +390,12 @@ public final class MainActivity extends Activity {
             if (path.startsWith("/knock/")) {
                 byte[] body = door.body(path.substring(7));
                 return body == null ? none() : page("application/octet-stream", new ByteArrayInputStream(body));
+            }
+            if (path.startsWith("/shared/")) {
+                try {
+                    InputStream in = getContentResolver().openInputStream(shared.get(Integer.parseInt(path.substring(8))));
+                    return in == null ? none() : page("application/octet-stream", in);
+                } catch (IOException | RuntimeException e) { return none(); }
             }
             if (path.startsWith("/kept/")) for (String name : COPIES) if (path.equals("/kept/" + name)) {
                 try { return page("application/octet-stream", new java.io.FileInputStream(new File(getFilesDir(), name))); } catch (IOException e) { return none(); }

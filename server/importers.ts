@@ -7,6 +7,7 @@ import { fileNew } from "./organise.ts";
 import { NOTES, type Read, SKIP, decode, endOf, keepNote, pieces, readPaper, related, titleOf } from "./papers.ts";
 import { clean, type Store } from "./store.ts";
 import { fromHtml, fromJson, isTakeout, talksOf } from "./takeout.ts";
+import { ownName, readWhatsApp } from "./whatsapp.ts";
 import { type Fresh, type Job, findFiles, followed, lookInto, noteFolder, pretty } from "./vault.ts";
 import { guessTags } from "./words.ts";
 import { type Packed, type Source, inMemory, listZip } from "./zip.ts";
@@ -286,7 +287,7 @@ export async function catchUp(store: Store, progress?: Progress): Promise<number
 // ---- files handed over by hand ----
 
 /** `said` is the bare words, where more than those is kept. */
-interface Message { id: string; speaker: Speaker; ts: number; text: string; said?: string }
+interface Message { id: string; speaker: Speaker; ts: number; text: string; said?: string; /** Who said it, where that is neither the person nor an assistant. */ by?: string }
 interface Talk { id: string; title: string; messages: Message[] }
 
 /** ChatGPT's marks for its sources, which show as boxes elsewhere. Some of them hold a word of the sentence. */
@@ -377,7 +378,7 @@ function adopt(store: Store, source: string, talks: Talk[]) {
 }
 
 /** What one file, or everything in one zip, came to. */
-interface Haul { kept: number; changed: number; same: number; what: string; links: Link[]; skipped: { name: string; why: string }[]; sources: Set<string>; fresh: Fresh; known: { list: ReturnType<Store["folders"]> | null }; /** Its web pages are Gemini's, not notes. */ google?: boolean }
+interface Haul { /** The zip the file at hand came out of. */ zip?: string; kept: number; changed: number; same: number; what: string; links: Link[]; skipped: { name: string; why: string }[]; sources: Set<string>; fresh: Fresh; known: { list: ReturnType<Store["folders"]> | null }; /** Its web pages are Gemini's, not notes. */ google?: boolean }
 export interface Came { kept: number; what: string; links?: Link[]; changed?: number; skipped?: Haul["skipped"]; /** How many of it were taken out before, and are back. */ back?: number; /** It could be read, but holds no words. */ empty?: boolean }
 /** How far a large export is. Nothing else gets a turn between two of these. */
 type Steps<T = void> = Generator<{ done: number; total: number }, T>;
@@ -397,7 +398,7 @@ function* keepTalks(store: Store, h: Haul, name: string, source: string, author:
     const threadId = store.thread(source, t.id), folderId = store.threadRow(threadId)!.folder_id, had = h.kept;
     for (const m of t.messages.sort((a, b) => a.ts - b.ts)) {
       if (!Number.isFinite(m.ts)) { lost++; continue; }
-      tally(h, store.add({ source, sourceId: m.id, threadId, speaker: m.speaker, author: m.speaker === "me" ? "You" : author, ts: m.ts, text: m.text, folderId }));
+      tally(h, store.add({ source, sourceId: m.id, threadId, speaker: m.speaker, author: m.speaker === "me" ? "You" : m.by ?? author, ts: m.ts, text: m.text, folderId }));
     }
     store.nameThread(threadId, t.title);
     if (h.kept > had) h.fresh.threads.add(threadId);
@@ -517,6 +518,25 @@ function* takeOne(store: Store, h: Haul, name: string, bytes: Uint8Array, at: nu
     }
     if (h.google && GEMINI_FILE.test(name)) throw no(name, "has no Gemini chats in it that I can read.");
   }
+  if (ext === ".txt") {
+    const chat = readWhatsApp(h.zip && /(?:^|\/)_chat\.txt$/i.test(name) ? `${h.zip}/_chat.txt`.replace(/^(.*?)(?:\.zip)?\/_chat\.txt$/i, "$1.txt") : name, decode(bytes));
+    if (chat) {
+      const me = ownName(chat, store.setting("whatsapp") || ""), months = new Map<string, Talk>();
+      if (me && me !== store.setting("whatsapp")) store.setSetting("whatsapp", me);
+      // A chat goes on for years, so each month of it is one conversation.
+      for (const s of chat.said) {
+        const d = new Date(s.ts), key = `${chat.with}:${d.getFullYear()}-${d.getMonth() + 1}`;
+        if (!months.has(key)) months.set(key, { id: key, title: `${chat.with}, ${d.toLocaleDateString("en", { month: "long", year: "numeric" })}`, messages: [] });
+        months.get(key)!.messages.push({ id: `${chat.with}:${s.id}`, ts: s.ts, text: s.text, ...(s.by === me ? { speaker: "me" } : { speaker: "other", by: s.by }) });
+      }
+      // One person or group is a project of its own. Newer months go where the person has put the older ones.
+      const before = store.all("SELECT source_id s, folder_id f FROM threads WHERE source = 'whatsapp' AND substr(source_id, 1, ?) = ? ORDER BY id", chat.with.length + 1, `${chat.with}:`);
+      const into = before.length ? before.at(-1)!.f as number | null : noteFolder(store, h.known.list ??= store.folders(), "", [chat.with], chat.with);
+      h.known.list = null;
+      if (into) for (const key of months.keys()) if (!before.some((b) => b.s === key)) store.fileThread(store.thread("whatsapp", key), into);
+      return yield* keepTalks(store, h, name, "whatsapp", "WhatsApp", [...months.values()]);
+    }
+  }
   const all = readPaper(name, bytes, at);
   if (!all) throw no(name, NOT_YET.test(name) ? notYet(name) : `is not something Mindspeck can read. Try .zip, .json, .md, .txt, .docx, .html or .csv.`);
   keepPaper(store, h, name, all, dirs);
@@ -530,6 +550,7 @@ function* takeZip(store: Store, h: Haul, name: string, src: Source, at: number, 
   // A person's own notes may be about Gemini too.
   const gemini = takeout || !is(/\.(?:md|markdown|txt)$/i).length ? is(GEMINI_FILE) : [], packed = inner ? [] : is(/\.zip$/i);
   h.google = !!gemini.length;
+  h.zip = name;
   // An export of chats has other files beside them, which are not the person's notes.
   const files = chats.length ? chats : gemini.length || takeout ? [...gemini, ...is(KEEP_FILE)] : is(PAPER).filter((f) => !/\.csv$/i.test(f.name) || !list.some((x) => x.name === f.name.replace(/\.csv$/i, "_all.csv")));
   if (!files.length && takeout && !packed.length) throw no(name, NO_GEMINI);

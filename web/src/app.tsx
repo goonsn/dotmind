@@ -15,12 +15,13 @@ import { aloneWith } from "./picture.tsx";
 import { Quick, openQuick } from "./quick.tsx";
 import { MAC, PHONE, UPDATER } from "./device.ts";
 import { flush } from "./drafts.ts";
+import { HandedOver } from "./handed.tsx";
 import { Tabs } from "./phone.tsx";
 import { brain, calm, clear, setSky } from "./flight.ts";
 import { Stage, type Trip } from "./stage.tsx";
 import { blind, closeTable, get, go, goHome, holdToast, num, run, set, setSpace, setSpaces, stepBack, useApp } from "./store.ts";
 import { Talk, closeTalk } from "./talk.tsx";
-import { Dot, Mark, Popover } from "./ui.tsx";
+import { Dot, Mark, Popover, Switch } from "./ui.tsx";
 import { BringIn } from "./views/bring-in.tsx";
 import { Drops } from "./views/files.tsx";
 import { Connections } from "./views/connections.tsx";
@@ -138,6 +139,18 @@ function TextSize() {
   return <div className="text-size" role="group" aria-label="Text size" title="How large all words are"><Icon of="text" /><span>Text</span>{step(-1, "Smaller text", "M1 6h10")}<b aria-live="polite">{Math.round(n * 100)}%</b>{step(1, "Larger text", "M1 6h10M6 1v10")}</div>;
 }
 
+/** Keys that open a box for a thought in every program, in the app's own window. */
+function Anywhere() {
+  const [at, setAt] = useState({ on: false, held: false }), keys = <kbd>{MAC ? "⌘ Shift Space" : "Ctrl Shift Space"}</kbd>;
+  useEffect(() => { void window.desktop!.anywhere!().then(setAt); }, []);
+  return (
+    <div className="anywhere">
+      <div><Icon of="write" /><span>Quick thought</span><Switch on={at.on} label="Quick thought in any program" onChange={(on) => void window.desktop!.anywhere!(on).then(setAt)} /></div>
+      <p>{at.held ? <>Another program already uses {keys}.</> : at.on ? <>Press {keys} in any program.{!MAC && " Mindspeck stays by the clock when you close it."}</> : <>Write one in any program with {keys}.</>}</p>
+    </div>
+  );
+}
+
 const More = ({ row, close, children }: { row: boolean; close: () => void; children: ReactNode }) => (row ? <Popover className="nav-more" close={close}>{children}</Popover> : <div className="nav-more">{children}</div>);
 /** Whether the window is so narrow that the menu is a row, as in the 760 px rules of the stylesheet. */
 const ROW = matchMedia("(max-width: 760px)"), onRow = (f: () => void) => { ROW.addEventListener("change", f); return () => ROW.removeEventListener("change", f); };
@@ -172,7 +185,7 @@ function Nav() {
           {/* A small window has no foot, so its two ways out are here. */}
           {server?.record === "sample" && <button className="slim" title="This is a sample record. None of it is yours." onClick={goHome}>Go to my record</button>}
           {ai === "none" && <button className="slim" onClick={() => set({ chatOpen: true, engines: true })}>Connect an AI</button>}
-          {MORE.map(([id, label]) => page(id, label, id === "review" ? stale : 0))}{UPDATER?.checkUpdate && <button title="Look for a new version of Mindspeck" onClick={() => UPDATER!.checkUpdate!()}><Icon of="update" /><span>Check for updates</span></button>}{window.desktop?.showLog && <button title="What Mindspeck wrote down about its own starts and errors. None of your words are in it." onClick={() => window.desktop!.showLog!()}><Icon of="log" /><span>Show the log</span></button>}{window.desktop?.textSize && <TextSize />}</More>}
+          {MORE.map(([id, label]) => page(id, label, id === "review" ? stale : 0))}{UPDATER?.checkUpdate && <button title="Look for a new version of Mindspeck" onClick={() => UPDATER!.checkUpdate!()}><Icon of="update" /><span>Check for updates</span></button>}{window.desktop?.showLog && <button title="What Mindspeck wrote down about its own starts and errors. None of your words are in it." onClick={() => window.desktop!.showLog!()}><Icon of="log" /><span>Show the log</span></button>}{window.desktop?.textSize && <TextSize />}{window.desktop?.anywhere && <Anywhere />}</More>}
       </div>
       <div className="nav-foot">
         <Update />
@@ -282,6 +295,7 @@ export function App() {
       <Chat />
       {palette && <Palette />}
       <Quick />
+      {PHONE && <HandedOver />}
       {checking && <Checking />}
       {reviewing && <Reviewing key={reviewing} />}
     </div>

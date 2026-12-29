@@ -789,7 +789,7 @@ input[type="color"]::-webkit-color-swatch { border: 0; }
 .quick.gone { animation: quick-in 0.14s ease-in reverse forwards; pointer-events: none; }
 @keyframes quick-in { from { transform: translate(-50%, -14px); opacity: 0; } }
 .quick-top { display: flex; align-items: flex-start; }
-.quick textarea { flex: 1; min-width: 0; min-height: 0; max-height: 190px; margin-top: 14px; padding: 0 12px 6px 18px; border: 0; background: none; font-size: 17px; line-height: 23px; resize: none; }
+.quick textarea, .jot textarea { flex: 1; min-width: 0; min-height: 0; max-height: 190px; margin-top: 14px; padding: 0 12px 6px 18px; border: 0; background: none; font-size: 17px; line-height: 23px; resize: none; }
 .quick-to { position: relative; flex: none; margin: 13px 14px 0 0; }
 .quick-tag { display: flex; align-items: center; gap: 7px; height: 24px; max-width: 200px; padding: 0 8px; border: 1px solid var(--edge); font-size: 12.5px; white-space: nowrap; }
 .quick-tag span { overflow: hidden; text-overflow: ellipsis; }
@@ -1303,3 +1303,16 @@ body:has(.intro) .toast { position: fixed; z-index: 58; bottom: 86px; left: 70.8
   .two { grid-template-columns: minmax(0, 1fr); gap: 14px; }
   .explain .solid { width: 100%; text-align: center; justify-content: center; }
 }
+
+/* The box for a thought that opens over other programs. */
+.anywhere div { display: flex; align-items: center; gap: 6px; min-height: 34px; font-size: 15px; }
+.anywhere div span { flex: 1; margin-left: 5px; }
+.nav-group .anywhere .switch { width: 38px; min-height: 20px; height: 20px; padding: 3px; border: 1px solid var(--ink); }
+.anywhere p { margin: 2px 0 8px; font-size: 12.5px; line-height: 1.45; color: var(--ink2); }
+.anywhere kbd { color: var(--ink); white-space: nowrap; }
+.jot-page { overflow: hidden; background: var(--bg); }
+.jot { border: 1px solid var(--ink); background: var(--bg); }
+.jot-list { list-style: none; margin: 0; padding: 6px 0; max-height: 236px; overflow-y: auto; border-top: 1px solid var(--rule); }
+.jot-list button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 18px; font-size: 14px; text-align: left; }
+.jot-list button:hover, .jot-list button:focus-visible { background: var(--ink); color: var(--bg); outline: none; }
+.jot-list span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

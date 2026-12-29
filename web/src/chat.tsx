@@ -108,10 +108,10 @@ export function Chat() {
   const tab = useRef<HTMLButtonElement>(null), flip = (chatOpen: boolean) => (e: { detail: number }) => { set({ chatOpen }); if (!e.detail) setTimeout(() => (chatOpen ? box : tab).current?.focus()); };
   if (!isOpen) return <button className="chat-tab" ref={tab} onClick={flip(true)}>Your AI</button>;
   const tries = folders.length ? [
-    `Show me everything about ${folders[Math.min(1, folders.length - 1)].name.toLowerCase().replace(/^the /, "the ")}`,
+    `Show me everything about ${folders[Math.min(1, folders.length - 1)].name.replace(/^The /, "the ")}`,
     "Make a table of projects by month",
     "How has my focus changed over time?",
-    stale ? "Bring my notes up to date" : `When did I first mention ${folders[0].name.toLowerCase()}?`,
+    stale ? "Bring my notes up to date" : `When did I first mention ${folders[0].name.replace(/^The /, "the ")}?`,
   ] : last ? [
     `Show me everything from ${new Date(last).toLocaleDateString("en", { month: "long", year: "numeric" })}`,
     "Make a table of sources by month",

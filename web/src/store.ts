@@ -1,3 +1,4 @@
+import type { HandedFile } from "../../shared/handed.ts";
 import type { UpdateState } from "../../shared/release.ts";
 import { useMemo, useSyncExternalStore } from "react";
 import { passes } from "../../shared/table.ts";
@@ -38,9 +39,9 @@ export interface Found {
   claudeCode: number; codex: number; gemini: number; google: { agy: boolean; antigravity: boolean; antigravityLinked: boolean; geminiCli: boolean; geminiCliLinked: boolean }; vaults: { path: string; notes: number }[]; claude: boolean; claudeLinked: boolean | null; claudeApp: boolean;
   ollama: string[]; home: string; mcp: { command: string; args: string[]; env?: Record<string, string> };
 }
-declare global { interface Window { desktop?: { pathOf(file: File): string; pickFolder(): Promise<string | null>; tint(color: string, symbols: string): void; keepDrawing?(on: boolean): void; updates?(hear: (u: UpdateState) => void): void; checkUpdate?(): void; installUpdate?(): void; stopUpdate?(): void; doing?(what: string): void; textSize?(by: number): Promise<number>; sized?(hear: (n: number) => void): () => void; showLog?(): void } } }
+declare global { interface Window { desktop?: { pathOf(file: File): string; pickFolder(): Promise<string | null>; tint(color: string, symbols: string): void; keepDrawing?(on: boolean): void; updates?(hear: (u: UpdateState) => void): void; checkUpdate?(): void; installUpdate?(): void; stopUpdate?(): void; doing?(what: string): void; textSize?(by: number): Promise<number>; sized?(hear: (n: number) => void): () => void; showLog?(): void; /** Keys that open a box for a thought in every program. */ anywhere?(on?: boolean): Promise<{ on: boolean; held: boolean }>; jot?: { hide(): void; high(n: number): void; shown(hear: (there: boolean) => void): () => void } } } }
 interface App {
-  server: Server | null; brain: BrainData | null; view: View; chat: Msg[]; busy: boolean; toast: Toast | null; /** Files on their way in, and those that could not be read. */ intake: { reading: string; over: boolean; pack?: File }; lost: { name: string; why: string }[] | null;
+  server: Server | null; brain: BrainData | null; view: View; chat: Msg[]; busy: boolean; toast: Toast | null; /** Files on their way in, and those that could not be read. */ intake: { reading: string; over: boolean; pack?: File }; lost: { name: string; why: string }[] | null; /** Files another app on the phone shared, until somebody says what to do with them. */ handed: HandedFile[];
   found: Found | null; palette: boolean; /** The box for a quick thought. Goes up when words are put in it from outside. */ quick: number; chatOpen: boolean;
   /** Everything on record. `brain` is the part of it the window shows right now. */
   whole: BrainData | null; look: Look; sight: Sight; space: string; spaces: SpaceMap; viewMenu: boolean; /** Goes up when a shape is picked, so it turns to its best side. */ picked: number; shut: boolean; tour: number; offline: boolean; asked: string;
@@ -81,7 +82,7 @@ interface App {
 export interface Past { t: number; playing: boolean; secs: number; film: { done: number; of: number } | null }
 
 let app: App = {
-  server: null, brain: null, view: { screen: "brain", filter: {} }, chat: [], busy: false, toast: null, intake: { reading: "", over: false }, lost: null, found: null,
+  server: null, brain: null, view: { screen: "brain", filter: {} }, chat: [], busy: false, toast: null, intake: { reading: "", over: false }, lost: null, handed: [], found: null,
   palette: false, quick: 0, chatOpen: innerWidth > 1080 && !PHONE,
   year: null, whole: null, look: parseLook(localStorage.look ?? ""), sight: parseSight(localStorage.sight ?? ""), space: localStorage.space ?? "all", spaces: {}, viewMenu: false, picked: 0, shut: false, tour: 0, offline: false, asked: "", past: null, flying: false, alone: false, shot: null, review: null, checks: null, devices: null, pairing: "", more: false, nexts: null, nextOpen: "", nextJob: null, nextError: null, intro: false, glow: null, engines: false, boxed: 0, back: 0, talk: 0, sought: [], path: null,
 };

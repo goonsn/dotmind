@@ -6,6 +6,7 @@ import { moveHome } from "../server/move.ts";
 import { HOME, PIPE, call, running } from "../server/pipe.ts";
 import { diary, trace } from "./log.ts";
 import { placeOf, swapIn } from "./mac.ts";
+import { jotter } from "./jot.ts";
 import { type Box, inside, knownSize, least, textSize } from "./place.ts";
 import { relayTo } from "./relay.ts";
 import { unlink } from "./unlink.ts";
@@ -27,7 +28,7 @@ app.setAppUserModelId("app.dotmind.desktop");
 protocol.registerSchemesAsPrivileged([{ scheme: "dotmind", privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, codeCache: true } }]);
 
 /** How the window was left: its place, its text size and the colours of its page. */
-let last: Partial<Box> & { full?: boolean; size?: number; color?: string; symbols?: string } = {};
+let last: Partial<Box> & { full?: boolean; size?: number; color?: string; symbols?: string; anywhere?: boolean } = {};
 try { last = JSON.parse(readFileSync(PLACE, "utf8")) ?? {}; } catch { /* the first start */ }
 const hex = (c: unknown, or: string) => (typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c) ? c : or);
 const colors = () => ({ color: hex(last.color, "#000000"), symbols: hex(last.symbols, "#ffffff") });
@@ -179,6 +180,23 @@ ipcMain.on("tint", (_e, color: string, symbols: string) => {
   if (color !== last.color || symbols !== last.symbols) { Object.assign(last, { color, symbols }); keepPlace(); }
 });
 ipcMain.handle("text-size", (_e, by: unknown) => { if (by === 1 || by === -1) changeSize(by); return size(); });
+
+/** Without its window it stays by the clock while an assistant or the keys for a thought need it. */
+const jot = jotter(`${ORIGIN}/jot.html`, () => ({ color: colors().color, size: size() }));
+const quiet = process.argv.includes("--background");
+function byTheClock() {
+  if (!quiet && (MAC || !jot.state().on)) { tray?.destroy(); tray = null; return; }
+  if (!tray) {
+    tray = new Tray(MAC ? nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 }) : ICON);
+    tray.setToolTip("Mindspeck");
+    tray.on("click", openWindow);
+  }
+  tray.setContextMenu(Menu.buildFromTemplate([{ label: "Open Mindspeck", click: openWindow }, ...(jot.state().on ? [{ label: "Write a thought", click: jot.toggle }] : []), { label: "Quit", click: () => app.quit() }]));
+}
+ipcMain.handle("anywhere", (_e, on: unknown) => {
+  if (typeof on === "boolean") { last.anywhere = on; keepPlace(); jot.set(on); jot.ready(); byTheClock(); }
+  return jot.state();
+});
 ipcMain.on("show-log", () => void shell.openPath(LOG));
 
 /** A film is drawn picture by picture, so it must not stop while another window is in front. */
@@ -334,18 +352,14 @@ else {
       if (notes) item.once("done", (_d, how) => { if (how === "completed") shell.showItemInFolder(item.getSavePath()); });
     });
     // An assistant can start Mindspeck without a window. The tray icon shows that it is running.
-    const quiet = process.argv.includes("--background");
-    if (quiet) {
-      tray = new Tray(MAC ? nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 }) : ICON);
-      app.dock?.hide();
-      tray.setToolTip("Mindspeck");
-      tray.setContextMenu(Menu.buildFromTemplate([{ label: "Open Mindspeck", click: openWindow }, { label: "Quit", click: () => app.quit() }]));
-      tray.on("click", openWindow);
-    }
+    if (quiet) app.dock?.hide();
+    if (last.anywhere) jot.set(true);
+    byTheClock();
     afterUpdate();
     if (!quiet) openWindow();
     await startRecord();
     if (quitting) return;
+    jot.ready();
     // The setup that opened this copy needs a moment to finish.
     setTimeout(() => { if (!ready && !taken()) void sweep().catch(() => {}); }, 30_000);
     void check(false); setInterval(() => void check(false), 3_600_000);

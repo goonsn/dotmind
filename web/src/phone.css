@@ -95,6 +95,13 @@
 .shade.bare { z-index: 46; background: none; }
 .phone .quick { z-index: 47; top: auto; left: 0; bottom: 0; width: 100%; transform: none; border-width: 1px 0 0; padding-bottom: var(--foot); transition: transform 0.12s ease-out; animation: up 0.22s cubic-bezier(0.2, 0.9, 0.25, 1); }
 .phone .quick.gone { animation: quick-down 0.2s ease-in forwards; }
+.handed { z-index: 47; bottom: 0; padding: 26px 20px calc(var(--foot) + 16px); }
+.handed h2 { font-size: 20px; }
+.handed ul { list-style: none; margin: 12px 0; padding: 0; border: 1px solid var(--ink); }
+.handed li { padding: 11px 12px; font-size: 15px; overflow-wrap: anywhere; }
+.handed li + li { border-top: 1px solid var(--ink); }
+.handed-does { display: flex; justify-content: flex-end; gap: 12px; margin-top: 18px; }
+.phone:has(.handed) .update.afloat { visibility: hidden; }
 @keyframes quick-down { to { transform: translateY(100%); } }
 .phone .quick textarea { display: block; width: 100%; min-height: 75px; max-height: 167px; padding: 0 20px 6px; font-size: 17px; }
 .phone .quick-line { height: 32px; padding: 0 20px; font-size: 13px; }

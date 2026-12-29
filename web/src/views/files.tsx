@@ -23,17 +23,18 @@ export function tell(all: Came[], lost: Lost[] = []) {
 const LARGE = 200e6, MOST = 1.2e9;
 const change = (patch: Partial<ReturnType<typeof get>["intake"]>) => set({ intake: { ...get().intake, ...patch } });
 let line: File[] | null = null;
-async function take(all: FileList | File[]) {
+/** `gone` are files that could not even be opened. They are told about together with the rest. */
+export async function take(all: FileList | File[], gone: Lost[] = []) {
   const list = [...all].filter((f) => !isOneFile(f)), whole = [...all].find(isOneFile);
   if (whole) {
     change({ pack: whole });
     if (get().view.screen !== "bring-in" && !get().intro) toast("That file holds a whole record. It is opened on the page Add.", () => go({ screen: "bring-in" }), { label: "Open it" });
   }
-  if (!list.length) return;
+  if (!list.length) { if (gone.length) tell([], gone); return; }
   // More of them, while the first are still being read.
-  if (line) return void line.push(...list);
+  if (line) { line.push(...list); if (gone.length) tell([], gone); return; }
   line = list;
-  const came: Came[] = [], lost: Lost[] = []; let locked = false;
+  const came: Came[] = [], lost: Lost[] = [...gone]; let locked = false;
   for (const f of list) {
     change({ reading: f.name });
     try {
@@ -49,8 +50,9 @@ async function take(all: FileList | File[]) {
   }
   line = null;
   change({ reading: "" });
+  // Going from the sample to the own record takes messages away, so this one comes after it.
+  await refresh().catch(() => {});
   if (!locked || came.length || lost.length) tell(came, lost);
-  void refresh();
 }
 /** A folder isn't read once, it is followed. Only the computer app is told where it lies. */
 function drop(d: DataTransfer) {

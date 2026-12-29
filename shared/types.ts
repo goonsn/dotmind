@@ -144,6 +144,7 @@ export const SOURCE_NAMES: Record<string, string> = {
   claude: "Claude",
   gemini: "Gemini",
   "gemini-cli": "Gemini CLI",
+  whatsapp: "WhatsApp",
   antigravity: "Antigravity",
   folder: "Notes folder",
   file: "Files",

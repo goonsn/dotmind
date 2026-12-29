@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { diary, trace } from "../app/log.ts";
-import { inside, knownSize, least, textSize } from "../app/place.ts";
+import { inside, jotPlace, knownSize, least, textSize } from "../app/place.ts";
 import { relayTo } from "../app/relay.ts";
 
 const nap = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -80,4 +80,13 @@ test("the log says what happened without a word of yours, and stays small", () =
     log("the last line");
     const end = readFileSync(file, "utf8"); assert.ok(end.length <= 210_000); assert.match(end, /the last line\n$/); assert.match(end, /^20\d\d-/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("the box for a thought stands in the middle of the screen and never past its edges", () => {
+  const a = { x: 1920, y: 40, width: 1600, height: 900 };
+  assert.deepEqual(jotPlace(a, 1, 78), { x: 2410, y: 220, width: 620, height: 78 });
+  assert.equal(jotPlace(a, 1.5, 78).width, 930);
+  assert.equal(jotPlace(a, 1, 0).height, 72);
+  const small = { x: 0, y: 0, width: 500, height: 300 }, b = jotPlace(small, 1.5, 400);
+  assert.ok(b.x >= 0 && b.y >= 0 && b.x + b.width <= 500 && b.y + b.height <= 300);
 });

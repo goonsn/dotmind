@@ -1,4 +1,5 @@
 /** Starts before the window. What the window asks the server for, it gets from the phone itself. */
+import { type Handed, readHanded } from "../shared/handed.ts";
 import { type Latest, type UpdateState, newer, readLatest } from "../shared/release.ts";
 
 interface Droid {
@@ -12,6 +13,8 @@ interface Droid {
   save?(id: number, body: string): void;
   /** One sentence about what went missing when Android ended the app, once. */
   missed?(): string;
+  /** What other apps shared since the last time this was asked. */
+  handed?(): string;
   /** Keeps the screen on. */
   stay?(on: boolean): void;
   /** Asks where a file should go, and writes it there. */
@@ -24,7 +27,7 @@ interface Droid {
 }
 /** The same three things the window knows from the computer. */
 interface Updater { version: string; updates(hear: (u: UpdateState) => void): void; checkUpdate(): void; installUpdate(): void }
-interface Phone { tint(color: string, ink: string): void; back?: () => boolean; answer(id: number, ok: boolean, value: string): void; tell(m: object): void; goBack(): boolean; updater: Updater; fresh(what: string, value: string): void; /** When the second copy was made, and why there is no newer one. */ copy: { at: number; why: string } }
+interface Phone { tint(color: string, ink: string): void; back?: () => boolean; answer(id: number, ok: boolean, value: string): void; tell(m: object): void; goBack(): boolean; /** Another app shared something, and what it is. */ came(): void; handed(): Handed[]; updater: Updater; fresh(what: string, value: string): void; /** When the second copy was made, and why there is no newer one. */ copy: { at: number; why: string } }
 declare global { interface Window { Droid: Droid; dotmindPhone?: Phone } }
 
 /** What the next start should do: "look" reads the notes through, because part of them is damaged, and "empty" begins with nothing. */
@@ -86,6 +89,8 @@ window.dotmindPhone = {
   /** Another device is at the door. */
   tell: (m) => worker.postMessage(m),
   goBack: () => window.dotmindPhone!.back?.() ?? false,
+  came: () => { dispatchEvent(new Event("handed")); },
+  handed: () => readHanded(window.Droid.handed?.() ?? "[]"),
   copy: { at: +(localStorage.getItem("dotmind.copied") ?? 0), why: "" },
 };
 
