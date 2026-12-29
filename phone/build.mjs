@@ -1,5 +1,5 @@
 /** Puts the window, the record and the wasm together in phone/www, ready to go into the app. */
-import { cpSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
@@ -9,8 +9,10 @@ const here = dirname(fileURLToPath(import.meta.url)), root = join(here, ".."), o
 await buildWindow({ root: join(root, "web"), logLevel: "warn" }); // always a fresh one, never what an earlier build left
 rmSync(out, { recursive: true, force: true });
 cpSync(join(root, "web", "dist"), out, { recursive: true });
+// A finger points at nothing. What a mouse lights up by pointing is lit while the finger is on it, and does not stay lit afterwards.
+for (const f of readdirSync(join(out, "assets")).filter((f) => f.endsWith(".css"))) writeFileSync(join(out, "assets", f), readFileSync(join(out, "assets", f), "utf8").replaceAll(":hover", ":active"));
 rmSync(join(out, "app.webmanifest"), { force: true });
-cpSync(join(root, "node_modules/@sqlite.org/sqlite-wasm/dist/sqlite3.wasm"), join(out, "sqlite3.wasm"));
+cpSync(fileURLToPath(import.meta.resolve("@sqlite.org/sqlite-wasm/sqlite3.wasm")), join(out, "sqlite3.wasm"));
 
 const node = join(here, "shims/node.ts"), sqlite = join(here, "shims/sqlite.ts");
 const shared = { bundle: true, minify: true, target: "chrome108", legalComments: "none", define: { "process.env": "{}", "process.platform": '"android"' } };

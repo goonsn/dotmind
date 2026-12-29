@@ -36,14 +36,21 @@ export class Sounds {
   setLoud(v: number) {
     this.loud = v; if (this.out) this.out.gain.setTargetAtTime(v, this.ctx!.currentTime, 0.02);
     if (!v) this.hush(); else if (!this.file) setTimeout(() => { if (this.loud) void this.read(); }, 1500);
+    // Opening it holds the window up for a tenth of a second, so it happens at the first press and not in the first move, nor while someone types.
+    if (v && !this.ctx && typeof document !== "undefined") document.addEventListener("pointerdown", this.first, { once: true, capture: true });
+  }
+  private first = () => { if (this.loud && !document.hidden) { this.open(); this.doze(); } };
+  private open() {
+    if (this.ctx) return;
+    try { this.ctx = new AudioContext({ latencyHint: "interactive" }); this.out = this.ctx.createGain(); this.out.gain.value = this.loud; this.out.connect(this.ctx.destination); } catch { /* no sound on this computer */ }
   }
   private read() {
     // It can be read before anything may be heard.
     return (this.file ??= fetch("/sounds.ogg").then((r) => { if (!r.ok) throw new Error("The sounds could not be read."); return r.arrayBuffer(); }).then((b) => new OfflineAudioContext(2, 1, 48000).decodeAudioData(b)).catch((e) => { console.warn(e); return null; }));
   }
 
-  /** Plays a sound with a move that takes `secs`. `from` skips what of the sound is over already. */
-  play(name: SoundName, { secs, from = 0 }: { secs?: number; from?: number } = {}) {
+  /** Plays a sound with a move that takes `secs`. `from` skips what of the sound is over already, and `loud` is for one that should be softer than the others. */
+  play(name: SoundName, { secs, from = 0, loud = 1 }: { secs?: number; from?: number; loud?: number } = {}) {
     if (!this.loud || document.hidden) return;
     const now = performance.now(), hold = name === "crackle";
     if (name === "dots") {
@@ -54,15 +61,15 @@ export class Sounds {
     this.stop((p) => (p.name === "crackle") === hold);
     const turn = hold ? ++this.held : ++this.asked;
     clearTimeout(this.rest);
-    try { if (!this.ctx) { this.ctx = new AudioContext({ latencyHint: "interactive" }); this.out = this.ctx.createGain(); this.out.gain.value = this.loud; this.out.connect(this.ctx.destination); } } catch { return; }
-    const c = this.ctx!;
+    this.open(); if (!this.ctx) return;
+    const c = this.ctx;
     void Promise.all([this.read(), c.state === "running" ? null : c.resume().catch(() => {})]).then(([sound]) => {
       if (!sound || !this.loud || turn !== (hold ? this.held : this.asked) || c.state !== "running") { this.doze(); return; }
       const late = (performance.now() - now) / 1000; if (late > LATE) { this.doze(); return; }
       const s: Sound = SOUNDS[name], rate = pace(s, secs), skip = from + (late + Math.min(0.12, c.outputLatency || 0)) * rate; if (skip >= s.long) { this.doze(); return; }
       const src = c.createBufferSource(), gain = c.createGain(), t = c.currentTime, p: Playing = { name, from: src, gain, began: now };
       src.buffer = sound; src.playbackRate.value = rate; src.connect(gain).connect(this.out!);
-      gain.gain.setValueAtTime(0, t); gain.gain.linearRampToValueAtTime(1, t + 0.004);
+      gain.gain.setValueAtTime(0, t); gain.gain.linearRampToValueAtTime(loud, t + 0.004);
       src.onended = () => { gain.disconnect(); this.live.delete(p); this.doze(); };
       if (s.round) { src.loop = true; src.loopStart = s.at + s.round[0]; src.loopEnd = s.at + s.round[1]; src.start(t, s.at + skip); } else src.start(t, s.at + skip, s.long - skip);
       this.live.add(p); this.played.push(name); if (this.played.length > 50) this.played.shift();

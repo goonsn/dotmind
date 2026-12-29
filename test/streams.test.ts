@@ -25,7 +25,7 @@ test("signals shoot through the stem, and now and then one goes along a connecti
   assert.ok(plain.tone.some((v) => v === 3) && plain.dots.some((v, i) => i % 3 === 2 && v === 0), "some connections send dots, others rest");
   const paces = new Set<number>(), heads = new Set<number>(), tunnels = new Set<number>(), quick: number[] = [], slow: number[] = [];
   for (let i = 0; i < s.seed.length; i++) {
-    const w = s.dots[i * 3], beats = s.dots[i * 3 + 2], kind = Math.floor(s.tone[i]), stem = s.ways[w * KNOTS * 4 + 3] === 1;
+    const w = s.dots[i * 3], beats = s.dots[i * 3 + 2], kind = Math.floor(s.tone[i]), stem = s.ways[w * KNOTS * 4 + 3] > 0;
     assert.ok(w >= 0 && w < ways && s.dots[i * 3 + 1] >= 0 && s.dots[i * 3 + 1] <= 1);
     assert.ok(Number.isInteger(beats), "a whole number of runs, so it never jumps"); assert.equal(kind === 1 || kind === 2, stem);
     assert.ok(s.ends[i * 2] < 800 && s.ends[i * 2 + 1] < 800);
@@ -36,7 +36,7 @@ test("signals shoot through the stem, and now and then one goes along a connecti
   assert.deepEqual([...heads].sort(), [...tunnels].sort(), "one signal for every tunnel");
   assert.ok(Math.max(...slow) < Math.min(...quick), "they set out far less often than in the stem");
   // Every place on a way of the stem lies inside the stem.
-  for (let k = 0; k < s.ways.length; k += 4) if (s.ways[k + 3] === 1) { let d = 9; for (let j = 0; j < trunk.length; j += 4) d = Math.min(d, Math.hypot(s.ways[k] - trunk[j], s.ways[k + 1] - trunk[j + 1], s.ways[k + 2] - trunk[j + 2]) / trunk[j + 3]); assert.ok(d < 1.1, String(d)); }
+  for (let k = 0; k < s.ways.length; k += 4) if (s.ways[k + 3] > 0) { let d = 9; for (let j = 0; j < trunk.length; j += 4) d = Math.min(d, Math.hypot(s.ways[k] - trunk[j], s.ways[k + 1] - trunk[j + 1], s.ways[k + 2] - trunk[j + 2]) / trunk[j + 3]); assert.ok(d < 1.1, String(d)); }
 });
 
 test("in the brain a connection goes straight from one entry to the other", () => {

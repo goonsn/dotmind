@@ -47,6 +47,8 @@ import java.util.concurrent.Executors;
 public final class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
     private static final int PICK = 1, WRITE = 2;
+    /** The second copies of the record, the newest first. */
+    private static final String[] COPIES = {"record.gz", "record.old.gz"};
 
     private final ExecutorService work = Executors.newCachedThreadPool();
     /** The copy of the record is written one after another, never two at once. */
@@ -61,6 +63,15 @@ public final class MainActivity extends Activity {
     private int asked;
     /** The window that is there, for word about an update. */
     static MainActivity now;
+    /** Android's question about an update that came while nobody was looking. */
+    static Intent question;
+    /** Whether the window can be seen, and whether its page has to be opened again once it can. */
+    private boolean seen, shut;
+    /** How often the page ended lately, and when it last did. */
+    private int ended;
+    private long endedAt;
+    /** What went missing because Android ended the app in between. */
+    private String missed = "";
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -103,17 +114,37 @@ public final class MainActivity extends Activity {
     }
 
     @Override
-    protected void onStart() { super.onStart(); door.awake(true); }
+    protected void onStart() {
+        super.onStart();
+        seen = true;
+        door.awake(true);
+        if (shut) { shut = false; root.removeAllViews(); open(); }
+        if (question != null) { Intent q = question; question = null; confirm(q); }
+    }
 
     @Override
-    protected void onStop() { super.onStop(); door.awake(false); }
+    protected void onStop() { super.onStop(); seen = false; door.awake(false); }
+
+    /** The page ended three times in a few minutes. Better to say so than to try for ever. */
+    private void tired() {
+        android.widget.Button b = new android.widget.Button(this);
+        b.setText("This phone ran out of memory. Your notes are safe. Tap to open them again.");
+        b.setAllCaps(false);
+        b.setTextColor(Color.WHITE);
+        b.setTextSize(17);
+        b.setBackgroundColor(Color.BLACK);
+        int side = Math.round(28 * getResources().getDisplayMetrics().density);
+        b.setPadding(side, side, side, side);
+        b.setOnClickListener(v -> { root.removeAllViews(); ended = 0; shut = false; open(); });
+        root.addView(b, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
 
     @Override
     protected void onDestroy() {
         if (now == this) now = null;
         door.shut();
         root.removeAllViews();
-        web.destroy();
+        if (!shut) web.destroy();
         // A copy that is being written is finished first.
         disk.shutdown();
         work.shutdownNow();
@@ -126,12 +157,13 @@ public final class MainActivity extends Activity {
 
     /** The page closes what is open. With nothing left to close, the app steps aside. */
     private void back() {
+        if (shut) { moveTaskToBack(true); return; }
         web.evaluateJavascript("window.dotmindPhone ? dotmindPhone.goBack() : false", did -> { if (!"true".equals(did)) moveTaskToBack(true); });
     }
 
     // ---- talking to the page ----
 
-    private void run(String js) { root.post(() -> web.evaluateJavascript(js, null)); }
+    private void run(String js) { root.post(() -> { if (!shut) web.evaluateJavascript(js, null); }); }
     private void answer(int id, boolean ok, String value) { run("dotmindPhone.answer(" + id + "," + ok + "," + JSONObject.quote(value) + ")"); }
     /** `what` is an object that is written out already. */
     private void tell(String what) { run("window.dotmindPhone && dotmindPhone.tell(" + what + ")"); }
@@ -149,7 +181,7 @@ public final class MainActivity extends Activity {
         public String about() {
             String name = Settings.Global.getString(getContentResolver(), "device_name");
             if (name == null || name.trim().isEmpty()) name = Build.MODEL;
-            try { return new JSONObject().put("name", name.trim()).put("version", getPackageManager().getPackageInfo(getPackageName(), 0).versionName).toString(); } catch (org.json.JSONException | PackageManager.NameNotFoundException e) { return "{\"name\":\"Phone\"}"; }
+            try { return new JSONObject().put("name", name.trim()).put("version", getPackageManager().getPackageInfo(getPackageName(), 0).versionName).put("parts", true).toString(); } catch (org.json.JSONException | PackageManager.NameNotFoundException e) { return "{\"name\":\"Phone\"}"; }
         }
 
         @JavascriptInterface
@@ -158,7 +190,7 @@ public final class MainActivity extends Activity {
                 int c;
                 try { c = Color.parseColor(color); } catch (IllegalArgumentException e) { return; }
                 root.setBackgroundColor(c);
-                web.setBackgroundColor(c);
+                if (!shut) web.setBackgroundColor(c);
                 bars(c, dark);
             });
         }
@@ -171,26 +203,44 @@ public final class MainActivity extends Activity {
         @JavascriptInterface
         public void find(int id, String text) { later(work, id, () -> wifi.find(text)); }
 
+        /** Where the second copies lie, the newest first. The page reads them from there, so nobody has to hold one whole. */
         @JavascriptInterface
         public void load(int id) {
             later(disk, id, () -> {
-                File f = new File(getFilesDir(), "record.gz");
-                return f.exists() ? Base64.encodeToString(Files.readAllBytes(f.toPath()), Base64.NO_WRAP) : "";
+                StringBuilder all = new StringBuilder();
+                for (String name : COPIES) if (new File(getFilesDir(), name).exists()) all.append(all.length() == 0 ? "" : " ").append("/kept/").append(name);
+                return all.toString();
             });
         }
 
+        /** The second copy in pieces. The last piece makes it count. The one of an earlier day stays beside it, unless words were erased since. */
         @JavascriptInterface
-        public void save(int id, String body) {
+        public void part(int id, String body, boolean first, boolean last, boolean alone) {
             later(disk, id, () -> {
-                File f = new File(getFilesDir(), "record.gz"), next = new File(getFilesDir(), "record.new");
-                try (FileOutputStream out = new FileOutputStream(next)) {
+                File f = new File(getFilesDir(), COPIES[0]), old = new File(getFilesDir(), COPIES[1]), next = new File(getFilesDir(), "record.new");
+                try (FileOutputStream out = new FileOutputStream(next, !first)) {
                     out.write(Base64.decode(body, Base64.DEFAULT));
-                    out.getFD().sync();
+                    if (last) out.getFD().sync();
                 }
+                if (!last) return "";
+                boolean keep = !alone && f.exists() && (!old.exists() || f.lastModified() - old.lastModified() > 86_400_000L);
+                if (keep) Files.copy(f.toPath(), old.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.COPY_ATTRIBUTES);
                 if (!next.renameTo(f)) throw new IOException("The copy could not be kept.");
+                if (alone && old.exists() && !old.delete()) throw new IOException("The older copy could not be taken away.");
                 return "";
             });
         }
+
+        /** The screen stays on while something long goes on, such as the first sync. */
+        @JavascriptInterface
+        public void stay(boolean on) {
+            int f = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON;
+            root.post(() -> { if (on) getWindow().addFlags(f); else getWindow().clearFlags(f); });
+        }
+
+        /** One sentence about what went missing, once. */
+        @JavascriptInterface
+        public String missed() { String m = missed; missed = ""; return m; }
 
         /** The phone's own window for saving, which has Drive in it when that is installed. */
         @JavascriptInterface
@@ -261,9 +311,11 @@ public final class MainActivity extends Activity {
     }
 
     /** Android's own question whether the new version may be installed. */
-    void confirm(Intent question) {
+    void confirm(Intent ask) {
         root.post(() -> {
-            try { if (question != null) startActivity(question); } catch (android.content.ActivityNotFoundException | SecurityException e) { fresh("failed", "This phone does not let Mindspeck install the new version."); }
+            // Out of sight Android shows nothing, so it waits until somebody looks.
+            if (!seen) { question = ask; return; }
+            try { if (ask != null) startActivity(ask); } catch (android.content.ActivityNotFoundException | SecurityException e) { fresh("failed", "This phone does not let Mindspeck install the new version."); }
         });
     }
 
@@ -290,6 +342,9 @@ public final class MainActivity extends Activity {
                 byte[] body = door.body(path.substring(7));
                 return body == null ? none() : page("application/octet-stream", new ByteArrayInputStream(body));
             }
+            if (path.startsWith("/kept/")) for (String name : COPIES) if (path.equals("/kept/" + name)) {
+                try { return page("application/octet-stream", new java.io.FileInputStream(new File(getFilesDir(), name))); } catch (IOException e) { return none(); }
+            }
             try { return page(kind(path), getAssets().open("www" + ("/".equals(path) ? "/index.html" : path))); } catch (IOException e) { return none(); }
         }
 
@@ -301,13 +356,19 @@ public final class MainActivity extends Activity {
             return true;
         }
 
-        /** The phone may stop the page when it runs out of memory. It starts again with everything still there. */
+        /** The phone may stop the page when it runs out of memory. It starts again with everything still there, but not out of sight, which is when Android wanted the room. */
         @Override
         public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail why) {
             door.shut();
             root.removeAllViews();
             view.destroy();
-            open();
+            shut = true;
+            getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            if (picking != null) { picking.onReceiveValue(null); picking = null; }
+            long at = android.os.SystemClock.elapsedRealtime();
+            ended = at - endedAt < 180_000 ? ended + 1 : 1;
+            endedAt = at;
+            if (ended >= 3) { shut = true; tired(); } else if (seen) { shut = false; open(); }
             return true;
         }
 
@@ -351,16 +412,21 @@ public final class MainActivity extends Activity {
         writing = null;
         if (b == null) {
             // Mindspeck was closed meanwhile, so there is nothing to put into the empty file.
+            if (to != null) missed = "The file was not saved, because the phone closed Mindspeck in between. Please save it again.";
             if (to != null) try { DocumentsContract.deleteDocument(getContentResolver(), to); } catch (Exception e) { /* it stays, empty */ }
             return;
         }
         int id = asked;
         if (to == null) { answer(id, true, ""); return; }
         later(work, id, () -> {
-            try (OutputStream out = getContentResolver().openOutputStream(to)) {
+            try (OutputStream out = getContentResolver().openOutputStream(to, "wt")) {
                 if (out == null) throw new IOException("Nothing can be saved there.");
                 out.write(b);
             }
+            // Some places leave the end of an older, longer file behind, and then it can't be opened.
+            try (android.os.ParcelFileDescriptor d = getContentResolver().openFileDescriptor(to, "r")) {
+                if (d != null && d.getStatSize() > b.length) throw new IOException("An older file is still in there. Save it under another name.");
+            } catch (java.io.FileNotFoundException | SecurityException e) { /* it can't be read back here */ }
             return "saved";
         });
     }
@@ -368,6 +434,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int what, int how, Intent got) {
         if (what == WRITE) { put(how == RESULT_OK && got != null ? got.getData() : null); return; }
+        if (what == PICK && picking == null && how == RESULT_OK) { missed = "That file didn't come in, because the phone closed Mindspeck in between. Please choose it again."; return; }
         if (what != PICK || picking == null) { super.onActivityResult(what, how, got); return; }
         Uri[] all = null;
         if (how == RESULT_OK && got != null) {

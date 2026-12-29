@@ -1,6 +1,7 @@
 /** Asks the threads beside the page for shapes, close-ups and connections, so the picture never stands still while one is worked out. */
 import { PHONE } from "../device.ts";
 import { keepBody, known } from "./bodies.ts";
+import { UNREAD } from "./scans.ts";
 import { grownKnown, keepGrown, type Part } from "./grown.ts";
 import type { Ask } from "./maker.worker.ts";
 import type { Arrangement } from "./arrange.ts";
@@ -13,7 +14,7 @@ class Thread {
     try {
       // Its name tells it that it runs on a phone, where shapes have fewer specks.
       const w = new Worker(new URL("./maker.worker.ts", import.meta.url), { type: "module", name: PHONE ? "phone" : "computer" });
-      w.onmessage = ({ data }: MessageEvent<{ id: number; done: never; error?: string }>) => { const o = this.open.get(data.id); this.open.delete(data.id); if (data.error !== undefined) { this.works = false; o?.fail(new Error(data.error)); } else o?.done(data.done); };
+      w.onmessage = ({ data }: MessageEvent<{ id: number; done: never; error?: string }>) => { const o = this.open.get(data.id); this.open.delete(data.id); if (data.error !== undefined) { if (!data.error.endsWith(UNREAD)) this.works = false; o?.fail(new Error(data.error)); } else o?.done(data.done); };
       w.onerror = (e) => { e.preventDefault(); this.broke(); };
       this.worker = w;
     } catch { this.broke(); }

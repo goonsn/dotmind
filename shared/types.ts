@@ -5,6 +5,8 @@ export interface Folder {
   name: string;
   color: number;
   aliases: string[];
+  /** The numbers of the folders that were merged into this one. */
+  was?: number[];
   count: number;
 }
 
@@ -45,6 +47,7 @@ export interface NoteMeta {
   id: number;
   title: string;
   folderId: number | null;
+  created: number;
   updated: number;
   reviewed: number;
   by: string;
@@ -89,6 +92,10 @@ export interface View {
   table?: TableSpec;
   entry?: number;
   note?: number;
+  /** The title a new note begins with. */
+  begin?: string;
+  /** The project or conversation “Where was I” is open on. */
+  pickup?: { folder?: number; thread?: number };
 }
 
 /** What was found on the web, and where. */
@@ -144,3 +151,5 @@ export const SOURCE_NAMES: Record<string, string> = {
   assistant: "Saved by an assistant",
   sample: "Sample",
 };
+/** Where something was said, at the end of a line: " in Claude". */
+export const inSource = (s: string) => (s === "written" || s === "assistant" || s === "sample" ? "" : ` in ${s === "folder" ? "your notes folder" : s === "file" ? "a file" : SOURCE_NAMES[s] ?? s}`);

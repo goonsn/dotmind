@@ -1,10 +1,13 @@
+import { useEffect, useRef, useState } from "react";
 import { ask, count, day, folderOf, get, tintOf, go, num, run, set, useApp } from "../store.ts";
 import { Dot, EntryRow } from "../ui.tsx";
 import { useNote } from "./notes.tsx";
 
 function Card({ id }: { id: number }) {
-  const n = useNote(id);
-  if (!n) return <div className="review-card waiting" />;
+  // With hundreds of notes, only those near the screen are asked for.
+  const box = useRef<HTMLDivElement>(null), [near, setNear] = useState(false), n = useNote(near ? id : undefined);
+  useEffect(() => { if (near) return; const o = new IntersectionObserver((all) => { if (all.some((x) => x.isIntersecting)) setNear(true); }, { root: box.current!.closest(".view"), rootMargin: "900px 0px" }); o.observe(box.current!); return () => o.disconnect(); }, [near]);
+  if (!n) return <div className="review-card waiting" ref={box} />;
   return (
     <article className="review-card">
       <header><Dot color={tintOf(n.folderId)} size={9} /><button className="link" onClick={() => go({ screen: "notes", note: id })}>{n.title}</button><span>last checked {day(n.reviewed)}</span></header>

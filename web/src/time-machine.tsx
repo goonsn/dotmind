@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef } from "react";
+import { type ReactNode, useEffect, useMemo, useRef } from "react";
 import { PHONE } from "./device.ts";
 import { film, leavePast, pace, play, studio } from "./past.ts";
 import { PeriodStrip } from "./strip.tsx";
 import { count, matcher, useApp } from "./store.ts";
 import { filterName } from "./stage.tsx";
+import { Together } from "./ui.tsx";
 
 /** The weeks at the bottom, and the button that plays them. */
 export function TimeMachine() {
@@ -13,7 +14,7 @@ export function TimeMachine() {
     <>
       {past && (
         <div className="time-bar">
-          <div className="choices" role="group" aria-label="How long it plays">{[15, 30, 60].map((s) => <button key={s} aria-pressed={past.secs === s} onClick={() => pace(s)}>{s} s</button>)}</div>
+          <Together className="choices" aria-label="How long it plays">{[15, 30, 60].map((s) => <button key={s} aria-pressed={past.secs === s} onClick={() => pace(s)}>{s} s</button>)}</Together>
           {!PHONE && <button className="line" onClick={() => void film()}>Save as video</button>}
           <button className="line" onClick={leavePast}>Back to today</button>
         </div>
@@ -27,7 +28,7 @@ export function TimeMachine() {
 }
 
 /** The day the brain is shown at, in place of the usual heading. */
-export function PastHeading() {
+export function PastHeading({ children }: { children?: ReactNode }) {
   const past = useApp((a) => a.past)!, brain = useApp((a) => a.brain)!, filter = useApp((a) => a.view.filter);
   const m = useMemo(() => matcher(brain, filter), [brain, filter]);
   const n = brain.ts.reduce((s, t, i) => s + (t <= past.t && (!m || m(i)) ? 1 : 0), 0);
@@ -35,6 +36,7 @@ export function PastHeading() {
     <div className="heading past">
       <h1>{new Date(past.t).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}</h1>
       <span>{count(n)}{m ? ` in ${filterName(filter) || "a selection"}` : ""}</span>
+      {children}
     </div>
   );
 }

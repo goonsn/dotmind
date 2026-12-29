@@ -4,6 +4,7 @@
 .phone :is(.words, .lines, .msg, input, textarea) { user-select: text; }
 .phone input, .phone textarea, .phone select { font-size: 16px; min-height: 44px; }
 .phone .solid, .phone .line, .phone .danger { min-height: 44px; padding: 8px 16px; }
+.phone .line.icon { padding: 0; width: 44px; }
 .phone .quiet { min-height: 40px; }
 .phone .quiet.icon { width: 44px; height: 44px; }
 .phone .app, .phone .app.with-chat { display: block; height: 100%; }
@@ -26,12 +27,25 @@
 .more > button span { color: var(--ink2); font-size: 13.5px; }
 .more > button em { position: absolute; right: 20px; top: 50%; margin-top: -11px; min-width: 24px; text-align: center; line-height: 22px; border: 1px solid var(--edge); }
 .more .pc { display: flex; align-items: center; gap: 12px; padding: 14px 20px; }
-.more .pc i { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+.more .pc i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
 .more .pc div { display: grid; margin-right: auto; }
 .more .pc span { color: var(--ink2); font-size: 13px; }
 
+.more .only { display: flex; flex-wrap: wrap; gap: 0 22px; padding: 12px 20px 8px; border-top: 1px solid var(--rule); color: var(--ink2); font-size: 13.5px; }
+.more .only p { flex-basis: 100%; }
+.more .only .link { color: var(--ink); min-height: 44px; }
+
+/* Nobody should take the sample for their own notes. */
+.sample-line { position: fixed; z-index: 13; top: var(--top); left: 0; right: 0; height: 36px; display: flex; align-items: center; justify-content: space-between; padding: 0 20px; background: var(--bg); border-bottom: 1px solid var(--edge); font-size: 13.5px; color: var(--ink2); }
+.sample-line .link { color: var(--ink); min-height: 36px; }
+.phone .sampled .main { top: calc(var(--top) + 36px); }
+
 /* Short messages stand over the bar, clear of titles and buttons. */
-.phone .toast, .phone .app:has(.view.notes) .toast, .phone body:has(.view.notes) .toast { position: fixed; z-index: 41; top: auto; bottom: calc(var(--bar) + 12px); max-width: calc(100% - 32px); }
+.phone .toast { position: fixed; z-index: 41; bottom: calc(var(--bar) + 12px); max-width: calc(100% - 32px); }
+/* Over the field in the chat. The card of an update makes room for it. */
+.phone .update.afloat { transition: transform 0.2s ease-out; }
+.phone .app:has(.toast) .update.afloat { transform: translateY(-56px); }
+.phone .with-chat .toast { bottom: calc(var(--bar) + 126px); }
 
 /* The brain */
 .phone .stage .heading { left: 20px; right: 128px; top: 14px; gap: 0 10px; }
@@ -49,6 +63,11 @@
 .phone .key .n { color: var(--ink2); font-size: 13px; }
 /* The scale of a dive stands clear of the projects. */
 .phone .ruler { bottom: 120px; }
+/* A project's own menu, when its name is held. */
+.phone .edit-folder { position: fixed; z-index: 43; left: 0; right: 0; bottom: var(--bar); width: auto; padding: 18px 20px 20px; gap: 16px; border-width: 1px 0 0; border-color: var(--ink); animation: up 0.22s cubic-bezier(0.2, 0.9, 0.25, 1); }
+.phone .key li:has(.pop) { opacity: 1; }
+.phone .edit-folder label { font-size: 13.5px; }
+.phone .edit-folder label > * { font-size: 16px; }
 .phone .key .more, .phone .key > .quiet { display: none !important; }
 /* The button looks as small as the strip, but a finger has 44 pixels to hit. */
 .phone .play { right: 238px; bottom: 23px; width: 28px; height: 28px; }
@@ -56,6 +75,31 @@
 .phone .stage .strip { right: 16px; bottom: 10px; width: 214px; }
 .phone .time-bar { left: 16px; right: 16px; bottom: 112px; flex-wrap: wrap; }
 .phone .ball-names span { font-size: 12px; }
+
+/* A thought in passing. The sheet lies over the bar, right on top of the keyboard. */
+.plus { position: absolute; z-index: 11; right: 16px; bottom: 112px; width: 48px; height: 48px; display: grid; place-items: center; background: var(--bg); border: 1px solid var(--edge); }
+.phone .plus:active { background: var(--ink); color: var(--bg); }
+.phone:has(.update.afloat) .plus { display: none; }
+.phone:has(.quick) .update.afloat { visibility: hidden; }
+/* The buttons of an empty record stand above the card. */
+.phone .welcome { transition: transform 0.3s ease-out; }
+.phone:has(.update.afloat) .welcome { transform: translateY(-104px); }
+/* With an empty record there are no projects, but there are buttons right where it would stand. */
+.phone:has(.welcome) .plus { bottom: 16px; }
+.shade.bare { z-index: 46; background: none; }
+.phone .quick { z-index: 47; top: auto; left: 0; bottom: 0; width: 100%; transform: none; border-width: 1px 0 0; padding-bottom: var(--foot); transition: transform 0.12s ease-out; animation: up 0.22s cubic-bezier(0.2, 0.9, 0.25, 1); }
+.phone .quick.gone { animation: quick-down 0.2s ease-in forwards; }
+@keyframes quick-down { to { transform: translateY(100%); } }
+.phone .quick textarea { display: block; width: 100%; min-height: 75px; max-height: 167px; padding: 0 20px 6px; font-size: 17px; }
+.phone .quick-line { height: 32px; padding: 0 20px; font-size: 13px; }
+.phone .quick-line .link { padding: 10px 0; }
+.phone .quick-does { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 6px 16px 14px 20px; }
+.phone .quick-to { margin: 0; min-width: 0; }
+.phone .quick-tag { position: relative; height: 32px; padding: 0 11px; font-size: 14px; }
+.phone .quick-tag::after { content: ""; position: absolute; inset: -7px 0; }
+.phone .projects { top: auto; bottom: calc(100% + 8px); font-size: 15px; }
+.phone .quick-to .projects { left: 0; right: auto; }
+.phone .projects button { min-height: 44px; }
 
 /* Menus come up from below, so the brain stays in sight over them. */
 .phone .view-menu, .phone .sight { left: 0; right: 0; top: auto; bottom: 0; width: auto; height: auto; max-height: 56%; border-width: 1px 0 0; border-color: var(--ink); z-index: 14; animation: up 0.22s cubic-bezier(0.2, 0.9, 0.25, 1); }
@@ -83,15 +127,37 @@
 .phone .sight .fold { width: 100%; }
 .phone .sight.shut { height: 53px; width: 190px; left: 16px; bottom: 142px; border-width: 1px; border-color: var(--edge); }
 .phone .sight.shut > header { padding-left: 14px; }
+.phone .sight:not(.shut) > header .icon[aria-expanded] svg { transform: scaleY(-1); }
+.phone .sight.shut > header .icon[aria-expanded] svg { transform: none; }
 .phone .with-sight .heading, .phone .with-shut .heading { left: 20px; }
 .phone .side .legend button { min-height: 34px; font-size: 14px; }
 
 /* A note from the brain */
 .phone .panel { top: auto; width: 100%; height: 60%; border: 0; border-top: 1px solid var(--ink); animation: up 0.22s cubic-bezier(0.2, 0.9, 0.25, 1); }
 .phone .panel > header { padding: 4px 6px 2px 20px; }
+/* Over the chat an entry takes just its place, so there is one head and one cross. */
+.phone .panel { z-index: 42; }
+.phone .with-chat .panel:not(.talk) { height: calc(62dvh + 1px); }
+.phone .panel.talk { top: 0; height: 100%; border-top: 0; }
+.phone .talk > header { padding: 12px 6px 8px 20px; }
+.phone .talk-bar { padding: 0 20px 10px; flex-wrap: wrap; }
+.phone .talk .panel-body { padding: 0 20px 40px; }
 .phone .words { max-height: none; font-size: 16px; }
 .phone .does .line { min-height: 42px; padding: 6px 14px; }
 .phone .tabs button { min-height: 44px; font-size: 15px; }
+.phone .to-pickup { min-height: 44px; margin: 4px 12px -6px; }
+.phone .panel.pickup { height: 88%; }
+.phone .pickup .who b { font-size: 18px; }
+.phone .pickup h3, .phone .pickup h3 .when { font-size: 13px; }
+.phone .pickup h3 .when { position: relative; }
+.phone .pickup h3 .when::after { content: ""; position: absolute; inset: -13px -8px; }
+.phone .pickup .last { font-size: 16px; }
+.phone .pickup .began { font-size: 15px; }
+.phone .picked-line { min-height: 44px; font-size: 15px; align-items: flex-start; padding: 10px; }
+.phone .picked-line .dot { margin-top: 7px; }
+.phone .pickup footer { padding: 10px 20px 12px; }
+.phone .pickup footer .row > * { min-height: 44px; padding: 6px 14px; }
+.phone .pickup footer textarea { font-size: 16px; }
 
 /* The chat */
 .phone .chat { position: fixed; z-index: 40; left: 0; right: 0; top: auto; bottom: var(--bar); width: 100%; height: 62%; margin: 0; border: 0; border-top: 1px solid var(--ink); animation: up 0.22s cubic-bezier(0.2, 0.9, 0.25, 1); }
@@ -109,6 +175,9 @@
 .phone .note-list > header { padding: 0 16px 14px 20px; }
 .phone .note-list > header h1 { font-size: 26px; letter-spacing: -0.02em; }
 .phone .note-list > button:not(.quiet) { padding: 13px 20px; border-top: 1px solid var(--rule); font-size: 16px; }
+.phone .note-does { top: 0; }
+/* An entry comes up from below here, so nothing has to move aside for it. */
+.phone .main:has(> .panel) > .view { padding-right: 0; }
 .phone .note { padding: 8px 20px 40px; overflow: visible; }
 .phone .back-to { display: flex; align-items: center; gap: 9px; min-height: 44px; color: var(--ink2); }
 .phone .lines { font-size: 17px; }
@@ -118,6 +187,8 @@
 .phone .paper .title { font-size: 26px; min-height: 0; }
 .phone .sheet textarea { font-size: 17px; }
 .phone .paper footer .cancel { display: none; }
+.phone .kept { min-height: 40px; padding: 6px 0 8px; font-size: 13px; line-height: 20px; display: flex; align-items: center; }
+.phone .kept .link { padding: 11px 0; margin: -11px 20px -11px 0; min-height: 0; }
 .phone .sources { flex: none; border: 0; border-top: 1px solid var(--rule); padding: 12px 0 14px; display: flex; gap: 10px; overflow-x: auto; scrollbar-width: none; }
 .phone .sources h2 { display: none; }
 .phone .sources > p { margin: 0; padding: 0 20px; }
@@ -128,10 +199,24 @@
 .phone .page-head { padding-top: 4px; }
 .phone .view > .heading h1, .phone .stage .heading h1 { font-size: 26px; }
 .phone .palette { top: var(--top); left: 0; right: 0; width: 100%; max-width: none; margin: 0; transform: none; }
-.phone .stage .heading .line { min-height: 32px; padding: 0 2px; border: 0; text-decoration: underline; text-underline-offset: 4px; }
+.phone .palette li { min-height: 46px; padding-inline: 16px; }
+.phone .palette li.tall { flex-wrap: wrap; row-gap: 5px; }
+.phone .palette li.tall span { flex: 1 1 calc(100% - 20px); white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; }
+.phone .palette li.tall small { white-space: nowrap; margin-top: 2px; }
+.phone .palette li .many { margin-left: 19px; }
+.phone .palette li.tall { position: relative; }
+.phone .palette li.tall:has(> em) span { padding-right: 52px; }
+.phone .palette li.tall > em { position: absolute; right: 16px; top: 9px; }
+.phone .paper footer .quiet-offer { min-height: 46px; padding: 0; font-size: 15px; }
+.phone .palette li.says { min-height: 0; font-size: 13px; }
+.phone .palette li.says:has(.link) { padding-block: 10px 0; }
+.phone .palette li.says .link { display: flex; align-items: center; width: 100%; min-height: 46px; margin: 0; font-size: 15px; }
+.phone .stage .heading .line { min-height: 32px; padding: 0 2px; margin-left: -2px; border: 0; text-decoration: underline; text-underline-offset: 4px; }
+.phone .stage .heading.close-up > :not(:first-child, h1, .tenant, .tenant-all) { order: 1; } .phone .stage .heading .tenant i { display: none; }
 .phone .stage .heading .answer { flex: 0 0 calc(100% + 108px); padding-top: 6px; margin-right: -108px; }
 .phone .stage .heading .answer p { display: none; }
-.phone .stage .heading .answer b { font-size: 14px; font-weight: 450; color: var(--ink2); max-width: none; text-wrap: pretty; }
+.phone .stage .heading .answer i { font-size: 14px; }
+.phone .stage .heading .answer b { display: inline; font-size: 14px; font-weight: 450; color: var(--ink2); max-width: none; text-wrap: pretty; }
 
 .phone .page { padding: 10px 20px 48px; }
 .phone .page-head h1 { font-size: 26px; }
@@ -162,11 +247,49 @@
 .phone .afloat .solid { min-height: 44px; }
 /* After a tap a phone keeps the look of pointing at it, and this button stays where it is. */
 .phone .stage .heading .burst:hover { background: none; color: var(--ink); }
-.phone .checking { width: min(420px, 94%); padding-top: env(safe-area-inset-top); padding-bottom: var(--foot); z-index: 47; }
+.phone .pull-line { bottom: 111px; left: 20px; right: 76px; text-align: left; background: var(--bg); font-size: 13px; }
+/* The box says the same, and with the keyboard open there is no room for both. */
+.phone:has(.quick) .welcome { visibility: hidden; }
+.phone .checking { width: 100%; border-right: 0; padding-top: env(safe-area-inset-top); padding-bottom: var(--foot); z-index: 47; }
+
+.phone .edit-folder .solid { justify-content: center; text-align: center; }
+
+.phone .view .strip { margin: 0 20px; }
+.phone .view > .heading:has(.shut) { position: relative; padding-right: 64px; }
+.phone .view > .heading .shut { position: absolute; right: 8px; top: 8px; }
+
+/* What goes down and what goes across stand under each other, with the swap beside both. */
+.phone .build { display: grid; grid-template-columns: auto 1fr 44px; gap: 8px 10px; padding: 8px 20px 12px; }
+.phone .build .pick { display: contents; }
+.phone .build .pick select { width: 100%; max-width: none; min-height: 40px; grid-column: 2; }
+.phone .build .line.icon { grid-area: 1 / 3 / 3; height: 100%; width: 100%; }
+.phone .build .seg { grid-column: 1 / -1; margin: 0; }
+.phone .build .seg button { flex: auto; padding: 3px 6px; }
+.phone :is(.build, .timeline) .seg button { min-height: 40px; }
+.phone .waves > .hint { padding: 0 20px; }
+
+/* Small words that can be pressed have a finger's room around them. */
+.phone :is(.side footer, .side-body) .link, .phone .side h3 button, .phone .review-card > header .link { position: relative; }
+.phone :is(.side footer, .side-body) .link::before, .phone .side h3 button::before, .phone .review-card > header .link::before, .phone .set .switch::before { content: ""; position: absolute; inset: -12px -8px; }
+.phone .set .switch { position: relative; }
+
+/* With the keyboard up on a small phone there is only room for what is being written. */
+@media (max-height: 470px) {
+  .phone .write .sources, .phone .write .kept:not(:has(button)) { display: none; }
+  .phone .paper { padding: 10px 20px 8px; }
+  .phone .paper .title { font-size: 22px; }
+  .phone .sheet { margin-top: 6px; }
+  .phone .sheet textarea { min-height: 0; }
+  .phone .paper footer { padding-top: 8px; }
+  .phone .chat { height: auto; top: var(--top); border-top: 0; }
+  .phone .panel, .phone .with-chat .panel:not(.talk) { height: 100%; border-top: 0; }
+}
 
 /* The first start: one column, with the steps' buttons under the words. */
 .phone .intro { padding: var(--top) 0 var(--foot); }
 .phone .intro footer button { min-height: 46px; }
+.phone .intro footer { gap: 10px; }
+.phone .intro footer .line { min-width: 72px; }
 .phone .intro footer .quiet { min-width: 0; padding-inline: 0; }
 .phone body:has(.intro) .toast { z-index: 58; bottom: calc(var(--foot) + 84px); }
 .phone .ways button { min-height: 44px; }
@@ -185,6 +308,7 @@
 .phone .link-body { padding: 14px 16px 28px; }
 .phone .link-body .say { font-size: 17px; }
 .phone .explain .solid, .phone .ask-row > .solid { width: 100%; }
+.phone .ask-row > .solid { width: calc(100% - 24px); margin: 0 12px 12px; }
 .phone .subject-pick > input { min-height: 38px; }
 .phone .picks { width: min(300px, 78vw); max-height: 46vh; }
 .phone .subject-pick:last-child .picks { left: auto; right: 0; }

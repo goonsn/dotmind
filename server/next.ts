@@ -1,5 +1,5 @@
 /** Finds what two of your subjects have in common. The finding itself needs no AI: it goes by the unusual words that entries share. */
-import type { Answered, Linked, LinkSide, NextJob, Nexts, Question } from "../shared/types.ts";
+import type { Answered, Entry, Linked, LinkSide, NextJob, Nexts, Question } from "../shared/types.ts";
 import type { Store } from "./store.ts";
 import { stem, words } from "./words.ts";
 
@@ -20,29 +20,34 @@ const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 // ---- what every entry is about ----
 
-interface Index { of: unknown; ids: number[]; at: Map<number, number>; own: string[][]; where: Map<string, number[]>; worth: Map<string, number>; form: Map<string, string>; unit: Int32Array; units: { side: Side; on: number[] }[]; sides: Map<string, Both> }
+export interface Index { of: unknown; ids: number[]; at: Map<number, number>; own: string[][]; where: Map<string, number[]>; worth: Map<string, number>; form: Map<string, string>; unit: Int32Array; units: { side: Side; on: number[] }[]; sides: Map<string, Both> }
 
 /** Code, addresses and file names are full of rare words that mean nothing. */
 const prose = (text: string) => text.slice(0, 2500).replace(/```[\s\S]*?(?:```|$)|`[^`\n]*`|https?:\S+|\S*[\\/_=<>{}@#]\S*|\S*\p{Ll}\p{Lu}\S*|\S*\d\S*/gu, " ").slice(0, 1600);
 
 let kept: { store: Store; of: unknown; index: Promise<Index> } | null = null;
-function indexOf(store: Store): Promise<Index> {
+export function indexOf(store: Store): Promise<Index> {
   const of = store.brain();
-  if (kept?.store !== store || kept.of !== of) kept = { store, of, index: build(store, of) };
+  if (kept?.store !== store || kept.of !== of) { const index = build(store, of); kept = { store, of, index }; void index.then((x) => { last = { store, x, at: Date.now() }; }, () => {}); }
   return kept.index;
 }
+/** The newest index that is finished, which may be a few entries behind. */
+let last: { store: Store; x: Index; at: number } | null = null;
+const telling = (text: string, each?: (stem: string, word: string) => void) => {
+  const set = new Set<string>();
+  for (const w of words(prose(text))) {
+    if (w.length < 4) continue;
+    const s = stem(w);
+    if (PLAIN.has(s)) continue;
+    set.add(s); each?.(s, w);
+  }
+  return [...set];
+};
 async function build(store: Store, d: ReturnType<Store["brain"]>): Promise<Index> {
   const n = d.ids.length, own: string[][] = [], where = new Map<string, number[]>(), forms = new Map<string, Map<string, number>>(), unit = new Int32Array(n).fill(-1);
   for (let i = 0; i < n; i++) {
-    const set = new Set<string>();
-    for (const w of words(prose(store.entry(d.ids[i])?.text ?? ""))) {
-      if (w.length < 4) continue;
-      const s = stem(w);
-      if (PLAIN.has(s)) continue;
-      set.add(s);
-      const f = forms.get(s); if (f) f.set(w, (f.get(w) ?? 0) + 1); else forms.set(s, new Map([[w, 1]]));
-    }
-    own.push([...set]);
+    const set = telling(store.entry(d.ids[i])?.text ?? "", (s, w) => { const f = forms.get(s); if (f) f.set(w, (f.get(w) ?? 0) + 1); else forms.set(s, new Map([[w, 1]])); });
+    own.push(set);
     for (const s of set) { const l = where.get(s); if (l) l.push(i); else where.set(s, [i]); }
     if (i % 400 === 399) await rest();
   }
@@ -78,6 +83,79 @@ function matches(x: Index, i: number, most: number, may: (j: number) => boolean)
     out.push({ i, j, by: g.by, score: g.score / Math.sqrt(6 + Math.min(x.own[i].length, x.own[j].length)) });
   }
   return out.sort((a, b) => b.score - a.score);
+}
+
+/** The newest index there is. Waits for one only `ms` long, and in a large record a new one is begun only now and then. */
+async function newest(store: Store, ms: number): Promise<Index | null> {
+  const had = last?.store === store ? last : null, busy = kept?.store === store && kept.of !== had?.x.of;
+  if (had && (busy || (had.x.ids.length > 3000 && Date.now() - had.at < 20_000))) return had.x;
+  let late: ReturnType<typeof setTimeout> | undefined;
+  const now = await Promise.race([indexOf(store), new Promise<null>((r) => { late = setTimeout(r, ms, null); })]); clearTimeout(late);
+  return now ?? had?.x ?? null;
+}
+/** The entry that is closest to words nobody has kept yet, and the few after it in `near`. Null when nothing is really close. */
+export async function closest(store: Store, text: string, ms = 30): Promise<{ id: number; text: string; ts: number; near: number[] } | null> {
+  const x = await newest(store, ms), own = telling(text);
+  if (!x || !own.length) return null;
+  const most = Math.max(COMMON, x.ids.length * 0.08), got = new Map<number, { score: number; by: string[] }>();
+  let whole = 0;
+  for (const s of own) {
+    const l = x.where.get(s), worth = x.worth.get(s) ?? 0;
+    if (!l || l.length > most) continue;
+    whole += worth;
+    for (const j of l) { const g = got.get(j); if (g) { g.score += worth; g.by.push(s); } else got.set(j, { score: worth, by: [s] }); }
+  }
+  // One word in common is chance, unless little more was said and the word is a rare one.
+  const near = [...got].filter(([, g]) => (g.by.length > 1 ? g.score > whole * 0.22 : own.length < 4 && x.where.get(g.by[0])!.length <= 12))
+    .map(([j, g]) => ({ id: x.ids[j], by: g.by, score: g.score / Math.sqrt(30 + x.own[j].length) })).sort((a, b) => b.score - a.score || b.id - a.id).slice(0, 12);
+  // Their own words are what a person remembers, so those go before an answer that is as close.
+  const [best, ...more] = near.flatMap((t) => { const e = store.entry(t.id); return e ? [{ e, by: t.by, score: t.score * (e.speaker === "me" ? 1.25 : 1) }] : []; }).sort((a, b) => b.score - a.score);
+  return best ? { near: more.slice(0, 3).map((t) => t.e.id), id: best.e.id, ts: best.e.ts, text: part(best.e.text, best.by.map((s) => x.form.get(s) ?? s), 160) } : null;
+}
+
+const opening = (text: string) => line(text, 60).toLowerCase();
+/** Whether a title says enough to look for it elsewhere: not "Ideas" or "To do". */
+export const says = (title: string) => title.trim().length > 3 && words(title).some((w) => !PLAIN.has(stem(w)));
+/** The entries that share the rarest words with this one, outside its own conversation. Waits for a new index only `ms` long if there is an older one, and answers null when there is none yet. */
+export async function related(store: Store, e: Entry, n: number, ms = 80): Promise<Entry[] | null> {
+  let late: ReturnType<typeof setTimeout> | undefined;
+  const now = await Promise.race([indexOf(store), new Promise<null>((r) => { late = setTimeout(r, ms, null); })]); clearTimeout(late);
+  const x = now ?? (last?.store === store ? last.x : null);
+  if (!x) return null;
+  const d = store.brain(), talk = new Map(d.ids.map((id, i) => [id, d.thread[i]])), out: Entry[] = [], had = new Set([opening(e.text)]);
+  const rare = (s: string) => x.where.get(s)!.length <= 12;
+  const gather = (own: string[], most: number) => {
+    const got = new Map<number, { score: number; by: string[] }>();
+    for (const s of own) {
+      const l = x.where.get(s);
+      if (!l || l.length > most) continue;
+      for (const j of l) { const id = x.ids[j]; if (id === e.id || !talk.has(id) || (e.threadId && talk.get(id) === e.threadId)) continue; const g = got.get(j); if (g) { g.score += x.worth.get(s)!; g.by.push(s); } else got.set(j, { score: x.worth.get(s)!, by: [s] }); }
+    }
+    const list = [...got].map(([j, g]) => ({ id: x.ids[j], by: g.by, score: g.score / Math.sqrt(6 + Math.min(own.length, x.own[j].length)) })).filter((t) => t.by.length > 1 || rare(t.by[0]) || own.length < 3).sort((a, b) => b.score - a.score || b.id - a.id);
+    // The same words saved twice are worth one row.
+    for (const t of list) {
+      if (out.length >= n) break;
+      const o = store.entry(t.id), key = o && opening(o.text);
+      if (!o || had.has(key!)) continue;
+      had.add(key!); out.push({ ...o, text: part(o.text, t.by.map((s) => x.form.get(s) ?? s), 230) });
+    }
+  };
+  const most = Math.max(COMMON, x.ids.length * 0.08), own = telling(e.text);
+  gather(own, most);
+  // "Let's go with the second one" says nothing by itself. What was being talked about does.
+  if (!out.length && e.threadId) {
+    const all = store.threadEntries(e.threadId), at = all.findIndex((t) => t.id === e.id);
+    gather([...new Set([...own, ...telling([e.threadTitle, ...all.slice(Math.max(0, at - 2), Math.max(0, at)).map((t) => t.text.slice(0, 600))].join(" "))])], most);
+    if (!out.length) gather(telling(all.slice(0, 12).map((t) => t.text.slice(0, 600)).join(" ")), most);
+  }
+  // Nothing but everyday words. Then those will do.
+  const plain = [...new Set(words(e.text))].slice(0, 12);
+  for (let k = plain.length; k && !out.length; k >>= 1) for (const o of store.search(plain.slice(0, k).join(" "), {}, 40)) {
+    if (out.length >= n) break;
+    if (o.id === e.id || (e.threadId && o.threadId === e.threadId) || had.has(opening(o.text))) continue;
+    had.add(opening(o.text)); out.push(o);
+  }
+  return out;
 }
 
 const keyOf = (a: Side, b: Side) => [a, b].map((s) => (s.folderId ? `f${s.folderId}` : s.threadId ? `t${s.threadId}` : `w${line(s.name, 80).toLowerCase()}`)).sort().join("|");

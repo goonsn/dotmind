@@ -1,42 +1,83 @@
-import { useEffect } from "react";
-import type { Screen } from "../../shared/types.ts";
+import { useEffect, useRef } from "react";
+import type { Screen, View } from "../../shared/types.ts";
 import { Icon, type IconName } from "./icons.tsx";
 import { engineName } from "./chat.tsx";
 import { PHONE, UPDATER } from "./device.ts";
 import { standing, syncNow } from "./devices.tsx";
-import { leavePast } from "./past.ts";
-import { get, go, set, useApp } from "./store.ts";
+import { leavePast, picture } from "./past.ts";
+import { filterBy, get, go, isFiltered, set, stepBack, useApp } from "./store.ts";
+import { openQuick } from "./quick.tsx";
+import { closeTalk } from "./talk.tsx";
+import { kept } from "./drafts.ts";
 
 if (PHONE) document.documentElement.classList.add("phone");
+
+/** The pages one came through, for the back button. A tab at the bottom starts anew. */
+let trail: View[] = [], still = false;
+function walked(from: View, to: View) {
+  const quiet = still, same = (v: View) => v.screen === to.screen && v.note === to.note;
+  still = false;
+  if (quiet || same(from)) return;
+  const at = trail.findIndex(same);
+  // What was saved or thrown away is not a page to go back to.
+  if (at >= 0) trail.length = at; else if (from.screen !== "write" || kept(from.note ? `note:${from.note}` : from.begin ? `write:${from.begin.toLowerCase()}` : "write")) trail.push(from);
+}
+function walkBack() {
+  const { view, server } = get();
+  for (let v = trail.pop(); v; v = trail.pop()) {
+    if (v.note && !server!.notes.some((n) => n.id === v!.note) || v.screen === "table" && !view.table) continue;
+    still = true;
+    go({ screen: v.screen, note: v.note, begin: v.begin, filter: v.filter, entry: undefined });
+    return true;
+  }
+  return false;
+}
 
 /** The bar at the bottom, in reach of a thumb. */
 export function Tabs() {
   const screen = useApp((a) => a.view.screen), chat = useApp((a) => a.chatOpen), menu = useApp((a) => a.viewMenu);
   const stale = useApp((a) => a.server!.notes.filter((n) => n.stale).length);
+  const view = useApp((a) => a.view), record = useApp((a) => a.server!.record), was = useRef(view);
+  useEffect(() => { walked(was.current, view); was.current = view; }, [view]);
+  useEffect(() => { trail = []; }, [record]);
   const more = useApp((a) => a.more), setMore = (on: boolean) => set({ more: on });
   useEffect(() => { setMore(false); }, [screen, menu]);
   const at = more ? "more" : chat ? "ask" : screen === "notes" ? "notes" : screen === "write" ? "write" : screen === "next" ? "next" : screen === "brain" || screen === "waves" ? "brain" : "more";
-  const to = (s: Screen) => { set({ chatOpen: false, viewMenu: false }); setMore(false); go({ screen: s, entry: undefined, note: undefined }); };
+  const to = (s: Screen) => { set({ chatOpen: false, viewMenu: false }); setMore(false); trail = []; still = true; go({ screen: s, entry: undefined, note: undefined }); };
+  // The chat comes up over the page that is there, and leaves it as it was.
+  const ask = () => { const open = !chat || more; if (open && view.entry) go({ entry: undefined }); set({ chatOpen: open, viewMenu: false, more: false }); };
   const tab = (id: IconName, label: string, act: () => void, n = 0) => (
     <button key={id} aria-current={at === id ? "page" : undefined} onClick={act}><Icon of={id} size={24} /><span>{label}</span>{n > 0 && <em>{n}</em>}</button>
   );
   return (
     <>
-      {more && <More to={to} stale={stale} close={() => setMore(false)} />}
+      {more && <More to={to} ask={ask} stale={stale} close={() => setMore(false)} />}
       <nav className="tabbar">
         {tab("brain", "Brain", () => to("brain"))}
         {tab("notes", "Notes", () => to("notes"))}
         {tab("write", "Write", () => to("write"))}
         {tab("next", "Next", () => { set({ nextOpen: "" }); to("next"); })}
-        {tab("ask", "Ask", () => { const open = !chat; to("brain"); set({ chatOpen: open }); })}
+        {tab("ask", "Ask", ask)}
         {tab("more", "More", () => { set({ chatOpen: false, viewMenu: false }); setMore(!more); }, more ? 0 : stale)}
       </nav>
     </>
   );
 }
 
-function More({ to, stale, close }: { to: (s: Screen) => void; stale: number; close: () => void }) {
-  const server = useApp((a) => a.server!), main = server.main, followed = useApp((a) => !!a.devices?.host.devices.length);
+/** Whether the notes are safe if this phone breaks or is lost, said once and quietly. */
+function Kept({ to, alone }: { to: (s: Screen) => void; alone: boolean }) {
+  const { at, why } = window.dotmindPhone?.copy ?? { at: 0, why: "" };
+  if (!alone && !why) return null;
+  return (
+    <div className="only">
+      {why && <p>{at ? `The second copy is from ${new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "long" })}. ` : "There is no second copy yet. "}{why}</p>}
+      {alone && <><p>Your notes are only on this phone.</p><button className="link" onClick={() => { to("connections"); set({ pairing: "join" }); }}>Connect a computer</button><button className="link" onClick={() => to("connections")}>Keep a file</button></>}
+    </div>
+  );
+}
+
+function More({ to, ask, stale, close }: { to: (s: Screen) => void; ask: () => void; stale: number; close: () => void }) {
+  const server = useApp((a) => a.server!), table = useApp((a) => !!a.view.table), main = server.main, followed = useApp((a) => !!a.devices?.host.devices.length);
   const row = (icon: IconName, label: string, about: string, act: () => void, n = 0) => <button key={label} onClick={act}><Icon of={icon} size={24} /><b>{label}</b><span>{about}</span>{n > 0 && <em>{n}</em>}</button>;
   return (
     <>
@@ -50,25 +91,37 @@ function More({ to, stale, close }: { to: (s: Screen) => void; stale: number; cl
         ) : null}
         {row("connections", "Devices", main?.id || followed ? "What it syncs with, and all your notes in one file" : "Sync, or move all your notes in one file", () => to("connections"))}
         {row("timeline", "Timeline", "Everything by day", () => to("timeline"))}
+        {table && row("table", "Table", "The one you made last", () => to("table"))}
         {row("review", "Review", "Notes with newer entries", () => to("review"), stale)}
         {row("bring-in", "Add", "A chat export or a file", () => to("bring-in"))}
-        {row("ask", "AI", server.engine !== "none" ? `${engineName(server.engine, server.claudeModel)}, through ${main!.name}` : main?.id ? "Off. Plain commands still work" : "Connect your computer to use its Claude", () => { to("brain"); set({ chatOpen: true }); })}
+        {row("ask", "AI", server.engine !== "none" ? `${engineName(server.engine, server.claudeModel)}, through ${main!.name}` : main?.id ? "Off. Plain commands still work" : "Connect your computer to use its Claude", () => { if (server.engine !== "none" || main?.id) return ask(); to("connections"); set({ pairing: "join" }); })}
         {UPDATER?.checkUpdate && row("update", "Check for updates", `You have version ${window.dotmindPhone?.updater.version}`, () => { close(); UPDATER!.checkUpdate!(); })}
+        <Kept to={to} alone={!main?.id && !followed && server.record === "mine" && server.ownCount + server.notes.length >= 20} />
       </section>
     </>
   );
 }
 
+/** A list or a small window that lies over the page. It listens for Escape. */
+const shutPop = () => !!document.querySelector(".pop") && (document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })), true);
+
 /** What the phone's back button closes, one thing at a time. Says no when there is nothing left. */
 export function back(): boolean {
   const a = get(), v = a.view;
-  if (a.pairing) set({ pairing: "" }); else if (a.palette) set({ palette: false }); else if (a.review) set({ review: null }); else if (a.checks?.open) set({ checks: { ...a.checks, open: false } }); else if (a.more) set({ more: false });
-  else if (a.tour) set({ tour: 0 }); else if (a.chatOpen) set({ chatOpen: false }); else if (a.viewMenu && !v.entry) set({ viewMenu: false });
-  else if (v.entry) go({ entry: undefined }); else if (v.note && v.screen === "notes") go({ note: undefined }); else if (a.past) leavePast();
-  else if (v.screen === "next" && a.nextOpen) set({ nextOpen: "" }); else if (v.screen !== "brain") go({ screen: "brain" }); else return false;
+  if (a.pairing) set({ pairing: "" }); else if (a.quick) set({ quick: 0 }); else if (a.palette) set({ palette: false }); else if (a.review) set({ review: null }); else if (a.checks?.open) set({ checks: { ...a.checks, open: false } }); else if (a.more) set({ more: false }); else if (shutPop()) { /* it is closed */ } else if (a.talk) closeTalk();
+  else if (a.tour) set({ tour: 0 }); else if (v.entry) go({ entry: undefined }); else if (a.chatOpen) set({ chatOpen: false }); else if (v.pickup) go({ pickup: undefined }); else if (a.viewMenu) set({ viewMenu: false });
+  else if (a.past) leavePast();
+  else if (v.screen === "next" && a.nextOpen) set({ nextOpen: "" }); else if (walkBack()) { /* the page before */ } else if (v.note && v.screen === "notes") { still = true; go({ note: undefined }); } else if (v.screen !== "brain") { still = true; go({ screen: "brain" }); }
+  else if (a.sight.on && !a.shut) set({ shut: true }); else if (v.filter.part || v.filter.small) stepBack(); else if (isFiltered(v.filter)) filterBy({}); else return picture.whole();
   return true;
 }
 if (window.dotmindPhone) window.dotmindPhone.back = back;
+
+/** A thought in passing, in reach of the thumb. */
+export function Plus() {
+  const busy = useApp((a) => !!(a.view.entry || a.view.pickup || a.past || a.flying || a.tour || a.palette || a.quick || a.more || a.chatOpen || a.viewMenu || a.talk));
+  return busy ? null : <button className="plus" aria-label="Write a thought" onClick={() => openQuick()}><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M9 1v16M1 9h16" stroke="currentColor" strokeWidth="1.5" /></svg></button>;
+}
 
 /** Search, beside the button for the view menu. */
 export const SearchButton = () => (

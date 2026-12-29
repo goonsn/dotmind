@@ -12,18 +12,20 @@ import { join } from "../server/join.ts";
 import { Away, type Wire } from "../server/link.ts";
 import { isPack, pack, packName, unpack } from "../server/pack.ts";
 import { signAnew } from "../server/names.ts";
-import { Replica } from "../server/replica.ts";
+import { Replica, type Shelf } from "../server/replica.ts";
 
-interface Options { store: Store; wire: Wire; air: Air; name: string; id: string; send(type: string, data: unknown): void; /** Asks where a file should go and puts it there. Says no when nobody chose a place. */ hand?(name: string, bytes: Uint8Array): Promise<boolean> }
+interface Options { store: Store; wire: Wire; air: Air; name: string; id: string; send(type: string, data: unknown): void; /** Asks where a file should go and puts it there. Says no when nobody chose a place. */ hand?(name: string, bytes: Uint8Array): Promise<boolean>; shelf?: Shelf }
 const MOST = 25_000_000, MOST_PACK = 120_000_000;
 
-export function record({ store: mine, wire, air, name, id, send, hand }: Options) {
+export function record({ store: mine, wire, air, name, id, send, hand, shelf }: Options) {
   signAnew(mine);
+  mine.mendTitles();
   const copy = new Replica(mine);
+  copy.shelf = shelf ?? null;
   const out = () => { if (onSample) { mine.setSetting("sample", "off"); onSample = false; here.reset(); } };
   let sample: Store | null = null, onSample = mine.setting("sample") === "on";
   const store = () => (onSample ? (sample ??= (() => { const s = new Store(":memory:"); fillSample(s); return s; })()) : mine);
-  const here = core({ store, mine, holds: true, send: tell, think, keep: (path, body, run) => (onSample ? run() : copy.keep(path, body, run)) });
+  const here = core({ store, mine, holds: true, send: tell, think, keep: copy.keep });
   function tell(type: string, data: unknown) {
     send(type, data);
     if (type === "changed" && !onSample) main.soon();
@@ -31,8 +33,10 @@ export function record({ store: mine, wire, air, name, id, send, hand }: Options
 
   // ---- your other devices ----
 
+  /** That a device called again is no reason to write the whole record down once more. */
+  const seen = (text: string) => text.replace(/"seen":\d+/g, "");
   const host: Host = new Host({
-    mine, air, name, keys: { load: () => copy.kv("devices"), save: (text) => copy.set("devices", text) },
+    mine, air, name, keys: { load: () => copy.kv("devices"), save: (text) => (seen(text) === seen(copy.kv("devices")) ? copy.jot : copy.set).call(copy, "devices", text) },
     changed: () => send("changed", {}), state: () => send("devices", host.state()),
     // A phone has no assistant of its own to lend.
     about: async () => ({ engine: "none", claudeModel: "haiku", claude: { in: false, plan: "", known: true }, found: { claude: false, ollama: [] } }),
@@ -132,17 +136,18 @@ export function record({ store: mine, wire, air, name, id, send, hand }: Options
     "GET /api/state": () => ({
       ...here.state(), record: onSample ? "sample" : "mine", working: null, importing: null, sorting: null, claudeModel: cleanModel(copy.kv("model") || main.about?.claudeModel || "haiku"),
       live: { "claude-code": false, codex: false, "claude-app": false }, claudeApp: { met: 0, saved: 0 }, antigravity: { met: 0, saved: 0 }, gemini: { in: !!main.about?.gemini?.in, known: true, signing: false }, follow: [], reading: false,
-      engine: engine(), claude: { in: false, plan: "", known: true, ...main.about?.claude, signing: false }, greeted: copy.kv("greeted") === "on", spaces: onSample ? "" : mine.setting("spaces", ""), main: main.state(),
+      engine: engine(), claude: { in: false, plan: "", known: true, ...main.about?.claude, signing: false }, greeted: copy.kv("greeted") === "on", spaces: onSample ? "" : mine.setting("spaces", ""), main: main.state(), answering: chatting,
     }),
     "GET /api/detect": () => ({ claudeCode: 0, codex: 0, gemini: 0, google: { agy: !!main.about?.found.gemini, antigravity: false, antigravityLinked: false, geminiCli: false, geminiCliLinked: false }, vaults: [], claude: !!main.about?.found.claude, claudeLinked: false, claudeApp: false, ollama: main.about?.found.ollama ?? [], home: "", mcp: { command: "", args: [] } }),
     "GET /api/requests": () => [],
+    "POST /api/view": (a) => { const r = here.routes["POST /api/view"](a); main.free(); return r; },
     "POST /api/setting": (a) => {
       if (a.key === "greeted") copy.set("greeted", String(a.value));
       else if (a.key === "engine") copy.set("engine", String(a.value));
       else if (a.key === "claudeModel") copy.set("model", cleanModel(a.value));
       else if (a.key === "look" || a.key === "sight") { mine.setSetting(a.key, a.value); return {}; }
       else if (a.key === "sample") { mine.setSetting("sample", a.value); onSample = a.value === "on"; here.reset(); send("view", { view: here.view, before: here.view, by: "You", chip: "" }); }
-      else if (SHARED.has(a.key) && !onSample) copy.keep("setting", { key: a.key, value: a.value }, () => mine.setSetting(a.key, a.value));
+      else if (SHARED.has(a.key) && !onSample) copy.keep("setting", { key: a.key, value: a.value, was: mine.setting(a.key, "") }, () => mine.setSetting(a.key, a.value));
       else return {};
       send("changed", {});
       return {};
@@ -158,11 +163,13 @@ export function record({ store: mine, wire, air, name, id, send, hand }: Options
         if (!got.locked) { if (onSample) { out(); send("view", { view: here.view, before: here.view, by: "You", chip: "" }); } tell("changed", {}); }
         return got;
       }
-      if (a.bytes.length > MOST) throw new Error("That file is too big for the phone. Bring it in on your computer, and it comes here once the two are connected.");
-      const kept = () => takeFile(mine, a.name, a.bytes, a.ts), r = copy.keep("file", { name: a.name, ts: a.ts, bytes: toBase64(a.bytes) }, kept);
-      if (r.links) throw new Error("That is Claude's list of links. Bring your Claude chats in on your computer, and they come here once the two are connected.");
+      if (a.bytes.length > MOST) throw new Error(`${a.name} is too big for the phone. Bring it in on your computer, and it comes here once the two are connected.`);
+      const kept = () => takeFile(mine, a.name, a.bytes, a.ts), r = copy.keep("file", { name: a.name, ts: a.ts, bytes: copy.host ? toBase64(a.bytes) : "" }, kept);
+      if (r.links) throw new Error(`${a.name} is Claude's list of links. Bring your Claude chats in on your computer, and they come here once the two are connected.`);
+      const own = onSample && r.kept > 0;
+      if (own) { out(); send("view", { view: here.view, before: here.view, by: "You", chip: "" }); }
       tell("changed", {});
-      return r;
+      return { ...r, ...(own && { own }) };
     },
     "POST /api/chat": (a) => { void chat(String(a.text), a.engine ?? "none").catch((e) => send("chat", { id: Date.now(), error: e.message, done: true })); return {}; },
     "POST /api/chat/stop": () => { void main.link?.ask("chat/stop").catch(() => {}); return {}; },

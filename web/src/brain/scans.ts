@@ -16,7 +16,7 @@ const kept = new Map<ScanName, Scan>(), coming = new Map<ScanName, Promise<void>
 
 export const ready = (name: ScanName) => (name === "folds" ? hasFolds() : !SCANNED.includes(name) || kept.has(name));
 /** The files a shape is made from. Everything with a brain needs its folds. */
-export const needs = (name: BodyName): ScanName[] => [["brain", "spine", "nerves", "grown"].includes(name) ? "folds" : name];
+export const needs = (name: BodyName): ScanName[] => (name === "spine" ? ["folds", "backbone"] : [["brain", "nerves", "grown"].includes(name) ? "folds" : name]);
 
 export function read(file: ArrayBuffer): Scan {
   const [n, nerves, cv, ct, w] = new Uint32Array(file, 0, 6);
@@ -46,11 +46,20 @@ export function read(file: ArrayBuffer): Scan {
 export const scanOf = (name: ScanName) => kept.get(name);
 export const keep = (name: ScanName, scan: Scan) => void kept.set(name, scan);
 
+/** A file that can't be read is asked for again after a moment, and a little later once more. */
+async function read0(name: ScanName): Promise<ArrayBuffer> {
+  for (const wait of [1, 3, 9, 0]) {
+    try { const r = await fetch(`/scans/${name}.bin`); if (r.ok) return await r.arrayBuffer(); } catch { /* The next try may do better. */ }
+    if (wait) await new Promise((r) => setTimeout(r, wait * 1000));
+  }
+  throw new Error(`The shape "${name}" ${UNREAD}`);
+}
+export const UNREAD = "could not be read.";
 /** Gets a shape's file once. If that fails, the next try starts over. */
 export function fetchScan(name: ScanName): Promise<void> {
   let job = coming.get(name);
   if (!job) {
-    job = fetch(`/scans/${name}.bin`).then((r) => { if (!r.ok) throw new Error(`The shape "${name}" could not be read.`); return r.arrayBuffer(); }).then((b) => (name === "folds" ? keepFolds(b) : keep(name, read(b))));
+    job = read0(name).then((b) => (name === "folds" ? keepFolds(b) : keep(name, read(b))));
     job.catch(() => coming.delete(name));
     coming.set(name, job);
   }
@@ -69,14 +78,14 @@ const LAYERS: Partial<Record<ScanName, { room: number[]; tint: number[] }>> = {
 /** Shapes without a left and a right half that match. */
 const ONE_SIDED: readonly BodyName[] = ["liver", "gallbladder", "neuron", "net", "cell", "dna", "blood", "virus"];
 /** Some models came out too dark for the light in the app. How much brighter each layer is. */
-const BRIGHTER: Partial<Record<BodyName, number[]>> = { blood: [1.9, 1.8, 1.2], virus: [1.7, 1.9, 1], lungs: [1.7, 1.25, 1], eye: [1.25, 1.5, 1.3], foot: [1.3, 1.3, 1] };
+const BRIGHTER: Partial<Record<BodyName, number[]>> = { blood: [1.9, 1.8, 1.2], virus: [1.7, 1.9, 1], lungs: [1.1, 2, 1], eye: [1.25, 1.5, 1.3], foot: [1.3, 1.3, 1] };
 /** Where entries may lie: a share between 0 and 1 for every speck. */
 const room = (name: BodyName, s: Scan) => { const by = LAYERS[name]?.room ?? [1, 0.8, 0.12]; return (i: number) => (name === "liver" ? 0.2 : 0.12) * by[s.layer[i]] + s.tone[i] * by[s.layer[i]]; };
 
 /** What a speck looks like: how likely an entry lies there, how likely it takes the colour of the notes nearby, and how bright its layer is. */
 export function inks(name: ScanName) {
   const s = kept.get(name)!, tint = LAYERS[name]?.tint ?? [0.8, 0.75, 0.4], more = BRIGHTER[name as BodyName];
-  return { room: room(name as BodyName, s), tint: (i: number) => tint[s.layer[i]], bright: (i: number) => (name === "liver" && s.layer[i] === 0 ? 0.4 : 1) * (more?.[s.layer[i]] ?? 1) };
+  return { room: room(name as BodyName, s), tint: (i: number) => tint[s.layer[i]], bright: (i: number) => (name === "liver" && s.layer[i] === 0 ? 0.6 : 1) * (more?.[s.layer[i]] ?? 1) };
 }
 
 /** Entries lie evenly between the specks, on the surface as well as on what is inside. */
@@ -100,7 +109,7 @@ export function scanned(name: BodyName, n: number): Body {
   }
   const speck = new Float32Array(s.n * 3), kind = new Float32Array(s.n), more = BRIGHTER[name], tint = LAYERS[name]?.tint ?? [0.8, 0.75, 0.4], skin = (i: number) => name === "liver" && s.layer[i] === 0;
   // All are lit from the side, and 3 also takes the colour of the notes nearby.
-  for (let i = 0; i < s.n; i++) { speck.set([s.along[i], 0.55 + 0.35 * rnd(), s.tone[i] * (skin(i) ? 0.4 : 1) * (more?.[s.layer[i]] ?? 1)], i * 3); kind[i] = rnd() < tint[s.layer[i]] ? 3 : 2; }
+  for (let i = 0; i < s.n; i++) { speck.set([s.along[i], 0.55 + 0.35 * rnd(), s.tone[i] * (skin(i) ? 0.6 : 1) * (more?.[s.layer[i]] ?? 1)], i * 3); kind[i] = rnd() < tint[s.layer[i]] ? 3 : 2; }
   // What connects two notes stays on the parts that hold notes, so on the thyroid it doesn't cross the windpipe.
   const floor = name === "thyroid" ? s.pos.filter((_, i) => s.layer[Math.floor(i / 3)] === 0) : undefined;
   return { n, floor, pos: c.pos, shade: c.shade, gap: c.gap, along, reach: s.reach || 1, strands: s.strands, dust: { n: s.n, pos: s.pos, speck, face: s.face, kind }, core: s.core, bones: own ? { at: own, dust: s.bone!, core: s.boneCore ?? new Uint8Array(0) } : undefined, lay: null, lie, mirror: ONE_SIDED.includes(name) ? -1 : 0, gaps: true, tall: s.tall, wide: s.round * 2, deep: s.round, spare: s.nerves };

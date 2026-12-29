@@ -2,8 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { NoteLine, ReviewItem } from "../../shared/types.ts";
 import { type Row, rows, words } from "../../shared/diff.ts";
 import { fromText, toText } from "./note-text.ts";
-import { api, count, fail, folderOf, get, go, reviewed, set, tintOf, toast, useApp } from "./store.ts";
-import { Dot, forgetPeeks } from "./ui.tsx";
+import { api, count, fail, folderOf, get, go, reviewed, set, tintOf, toast, useApp, writing } from "./store.ts";
+import { Dot, forgetPeeks, useEarly, useFocusBack } from "./ui.tsx";
 
 const close = () => set({ review: null });
 const bare = (s: string) => s.replace(/\[\[|\]\]|\*\*/g, "");
@@ -46,7 +46,7 @@ function Whole({ lines, kind }: { lines: NoteLine[]; kind: "added" | "cut" }) {
 }
 
 function Item({ it, off, setOff, onSaved }: { it: ReviewItem; off: boolean; setOff: (off: boolean) => void; onSaved: (changeId?: number) => void }) {
-  const [text, setText] = useState<string | null>(null);
+  const [text, setText] = useState<string | null>(null), was = () => (it.kind === "note" ? toText(it.after!) : it.after!.map((l) => l.text).join("\n"));
   const f = folderOf(it.folderId), can = it.after && it.kind !== "other";
   const name = it.title || (it.did === "Added" ? "New entry" : "An entry");
   const visit = () => { close(); go(it.kind === "note" ? { screen: "notes", note: it.id } : { entry: it.id }); };
@@ -63,7 +63,7 @@ function Item({ it, off, setOff, onSaved }: { it: ReviewItem; off: boolean; setO
         {can ? <button className="link" title="Open it" onClick={visit}>{name}</button> : <b>{name}</b>}
         {f && <span><Dot color={tintOf(it.folderId)} /> {f.name}</span>}
         <div className="does-it">
-          {can && !off && text === null && <button className="quiet" onClick={() => setText(it.kind === "note" ? toText(it.after!) : it.after!.map((l) => l.text).join("\n"))}>Edit</button>}
+          {can && !off && text === null && <button className="quiet" onClick={() => setText(was())}>Edit</button>}
           {it.later ? <span title="Undoing this would lose the newer change">Changed again since</span> : text === null && (
             <div className="seg" role="group" aria-label={`${it.did} ${name}`}><button aria-pressed={!off} onClick={() => setOff(false)}>Keep</button><button aria-pressed={off} onClick={() => setOff(true)}>Undo</button></div>
           )}
@@ -73,7 +73,7 @@ function Item({ it, off, setOff, onSaved }: { it: ReviewItem; off: boolean; setO
       {text !== null ? (
         <div className="edit">
           <textarea autoFocus aria-label={`Edit ${name}`} value={text} rows={Math.min(16, 3 + text.split("\n").length)} onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && (e.key === "s" || e.key === "Enter")) { e.preventDefault(); void save(); } if (e.key === "Escape") { e.stopPropagation(); setText(null); } }} />
+            onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && (e.key === "s" || e.key === "Enter")) { e.preventDefault(); void save(); } if (e.key === "Escape") { e.stopPropagation(); if (text === was()) setText(null); } }} />
           <div className="row"><button className="solid" disabled={!text.trim()} onClick={() => void save()}>Save</button><button className="quiet" onClick={() => setText(null)}>Cancel</button></div>
         </div>
       ) : it.kind !== "other" && (
@@ -91,17 +91,20 @@ export function Reviewing() {
   const main = useRef<HTMLButtonElement>(null), box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let live = true;
-    api<ReviewItem[]>(`review?ids=${ids.join()}`).then((r) => { if (live) { setItems(r); reviewed(ids, r.length); } }).catch(fail);
+    api<ReviewItem[]>(`review?ids=${ids.join()}`).then((r) => { if (!live) return; reviewed(ids, r.length); if (r.length) setItems(r); else close(); /* all of it was taken back elsewhere */ }).catch(fail);
     return () => { live = false; };
   }, [ids, stamp]);
   const there = !!items;
-  useEffect(() => { if (there) main.current?.focus(); }, [there]);
+  const early = useEarly(there);
+  useFocusBack();
+  useEffect(() => { if (there && !writing()) main.current?.focus(); }, [there]);
   if (!items) return null;
   const undo = items.filter((i) => off.has(i.key) && !i.later).length, keep = items.length - undo, free = items.filter((i) => !i.later);
   const done = async () => {
+    if (early()) return;
     if (!undo) { close(); return; }
     setBusy(true);
-    try { const r = await api("review", { ids, undo: [...off] }); forgetPeeks(); reviewed(ids, keep); close(); toast(`${count(r.undone, "change", "changes")} undone`); } catch (e) { fail(e); setBusy(false); }
+    try { const r = await api("review", { ids, undo: [...off], record: get().server!.record }); forgetPeeks(); reviewed(ids, keep); close(); toast(`${count(r.undone, "change", "changes")} undone`); } catch (e) { fail(e); setBusy(false); }
   };
   const mark = (key: string, on: boolean) => setOff((o) => { const n = new Set(o); if (on) n.add(key); else n.delete(key); return n; });
   return (

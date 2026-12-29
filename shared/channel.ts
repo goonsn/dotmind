@@ -77,7 +77,7 @@ export const TABLES: Record<string, string[]> = {
 };
 export type Rows = (string | number | null)[][];
 export interface Block { table: string; at: number; hash: string; rows: Rows }
-export interface Sheet { rev: string; same?: boolean; blocks: Record<string, [number, string][]>; settings: Record<string, string> }
+export interface Sheet { rev: string; same?: boolean; blocks: Record<string, [number, string][]>; settings: Record<string, string>; /** Which record this is. A new one after an older copy was put back. */ record?: string }
 /** One change made on a device, waiting for the main copy. */
 export interface Op { seq: number; path: string; body: any; at: number; made: Made }
 export type Made = [table: string, id: number][];

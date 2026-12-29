@@ -1,10 +1,14 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
-import { get, api, ask, fail, go, set, signIn, useApp } from "./store.ts";
+import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
+import { get, api, ask, blind, fail, go, letRead, set, signIn, useApp } from "./store.ts";
 import { MODELS, modelName } from "../../shared/models.ts";
-import { Popover } from "./ui.tsx";
+import { Cite, Popover, useSources, Together } from "./ui.tsx";
 import { HERE, PHONE } from "./device.ts";
+import { keep, kept } from "./drafts.ts";
 
-export const engineName = (e: string, model?: string) => (e === "none" ? "No AI" : e === "claude" ? model ? modelName(model) : "Claude" : e === "gemini" ? "Gemini" : e.split("/").pop()!.split(":")[0]);
+export const localName = (e: string) => e.split("/").pop()!.split(":")[0];
+/** Names of local models can be very long. What tells them apart comes first. */
+const brief = (name: string) => name.split("-").reduce((s, part) => (s.endsWith(" ") || s.length + part.length > 16 ? s.trim() + " " : `${s}-${part}`)).trim();
+export const engineName = (e: string, model?: string) => (e === "none" ? "No AI" : e === "claude" ? model ? modelName(model) : "Claude" : e === "gemini" ? "Gemini" : brief(localName(e)));
 
 /** Signing in happens in the browser, between you and Claude or Google. */
 export function SignIn({ children, who = "claude" }: { children?: ReactNode; who?: "claude" | "gemini" }) {
@@ -23,7 +27,7 @@ function Engine() {
   const model = useApp((a) => a.server!.claudeModel);
   const found = useApp((a) => a.found);
   const lender = useApp((a) => a.server!.main?.name ?? "");
-  const [open, setOpen] = useState(false);
+  const open = useApp((a) => a.engines), setOpen = (engines: boolean) => set({ engines });
   const [sure, setSure] = useState<"" | "claude" | "gemini">("");
   const pick = (value: string) => { setOpen(false); setSure(""); api("setting", { key: "engine", value }).catch(fail); };
   const close = () => { setOpen(false); setSure(""); };
@@ -53,13 +57,13 @@ function Engine() {
               {found?.claude && <button className="opt" aria-pressed={engine === "claude"} disabled={PHONE && !claude.in} onClick={() => (engine === "claude" && claude.in ? close() : setSure("claude"))}><b>Claude</b><span>{PHONE ? claude.in ? `Answers through ${lender}, on your ${claude.plan ? `${claude.plan} ` : ""}plan.` : `Sign in to Claude on ${lender} first.` : claude.in ? `Reads and reasons, on your ${claude.plan ? `${claude.plan} ` : ""}plan.` : "Reads and reasons, on your own plan. Sign in first."}</span></button>}
               {engine === "claude" && claude.in && (
                 <div className="models">
-                  <div className="seg" role="group" aria-label="Which Claude answers">{MODELS.map((m) => <button key={m} aria-pressed={model === m} onClick={() => void api("setting", { key: "claudeModel", value: m }).catch(fail)}>{modelName(m).slice(7)}</button>)}</div>
+                  <Together className="seg" aria-label="Which Claude answers">{MODELS.map((m) => <button key={m} aria-pressed={model === m} onClick={() => void api("setting", { key: "claudeModel", value: m }).catch(fail)}>{modelName(m).slice(7)}</button>)}</Together>
                   <p>{model === "haiku" ? "The lightest on your plan." : model === "sonnet" ? "Thinks harder and uses more of your plan." : "The strongest, and uses the most of your plan."}</p>
                 </div>
               )}
               {found?.google.agy && <button className="opt" aria-pressed={engine === "gemini"} disabled={PHONE && !gemini.in} onClick={() => (engine === "gemini" && gemini.in ? close() : setSure("gemini"))}><b>Gemini</b><span>{PHONE ? gemini.in ? `Answers through ${lender}, on your Google account.` : `Sign in to Google on ${lender} first.` : gemini.in ? "Reads and reasons, on your Google account." : "Reads and reasons, once you sign in to Google."}</span></button>}
-              {PHONE && !lender && <button className="opt" onClick={() => { set({ chatOpen: false, pairing: "join" }); go({ screen: "connections" }); }}><b>Claude</b><span>Connect your computer, and its Claude or Gemini answers here too.</span></button>}
-              {found?.ollama.map((m) => <button key={m} className="opt" aria-pressed={engine === m} onClick={() => pick(m)}><b>{engineName(m)}</b><span>Runs on {PHONE ? lender : "this computer"} with Ollama.</span></button>)}
+              {PHONE && !lender && <button className="opt" onClick={() => { set({ chatOpen: false, pairing: "join" }); go({ screen: "connections" }); }}><b>Your computer's AI</b><span>Connect your computer, and its Claude or Gemini answers here too.</span></button>}
+              {found?.ollama.map((m) => <button key={m} className="opt" aria-pressed={engine === m} onClick={() => pick(m)}><b>{localName(m)}</b><span>Runs on {PHONE ? lender : "this computer"} with Ollama.</span></button>)}
             </>
           )}
         </Popover>
@@ -75,32 +79,52 @@ export function Chat() {
   const folders = useApp((a) => a.server!.folders);
   const stale = useApp((a) => a.server!.notes.some((n) => n.stale));
   const waiting = useApp((a) => (a.checks && !a.checks.open ? a.checks.items.length : 0));
+  const record = useApp((a) => a.server!.record), boxed = useApp((a) => a.boxed);
+  const last = useApp((a) => (a.server!.folders.length ? 0 : (a.whole ?? a.brain)?.ts.reduce((m, t) => Math.max(m, t), 0) ?? 0)), cant = useApp((a) => !PHONE && blind(a.server!)), engine = useApp((a) => a.server!.engine);
   const [text, setText] = useState("");
+  const write = (t: string) => { setText(t); keep("chat", { text: t }); };
   const list = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => { list.current?.scrollTo({ top: list.current.scrollHeight, behavior: "smooth" }); }, [chat]);
+  // Whoever scrolled up to read stays there. What they send themselves brings them down again.
+  const low = useRef(true), mine = chat.findLast((m) => m.who === "me")?.id, said = useRef(mine);
+  useEffect(() => {
+    if (said.current !== mine) { said.current = mine; low.current = true; }
+    if (low.current) list.current?.scrollTo({ top: list.current.scrollHeight, behavior: "smooth" });
+  }, [chat]);
+  const top = useRef(0), scrolled = (el: HTMLElement) => {
+    if (el.scrollHeight - el.scrollTop - el.clientHeight < 40) low.current = true; else if (el.scrollTop < top.current) low.current = false;
+    top.current = el.scrollTop;
+  };
+  useEffect(() => setText(kept("chat")?.text ?? ""), [record, boxed]);
   useEffect(() => { const t = box.current; if (t) { t.style.height = "0"; t.style.height = `${Math.min(150, t.scrollHeight)}px`; } }, [text, isOpen]);
-  const send = (t = text) => { if (t.trim() && !busy) { ask(t); setText(""); } };
+  const send = (t = text) => { if (t.trim() && !busy) { ask(t); if (t === text) write(""); } };
 
-  if (!isOpen) return <button className="chat-tab" onClick={() => set({ chatOpen: true })}>Your AI</button>;
+  // Opened or closed with a key, the focus goes along.
+  const tab = useRef<HTMLButtonElement>(null), flip = (chatOpen: boolean) => (e: { detail: number }) => { set({ chatOpen }); if (!e.detail) setTimeout(() => (chatOpen ? box : tab).current?.focus()); };
+  if (!isOpen) return <button className="chat-tab" ref={tab} onClick={flip(true)}>Your AI</button>;
   const tries = folders.length ? [
     `Show me everything about ${folders[Math.min(1, folders.length - 1)].name.toLowerCase().replace(/^the /, "the ")}`,
     "Make a table of projects by month",
     "How has my focus changed over time?",
     stale ? "Bring my notes up to date" : `When did I first mention ${folders[0].name.toLowerCase()}?`,
-  ] : ["Remember that I want to try this every day for a week"];
+  ] : last ? [
+    `Show me everything from ${new Date(last).toLocaleDateString("en", { month: "long", year: "numeric" })}`,
+    "Make a table of sources by month",
+    "Sort my chats into projects",
+    "Remember that ",
+  ] : ["Remember that "];
   return (
     <aside className="chat" aria-label="Your AI">
       <header>
         <h2>Your AI</h2>
         {chat.length > 0 && !busy && <button className="quiet" onClick={() => { set({ chat: [] }); void api("chat/new", {}); }}>New chat</button>}
-        <button className="quiet icon" aria-label="Close the chat" onClick={() => set({ chatOpen: false })}><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" strokeWidth="1.4" /></svg></button>
+        <button className="quiet icon" aria-label="Close the chat" onClick={flip(false)}><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" strokeWidth="1.4" /></svg></button>
       </header>
-      <div className="msgs" ref={list} aria-live="polite">
+      <div className="msgs" ref={list} aria-live="polite" onScroll={(e) => scrolled(e.currentTarget)}>
         {!chat.length && (
           <div className="tries">
             <p>Ask, and the window shows it. For example:</p>
-            {tries.map((t) => <button key={t} onClick={() => send(t)}>{t}<svg width="7" height="11" viewBox="0 0 7 11" fill="none" stroke="currentColor" strokeWidth="1.3"><path d="M1 1l4.5 4.5L1 10" /></svg></button>)}
+            {tries.map((t) => <button key={t} onClick={() => { if (!t.endsWith(" ")) return send(t); write(t); box.current?.focus(); }}>{t.endsWith(" ") ? `${t}...` : t}<svg width="7" height="11" viewBox="0 0 7 11" fill="none" stroke="currentColor" strokeWidth="1.3"><path d="M1 1l4.5 4.5L1 10" /></svg></button>)}
           </div>
         )}
         {chat.map((m) => m.who === "me" ? <div className="msg me" key={m.id}>{m.text}</div> : (
@@ -116,9 +140,10 @@ export function Chat() {
         ))}
         {waiting > 0 && !busy && <button className="line to-review" onClick={() => set({ checks: { ...get().checks!, open: true } })}>Look at {waiting === 1 ? "the checked note" : `the ${waiting} checked notes`}</button>}
       </div>
+      {cant && <p className="cant">{engineName(engine)} can't read your record yet. If you allow it, every assistant you connect can read it. Private entries are never given out. <button className="link" onClick={letRead}>Let it read</button></p>}
       <form className="ask" onSubmit={(e) => { e.preventDefault(); send(); }}>
         <textarea ref={box} rows={1} value={text} placeholder="Ask anything about your record" aria-label="Message"
-          onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }} />
+          onChange={(e) => write(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
         <div className="ask-foot">
           <Engine />
           {busy ? <button type="button" className="send" aria-label="Stop" onClick={() => void api("chat/stop", {})}><svg width="10" height="10"><rect width="10" height="10" fill="currentColor" /></svg></button>
@@ -129,10 +154,15 @@ export function Chat() {
   );
 }
 
-/** Paragraphs, bullets and bold are all a reply needs. */
+const SOURCES = /(\s*\[e\d+(?:[,;]? ?e\d+)*\])/;
+/** Paragraphs, bullets, bold and small numbers that open the entries it names are all a reply needs. */
 function Reply({ text }: { text: string }) {
-  const bold = (s: string) => s.split(/(\*\*[^*]+\*\*|`[^`]+`)/).map((p, i) => p.startsWith("**") ? <b key={i}>{p.slice(2, -2)}</b> : p.startsWith("`") ? <code key={i}>{p.slice(1, -1)}</code> : p);
-  return <>{text.trim().split(/\n+/).map((l, i) => {
+  // A mark that is still being written waits for its end.
+  const now = text.trim().replace(/\s*\[(?:e[\d,; e]*)?$/, ""), ids = [...new Set([...now.matchAll(/\[e\d+(?:[,;]? ?e\d+)*\]/g)].flatMap((m) => m[0].match(/\d+/g)!.map(Number)))];
+  const found = useSources(ids), numbered = ids.filter((id) => found.get(id));
+  const marked = (s: string) => s.split(SOURCES).map((p, i) => (i % 2 ? [...new Set(p.match(/\d+/g)!.map(Number))].filter((id) => found.get(id)).map((id) => <Cite key={`${i} ${id}`} id={id} entry={found.get(id)!} n={numbered.indexOf(id) + 1} />) : p));
+  const bold = (s: string) => s.split(/(\*\*[^*]+\*\*|`[^`]+`)/).map((p, i) => p.startsWith("**") ? <b key={i}>{marked(p.slice(2, -2))}</b> : p.startsWith("`") ? <code key={i}>{p.slice(1, -1)}</code> : <Fragment key={i}>{marked(p)}</Fragment>);
+  return <>{now.split(/\n+/).map((l, i) => {
     const li = l.match(/^\s*(?:[-*•]|\d+\.)\s+(.*)/);
     return li ? <p className="li" key={i}>{bold(li[1])}</p> : <p key={i}>{bold(l.replace(/^#+\s*/, ""))}</p>;
   })}</>;

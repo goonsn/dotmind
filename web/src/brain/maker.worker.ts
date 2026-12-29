@@ -18,8 +18,8 @@ async function answer({ id, body, part, ties, fields, lay }: Ask) {
   if (body) { await gather(body); page.postMessage({ id, done: await run(id, made(body)) }); }
   else if (part) { await gather(part.of); await gatherPart(part.part); const done = await run(id, close(part.part, bodyFor(part.of))); page.postMessage({ id, done }, done ? [...buffers(done)] : []); }
   else if (lay) {
-    const a = arrange(lay.data, lay.folders, lay.sight, lay.pass && ((i) => lay.pass![i] > 0), lay.room), done = { ...a, grain: Float32Array.from(a.grain), grainFace: Float32Array.from(a.grainFace), grainOf: Int32Array.from(a.grainOf) };
-    page.postMessage({ id, done }, [done.grain.buffer, done.grainFace.buffer, done.grainOf.buffer]);
+    const a = arrange(lay.data, lay.folders, lay.sight, lay.pass && ((i) => lay.pass![i] > 0), lay.room), done = { ...a, grain: Float32Array.from(a.grain), grainFace: Float32Array.from(a.grainFace), grainOf: Int32Array.from(a.grainOf), solid: Float32Array.from(a.solid) };
+    page.postMessage({ id, done }, [done.grain.buffer, done.grainFace.buffer, done.grainOf.buffer, done.solid.buffer]);
   } else if (fields) page.postMessage({ id, done: await run(id, shared(fields)) });
   else if (ties) { const done = await run(id, tied(ties)); if (done) page.postMessage({ id, done }, [...buffers(done)]); }
 }

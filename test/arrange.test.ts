@@ -47,6 +47,10 @@ test("chats are sorted into folders and written up as linked notes, and both can
   assert.equal(s.notes().length, 0);
   assert.equal(s.findFolder("Boats"), null);
   assert.equal(toDo(s).chats, 5);
+  // Organising once more writes everything again.
+  const again = await arrange(s, opts, fake);
+  assert.deepEqual([again.sorted, again.notes], [4, 2]);
+  assert.deepEqual(s.notes().map((n) => n.title).sort(), ["Boats", "Hull paint", START].sort());
 });
 
 test("a note you changed yourself is left alone, and so is a chat you filed", async () => {

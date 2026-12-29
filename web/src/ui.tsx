@@ -1,9 +1,11 @@
 import { LOGO_DOTS } from "./logo.ts";
-import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ComponentProps, type CSSProperties, type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { SOURCE_NAMES } from "../../shared/types.ts";
 import { colorOf } from "../../shared/palette.ts";
 import { type Entry, api, clock, day, folderOf, tintOf, open, renumbered } from "./store.ts";
+import { bare } from "./words.tsx";
+import { PHONE } from "./device.ts";
 
 export const Dot = ({ color, size = 8 }: { color: number | null | undefined; size?: number }) => (
   <i className="dot" style={{ "--c": colorOf(color), background: colorOf(color), width: size, height: size } as CSSProperties} />
@@ -11,6 +13,8 @@ export const Dot = ({ color, size = 8 }: { color: number | null | undefined; siz
 
 export const whoOf = (e: Entry) => (e.speaker === "me" ? "You" : e.author);
 export const sourceOf = (e: Entry) => SOURCE_NAMES[e.source] ?? e.source;
+/** What follows the name of whoever wrote it. */
+export const fromOf = (e: Entry) => (e.source === "written" ? ", written here" : ` in ${sourceOf(e)}`);
 
 const peeks = new Map<number, Entry | null>();
 /** Fetches a short look at an entry once the pointer rests on it. */
@@ -28,6 +32,18 @@ export function usePeek(id: number | null) {
 }
 export const forgetPeeks = () => peeks.clear();
 renumbered.add(forgetPeeks);
+
+/** The entries an answer names, without those that are gone or kept private. */
+export function useSources(ids: number[]) {
+  const [found, setFound] = useState(() => new Map(ids.map((id) => [id, peeks.get(id)] as const))), want = ids.join();
+  useEffect(() => {
+    if (!want) return;
+    let live = true;
+    void Promise.all(want.split(",").map(async (s) => { const id = +s; if (!peeks.get(id)) peeks.set(id, await api<Entry | null>(`peek?id=${id}`).catch(() => null)); return [id, peeks.get(id)] as const; })).then((all) => { if (live) setFound(new Map(all)); });
+    return () => { live = false; };
+  }, [want]);
+  return found;
+}
 
 /** A card that follows the pointer and stays inside the window. */
 export function Tip({ x, y, children }: { x: number; y: number; children: ReactNode }) {
@@ -49,7 +65,7 @@ export function PeekTip({ id, x, y }: { id: number | null; x: number; y: number 
     <Tip x={x} y={y}>
       <div className="tip-head"><Dot color={tintOf(e.folderId)} /> {f?.name ?? "Unsorted"} <span>{day(e.ts)}</span></div>
       <p>{e.text}</p>
-      <div className="tip-foot">{whoOf(e)} in {sourceOf(e)}</div>
+      <div className="tip-foot">{whoOf(e)}{fromOf(e)}</div>
     </Tip>
   );
 }
@@ -72,19 +88,19 @@ export function WayTip({ label, color, ends, x, y }: { label: string; color: num
           {some.filter((s) => e.ids.includes(s.id)).map((s) => <p key={s.id}>{s.text}</p>)}
         </div>
       ))}</div>
-      <div className="tip-foot">Click the line to see them all</div>
+      <div className="tip-foot">{PHONE ? "Tap" : "Click"} the line to see them all</div>
     </Tip>
   );
 }
 
-/** A numbered source mark after a line of a note. */
-export function Cite({ id, entry }: { id: number; entry?: Entry }) {
+/** A numbered source mark after a line of a note, or in an answer, where `n` is its number. */
+export function Cite({ id, entry, n }: { id: number; entry?: Entry; n?: number }) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   return (
     <>
-      <button className="cite" aria-label={`Source: ${entry ? day(entry.ts) : `entry ${id}`}`} onClick={() => open(id)}
+      <button className={n ? "cite no" : "cite"} aria-label={`Source: ${entry ? day(entry.ts) : `entry ${id}`}`} onClick={() => open(id)}
         onMouseMove={(e) => setAt({ x: e.clientX, y: e.clientY })} onMouseLeave={() => setAt(null)}>
-        <Dot color={tintOf(entry?.folderId)} size={7} />
+        {n ?? <Dot color={tintOf(entry?.folderId)} size={7} />}
       </button>
       {at && <PeekTip id={id} {...at} />}
     </>
@@ -101,13 +117,35 @@ export function EntryRow({ e, active, showFolder = true }: { e: Entry; active?: 
         {showFolder && <span>{f?.name ?? "Unsorted"}</span>}
         <time>{day(e.ts)}, {clock(e.ts)}</time>
       </span>
-      <span className="entry-text">{e.text}</span>
+      <span className="entry-text" dir="auto">{bare(e.text)}</span>
     </button>
   );
 }
 
 export function Switch({ on, label, onChange }: { on: boolean; label: string; onChange: (on: boolean) => void }) {
   return <button role="switch" aria-checked={on} aria-label={label} className="switch" onClick={() => onChange(!on)}><i /></button>;
+}
+
+/** Buttons that belong together: Tab stops at them once, at the chosen one, and the arrow keys go from one to the next. */
+export function Together({ role = "toolbar", onBlur, ...rest }: ComponentProps<"div">) {
+  const box = useRef<HTMLDivElement>(null), all = () => [...box.current!.querySelectorAll<HTMLElement>("button")];
+  const settle = () => { if (!box.current) return; const of = all(), on = of.find((b) => b === document.activeElement) ?? of.find((b) => b.matches("[aria-pressed=true], [aria-selected=true]")) ?? of[0]; for (const b of of) b.tabIndex = b === on ? 0 : -1; };
+  useLayoutEffect(settle);
+  return <div {...rest} role={role} ref={box} onBlur={(e) => { onBlur?.(e); settle(); }} onKeyDown={(e) => {
+    const by = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1, Home: -99, End: 99 }[e.key], of = all(), at = of.indexOf(document.activeElement as HTMLElement);
+    if (!by || at < 0 || e.ctrlKey || e.metaKey || e.altKey) return;
+    e.preventDefault(); e.stopPropagation();
+    of[Math.abs(by) > 1 ? (by > 0 ? of.length - 1 : 0) : (at + by + of.length) % of.length].focus(); settle();
+  }} />;
+}
+
+/** A list that saves what is picked. The arrow keys and letters only move the choice: it counts on Enter, or when the field is left. */
+export function Select({ value, onPick, ...rest }: Omit<ComponentProps<"select">, "value" | "onChange"> & { value: string | number; onPick: (v: string) => void }) {
+  const [at, setAt] = useState<string | null>(null), keyed = useRef(false);
+  const take = (v: string | null) => { setAt(null); if (v !== null && v !== String(value)) onPick(v); };
+  return <select {...rest} value={at ?? value} onPointerDown={() => { keyed.current = false; }} onBlur={() => take(at)}
+    onKeyDown={(e) => { keyed.current = e.key !== "Enter"; if (e.key === "Enter") take(at); if (e.key === "Escape" && at !== null) { e.stopPropagation(); setAt(null); } }}
+    onChange={(e) => (keyed.current ? setAt(e.target.value) : take(e.target.value))} />;
 }
 
 /** Closes on a click outside of what it hangs on. The button that opened it closes it by itself. */
@@ -120,7 +158,29 @@ export function Popover({ children, close, className = "" }: { children: ReactNo
     document.addEventListener("keydown", esc, true);
     return () => { document.removeEventListener("pointerdown", out, true); document.removeEventListener("keydown", esc, true); };
   }, [close]);
+  useFocusBack();
   return <div className={`pop ${className}`} ref={ref}>{children}</div>;
+}
+
+/** Something that opened by itself or over the page: the focus goes back to where it was when it closes. */
+export function useFocusBack() {
+  const [from] = useState(() => document.activeElement as HTMLElement | null);
+  useEffect(() => () => focusBack(from), []);
+}
+const lost = () => !document.activeElement || document.activeElement === document.body;
+// A row that was drawn again, as after a change of its project, is found by its number.
+const focusBack = (to: HTMLElement | null) => { setTimeout(() => { if (lost() && to) (to.isConnected ? to : to.dataset.id ? document.querySelector<HTMLElement>(`button[data-id="${to.dataset.id}"]`) : null)?.focus({ preventScroll: true }); }); };
+/** The same for a panel beside the page. Opened with a key the focus goes into it, opened with the mouse it stays where it was. `at` is what the panel shows. */
+export function useFocusIn(box: RefObject<HTMLElement | null>, at?: unknown) {
+  const [from] = useState(() => { const el = document.activeElement as HTMLElement | null; return el?.matches("button:focus-visible, a:focus-visible, [tabindex]:focus-visible") ? el : null; }), first = useRef(true);
+  useEffect(() => { if (from && (first.current || lost())) box.current?.focus({ preventScroll: true }); first.current = false; }, [at]);
+  useEffect(() => () => { if (from) focusBack(from); }, []);
+}
+/** A button that came up under somebody's hand hears nothing for a moment. Gives back whether it is too early. */
+export function useEarly(there: boolean) {
+  const since = useRef(0);
+  useEffect(() => { since.current = there ? performance.now() : 0; }, [there]);
+  return () => !since.current || performance.now() - since.current < 600;
 }
 
 export function useSize<T extends HTMLElement>() {

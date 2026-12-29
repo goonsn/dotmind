@@ -35,7 +35,7 @@ export const KINDS = {
   forgotten: { name: "Forgotten", ask: "What have I left behind?", then: ["Topics", "folder"], order: ["date", "date"] },
   together: { name: "Together", ask: "What do I think about alongside what?", then: ["Topics", "folder"], order: ["date", "count"] },
   sparkline: { name: "Sparkline", ask: "How is each topic doing on its own?", first: ["Along", "time"], then: ["Charts", "folder"], order: ["date", "count"] },
-  candles: { name: "Candles", ask: "Is my pace going up or down?" },
+  candles: { name: "Pace", ask: "Is my pace going up or down?" },
 } as const satisfies Record<string, Kind>;
 export type KindName = keyof typeof KINDS;
 export const kindOf = (k: KindName): Kind => KINDS[k];

@@ -68,6 +68,19 @@ export function PeriodStrip() {
       {past && <i className="playhead" ref={head} style={{ transform: `translateX(${place.current(past.t).toFixed(1)}px)` }} />}
       <svg width={w} height={H + 15} role="slider" aria-label="Period" aria-valuemin={0} aria-valuemax={weeks.length - 1} aria-valuenow={sel?.[0] ?? 0} aria-valuetext={p?.label ?? "All of it"} tabIndex={0}
         onKeyDown={(e) => {
+          // Shift with an arrow moves only the end, Home and End go all the way.
+          if (!past && sel && (e.shiftKey ? /^Arrow(?:Left|Right)$/.test(e.key) : false)) {
+            e.preventDefault();
+            const b = Math.max(sel[0], Math.min(weeks.length - 1, sel[1] + (e.key === "ArrowRight" ? 1 : -1)));
+            filterBy({ ...filter, period: { from: weeks[sel[0]].t, to: weeks[b].t + WEEK - 1, label: label(sel[0], b) } });
+            return;
+          }
+          if (!past && (e.key === "Home" || e.key === "End")) {
+            e.preventDefault();
+            const n = sel ? sel[1] - sel[0] : 3, a = e.key === "Home" ? 0 : Math.max(0, weeks.length - 1 - n), b = Math.min(weeks.length - 1, a + n);
+            filterBy({ ...filter, period: { from: weeks[a].t, to: weeks[b].t + WEEK - 1, label: label(a, b) } });
+            return;
+          }
           const move = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
           if (!move) return;
           e.preventDefault();

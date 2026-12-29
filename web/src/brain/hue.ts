@@ -1,3 +1,14 @@
+/** How far the colours are round right now, or null while they stand still. */
+export let hue: [turn: number, lean: number] | null = null;
+let rule: CSSStyleRule | undefined;
+/** Takes the dots of the page along. The two numbers stand in a rule of their own, so only the dots are worked out again and not every element. */
+export function along(to: [turn: number, lean: number] | null) {
+  if (!rule) { const s = new CSSStyleSheet(); s.insertRule(".dot { --turn: 0; --lean: 0; }"); document.adoptedStyleSheets = [...document.adoptedStyleSheets, s]; rule = s.cssRules[0] as CSSStyleRule; }
+  const root = document.documentElement.dataset; if (!!to !== !!hue) { if (to) root.turned = ""; else delete root.turned; }
+  hue = to; if (!to) return;
+  to.forEach((v, i) => rule!.style.setProperty(i ? "--lean" : "--turn", ((v * 180) / Math.PI).toFixed(1)));
+}
+
 /** The same turn round the colour wheel the shader gives every project colour (TURN in scene.ts), for what is drawn outside of it. Colours go from 0 to 1. */
 export function turned(c: readonly number[], by: number, lean: number, how: number): [number, number, number] {
   const same: [number, number, number] = [c[0], c[1], c[2]];

@@ -19,10 +19,26 @@ const inside = (place: string, name: string) => (onWeb(place) ? `${place.replace
 const MAC = process.platform === "darwin", KIND = MAC ? "zip" : "exe";
 export const LIST = MAC ? `latest-mac-${process.arch}.json` : "latest.json";
 
-export async function latest(place: string): Promise<Latest> {
+/** Something that went wrong, in words for the person who reads it. */
+export class Said extends Error {}
+const WRONG = "The new version is not the file it should be, so it was not installed.";
+
+/** What the card says about an error. What the computer said about it is in the log. */
+export function plain(e: unknown): string {
+  if (e instanceof Said) return e.message;
+  const { name, message, code: own, cause } = e as Error & { code?: string; cause?: { code?: string } }, code = String(own ?? cause?.code ?? "");
+  if (code === "ENOSPC") return "There is not enough free space on this computer.";
+  if (/^(?:EPERM|EACCES|EBUSY|UNKNOWN)$/.test(code)) return `${MAC ? "Your Mac" : "Windows"} did not let the update start. Try again in a minute.`;
+  if (/^(?:ECONN|EHOST|ENET|EAI_|EPIPE|ETIMEDOUT|ENOTFOUND|UND_ERR|ERR_STREAM_PREMATURE)/.test(code) || /^(?:AbortError|TimeoutError)$/.test(name) || /^(?:terminated|fetch failed)$/.test(message)) return "The download stopped. Check your internet and try again.";
+  return "The update did not work. Try again later.";
+}
+
+/** Nothing when there is no list, as while a new version is still being put up. */
+export async function latest(place: string): Promise<Latest | null> {
   if (!onWeb(place)) return readLatest(await readFile(inside(place, LIST), "utf8"), KIND);
   const r = await fetch(inside(place, LIST), { signal: AbortSignal.timeout(15_000), cache: "no-store" });
-  if (!r.ok || !r.url.startsWith("https://")) throw new Error("The update list could not be reached.");
+  if (r.status === 404) return null;
+  if (!r.ok || !r.url.startsWith("https://")) throw new Said("The update list could not be reached.");
   return readLatest(await r.text(), KIND);
 }
 
@@ -31,24 +47,42 @@ export async function sweep() {
   for (const name of await readdir(tmpdir())) if (/^dotmind-update-\w{6}$/.test(name)) await rm(join(tmpdir(), name), { recursive: true, force: true }).catch(() => {});
 }
 
-/** Brings the setup file over. It is only handed on when it is exactly the file that was announced. */
-export async function bring(place: string, l: Latest, told: (part: number) => void): Promise<string> {
+/** The setup file can lie around for days before it is used. */
+export async function same(file: string, l: Latest) {
+  const sum = createHash("sha512");
+  await pipeline(createReadStream(file), sum);
+  if (sum.digest("hex") !== l.sha512) throw new Said(WRONG);
+}
+
+/** Brings the setup file over. When the line breaks or nothing comes for a while, it tries once more by itself. */
+export async function bring(place: string, l: Latest, told: (part: number) => void, stop?: AbortSignal, still = 30_000): Promise<string> {
+  try { return await once(place, l, told, stop, still); } catch (e) {
+    if (stop?.aborted || !onWeb(place) || !/^The download stopped/.test(plain(e))) throw e;
+    return once(place, l, told, stop, still);
+  }
+}
+/** It is only handed on when it is exactly the file that was announced. */
+async function once(place: string, l: Latest, told: (part: number) => void, stop: AbortSignal | undefined, still: number): Promise<string> {
+  const quiet = new AbortController(), signal = stop ? AbortSignal.any([stop, quiet.signal]) : quiet.signal;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const moves = () => { clearTimeout(timer); timer = setTimeout(() => quiet.abort(), still); };
   const dir = await mkdtemp(join(tmpdir(), "dotmind-update-")), to = join(dir, MAC ? "Mindspeck.zip" : "Mindspeck Setup.exe");
   try {
+    moves();
     let from: Readable;
     if (onWeb(place)) {
-      const r = await fetch(inside(place, l.file));
-      if (!r.ok || !r.body || !r.url.startsWith("https://")) throw new Error("The new version could not be downloaded.");
+      const r = await fetch(inside(place, l.file), { signal });
+      if (!r.ok || !r.body || !r.url.startsWith("https://")) throw new Said("The new version could not be downloaded. Try again later.");
       from = Readable.fromWeb(r.body as any);
     } else from = createReadStream(inside(place, l.file));
     const sum = createHash("sha512"); let got = 0;
     const watch = new Transform({ transform(chunk, _e, next) {
-      got += chunk.length; sum.update(chunk);
-      if (got > l.size) return next(new Error("The new version is not the file it should be, so it was not installed."));
+      moves(); got += chunk.length; sum.update(chunk);
+      if (got > l.size) return next(new Said(WRONG));
       told(got / l.size); next(null, chunk);
     } });
-    await pipeline(from, watch, createWriteStream(to));
-    if (got !== l.size || sum.digest("hex") !== l.sha512) throw new Error("The new version is not the file it should be, so it was not installed.");
+    await pipeline(from, watch, createWriteStream(to), { signal });
+    if (got !== l.size || sum.digest("hex") !== l.sha512) throw new Said(WRONG);
     return to;
-  } catch (e) { await rm(dir, { recursive: true, force: true }); throw e; }
+  } catch (e) { await rm(dir, { recursive: true, force: true }).catch(() => {}); throw e; } finally { clearTimeout(timer); }
 }

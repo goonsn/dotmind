@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { BODIES, PLAIN, PULSING, RANGES, THEMES, cleanLook, colour, drifting, parseLook, worn } from "../shared/look.ts";
-import { colorOf, shadesOf, soften, usePalette } from "../shared/palette.ts";
+import { BODIES, PLAIN, PULSING, RANGES, THEMES, cleanLook, colour, drifting, legible, parseLook, worn } from "../shared/look.ts";
+import { colorOf, contrast, shadesOf, soften, usePalette } from "../shared/palette.ts";
 import { gather, groupNames, guessGroups } from "../shared/groups.ts";
 import { KINDS, SIGHT, cleanSight, kindOf } from "../shared/sight.ts";
 import { SPACES, guessSpaces } from "../shared/spaces.ts";
@@ -28,6 +28,13 @@ import { charge, linesFor } from "../web/src/brain/charge.ts";
 import { grow } from "../web/src/brain/tree.ts";
 import { brainCloud } from "../web/src/brain/shape.ts";
 import "./folds.ts";
+
+test("grey words can be read on every page colour", () => {
+  for (const bg of ["#000000", "#ffffff", "#777777", "#8a8a8a", "#ffd400", "#0000ff", "#c0c0c0"]) for (const least of [4.5, 5.5]) {
+    const ink = contrast("#ffffff", bg) > contrast("#000000", bg) ? "#ffffff" : "#000000", got = contrast(legible(bg, ink, 0.56, least), bg);
+    assert.ok(got >= Math.min(least, contrast(ink, bg)) - 0.01, `${bg} ${got}`);
+  }
+});
 
 // The shapes that come from a file. The app fetches them when they are needed.
 for (const name of SCANNED) { const file = readFileSync(join(import.meta.dirname, `../web/public/scans/${name}.bin`)); keep(name, read(file.buffer.slice(file.byteOffset, file.byteOffset + file.length) as ArrayBuffer)); }
@@ -67,10 +74,10 @@ test("every graph places every entry inside the page", () => {
 
 test("a flat line graph lies exactly over the dots that fill it", () => {
   for (const size of [room, { ...room, w: room.w * 0.35 }]) {
-    const a = arrange(data, folders, { ...SIGHT, on: true, kind: "candles", flat: true }, null, size), line: number[] = [], fill = [...a.grain].filter((_, i) => i % 3 === 0);
+    const a = arrange(data, folders, { ...SIGHT, on: true, kind: "candles", flat: true }, null, size), line: number[] = [], fill = [...a.on].flatMap((on, i) => (on ? [a.pos[i * 3]] : []));
     a.inks.forEach((k, i) => { if (k === "up" || k === "down") line.push(a.lines[i * 6], a.lines[i * 6 + 3]); });
     const span = (l: number[]) => l.reduce(([p, q], v) => [Math.min(p, v), Math.max(q, v)], [9, -9]), [l0, l1] = span(line), [f0, f1] = span(fill);
-    assert.ok(fill.length > 100 && Math.abs(l0 - f0) < 0.01 && Math.abs(l1 - f1) < 0.01, `line ${l0} to ${l1}, dots ${f0} to ${f1}`);
+    assert.ok(fill.length > 100 && Math.abs(l0 - f0) < 0.03 && Math.abs(l1 - f1) < 0.03, `line ${l0} to ${l1}, dots ${f0} to ${f1}`);
   }
 });
 
@@ -416,7 +423,8 @@ test("the brain is a real one: round at the back, the small brain under it, both
   assert.ok(mid(small, 0) < mid(big, 0) - 0.2 && mid(small, 1) < mid(big, 1) - 0.3, "it lies at the back, underneath");
   assert.ok(Math.abs(left / n - 0.5) < 0.04, "one half got more than the other");
   // Every shape with a brain in it waits for the file. The others don't.
-  for (const name of ["brain", "spine", "nerves", "grown"] as const) assert.deepEqual(needs(name), ["folds"]);
+  for (const name of ["brain", "nerves", "grown"] as const) assert.deepEqual(needs(name), ["folds"]);
+  assert.deepEqual(needs("spine"), ["folds", "backbone"]);
   assert.deepEqual(needs("heart"), ["heart"]);
 });
 

@@ -1,8 +1,9 @@
 import { CatmullRomCurve3, Vector3 } from "three";
 import type { BodyName } from "../../../shared/look.ts";
 import { brainCloud, growingBrain, noise, random } from "./shape.ts";
-import { grownBody, type Part } from "./grown.ts";
-import { SCANNED, scanned } from "./scans.ts";
+import { FULL, grownBody, type Part } from "./grown.ts";
+import { inks, scanOf, SCANNED, scanned } from "./scans.ts";
+import { CANAL } from "./anatomy.ts";
 import { keepOrder } from "./pour.ts";
 
 type V = [number, number, number];
@@ -210,25 +211,37 @@ function finish(c: { pos: Float32Array; shade: Float32Array; gap: number }, stra
 
 // ---- the brain, alone or with what hangs from it ----
 
+/** The folds of a whole brain, faint enough to tell from entries, and fainter the more of those there are: a place and how light it is. */
+export function folds(n: number): [x: number, y: number, z: number, light: number][] {
+  const all = brainCloud(FULL.brain), faint = 1 - soft((n - 150) / 1350), out: [number, number, number, number][] = [];
+  for (let k = 0; k < all.n; k++) if (Math.abs(all.shade[k] - 0.3) > 1e-3) out.push([all.pos[k * 3], all.pos[k * 3 + 1], all.pos[k * 3 + 2], faint * (0.025 + 0.11 * all.shade[k] ** 2)]);
+  return out;
+}
+/** A handful of entries can't draw a brain either. */
+const beside = (n: number, start: V) => (n < 1500 ? folds(n) : []).map(([x, y, z, light]) => { const far = Math.hypot(x, y, z) || 1; return [x, y, z, len(sub([x, y, z], start)), 0.55, light * 3.4, x / far, y / far, z / far, 2]; });
+
 function plain(n: number): Body {
   const c = growingBrain(n);
-  const along = Float32Array.from({ length: n }, (_, i) => Math.hypot(c.pos[i * 3] + 0.62, c.pos[i * 3 + 1] + 0.6, c.pos[i * 3 + 2] * 0.8));
-  return { ...c, along, reach: 2.1, strands: NONE, dust: { n: 0, pos: new Float32Array(), speck: new Float32Array(), face: new Float32Array(), kind: new Float32Array() }, lay: null, mirror: 2, tall: 1.5, wide: 1.9, deep: 1 };
+  const along = Float32Array.from({ length: n }, (_, i) => Math.hypot(c.pos[i * 3] + 0.62, c.pos[i * 3 + 1] + 0.6, c.pos[i * 3 + 2] * 0.8)), pale = beside(n, [-0.62, -0.6, 0]), part = (from: number, to: number) => Float32Array.from(pale.flatMap((q) => q.slice(from, to)));
+  return { ...c, along, reach: 2.1, strands: NONE, dust: { still: 0, n: pale.length, pos: part(0, 3), speck: part(3, 6), face: part(6, 9), kind: part(9, 10) }, lay: null, mirror: 2, tall: 1.5, wide: 1.9, deep: 1 };
 }
 
 /** The brain with the stem it normally sits on. */
 function stemmed(n: number): Body {
   const inStem = Math.round(n * 0.075), top = growingBrain(n - inStem);
   const mid = new Line(bent([[0.13, -0.24, 0], [0.05, -0.46, 0], [-0.08, -0.69, 0], [-0.2, -0.93, 0], [-0.27, -1.14, 0]], 40), 0, 0, 0);
-  const wide = (t: number) => lerp(0.13, 0.075, t) + 0.05 * Math.exp(-(((t - 0.24) / 0.16) ** 2));
+  // A short neck, the round bulge of the pons, and then ever slimmer down to a tip.
+  const wide = (t: number) => (lerp(0.115, 0.08, t) + 0.062 * Math.exp(-(((t - 0.3) / 0.14) ** 2))) * (1 - 0.86 * soft((t - 0.62) / 0.4));
   const stem = scatter(inStem, 31, (r) => {
     const t = r(), s = mid.at(t), a = r() * Math.PI * 2, R = wide(t);
-    return { p: [s.p[0] + R * Math.cos(a) * 1.05, s.p[1] + 0.03 * Math.cos(a), R * Math.sin(a)], s: 0.85 };
+    return r() * 0.17 > R ? null : { p: [s.p[0] + R * Math.cos(a) * 1.05, s.p[1] + 0.03 * Math.cos(a), R * Math.sin(a)], s: 0.85 };
   }, 0.9);
   const pos = new Float32Array(n * 3), shade = new Float32Array(n);
   pos.set(top.pos); pos.set(stem.pos, top.n * 3); shade.set(top.shade); shade.set(stem.shade, top.n);
   const start: V = [-0.62, -0.6, 0], lay = pos.slice();
-  return { ...finish({ pos, shade, gap: top.gap }, NONE, (p) => len(sub(p, start)), 2, lay, undefined, undefined, trunkOf(mid, wide)), rim: top.rim };
+  const body = finish({ pos, shade, gap: top.gap }, NONE, (p) => len(sub(p, start)), 2, lay, beside(n, start), undefined, trunkOf(mid, wide));
+  body.dust.still = 0;
+  return { ...body, rim: top.rim };
 }
 
 // ---- the trunk of the body, round on all sides ----
@@ -249,13 +262,48 @@ function torso(y: number, a: number, k = 1): V {
   return [x * k, y, lerp(0.02, 0.08, low) - (deep * reach - relief * Math.min(1, Math.abs(c) * 2) + 0.01 * noise(x * 3, y * 3, c * 2)) * k];
 }
 
+/** The brain on a real backbone, which holds nearly half of the entries. The cord runs down inside it. */
+function backed(n: number): Body {
+  const s = scanOf("backbone")!, { room, tint, bright } = inks("backbone"), rnd = random(9), START = 0.5, K = 0.5, UP = -0.27, HEAD: V = [0, 1.15, 0.08];
+  const down = Math.round(n * 0.45), top = growingBrain(n - down), from: number[] = [], spot = (i: number, off = 0): V => [s.pos[i * 3] + s.face[i * 3] * off, s.pos[i * 3 + 1] + UP + s.face[i * 3 + 1] * off, s.pos[i * 3 + 2] + s.face[i * 3 + 2] * off];
+  const canal = CANAL.map(([y, z]): V => [0, (y - 1132.13) / 332.65 + UP, (z - 54.7) / 332.65]), mid = new Line(bent([[0, HEAD[1] - 0.12, 0.06], ...canal], 160), 0, 0, START), wide = (t: number) => 0.024 * (1 - 0.7 * soft((t - 0.72) / 0.28)) + 0.03 * Math.exp(-t * 26);
+  const bones = scatter(down, 31, (r) => { const i = Math.floor(r() * s.n); if (r() > room(i)) return null; from.push(i); return { p: spot(i, 0.006), s: 1 }; }, 2.4);
+  const near = new Map(from.map((i) => { const p = spot(i, 0.006); return [Math.fround(p[0]) + 9 * Math.fround(p[1]), i]; }));
+  // On the spine the brain sits level, in its own proportions, and its halves lie close together.
+  const NOD = 0.19, cos = Math.cos(NOD), sin = Math.sin(NOD), head = (x: number, y: number, z: number): V => [(z - Math.sign(z) * 0.022 * Math.exp(-((z / 0.12) ** 2))) * K * 1.06, (y * cos - x * sin) * K * 1.06 + HEAD[1], (x * cos + y * sin) * K * 1.06 + HEAD[2]];
+  const pos = new Float32Array(n * 3), lay = new Float32Array(n * 3), lie = new Float32Array(n * 4), shade = new Float32Array(n).fill(0.9), crown: V = [0, HEAD[1] + K * 0.75, 0];
+  lay.set(top.pos); shade.set(top.shade);
+  for (let i = 0; i < top.n; i++) pos.set(head(top.pos[i * 3], top.pos[i * 3 + 1], top.pos[i * 3 + 2]), i * 3);
+  const way = (y: number) => START + (HEAD[1] - 0.12 - y);
+  for (let k = 0; k < down; k++) {
+    const p: V = [bones.pos[k * 3], bones.pos[k * 3 + 1], bones.pos[k * 3 + 2]], i = near.get(p[0] + 9 * p[1]) ?? 0, w = top.n + k, t = (1.05 + UP - p[1]) / 2.1;
+    pos.set(p, w * 3); lie.set([s.face[i * 3], s.face[i * 3 + 1], s.face[i * 3 + 2], Math.max(0.15, s.tone[i])], w * 4);
+    // Laid along the brain from front to back, so every project keeps one stretch of the spine.
+    lay.set([lerp(0.85, -0.85, t), 0.3 * Math.sin(Math.PI * t) + 0.1, p[0] * 2.4], w * 3);
+  }
+  const dust: number[][] = [];
+  for (let i = 0; i < 5200; i++) { const t = rnd(), o = mid.at(t), a = rnd() * Math.PI * 2, r = Math.sqrt(rnd()) * wide(t); dust.push([o.p[0] + r * Math.cos(a), o.p[1] + (rnd() - 0.5) * 0.01, o.p[2] + r * Math.sin(a), o.d, 0.5 + 0.5 * rnd() ** 2, 0.35 + 0.65 * rnd()]); }
+  const spare = dust.length, w = new Wires();
+  for (let i = 0; i < s.n; i++) { const p = spot(i); dust.push([p[0], p[1], p[2], way(p[1]), 0.55 + 0.35 * rnd(), s.tone[i] * bright(i), s.face[i * 3], s.face[i * 3 + 1], s.face[i * 3 + 2], rnd() < tint(i) ? 3 : 2]); }
+  for (const [x, y, z, light] of folds(n - down)) { const far = Math.hypot(x, y, z) || 1, p = head(x * 0.98, y * 0.98, z * 0.98); dust.push([p[0], p[1], p[2], len(sub(p, crown)) * 0.8, 0.3, Math.max(0.16, light * 1.9), z / far, y / far, x / far, 2]); }
+  for (let i = 0; i < 16; i++) {
+    const a0 = (i / 16) * Math.PI * 2, q = i % 3 ? 0.86 : 0.4, till = i % 4 ? 0.9 + 0.1 * rnd() : 0.72 + 0.12 * rnd(), off = rnd() * 40, pts: V[] = [];
+    for (let k = 0; k <= 40; k++) { const t = (k / 40) * till, o = mid.at(t), a = a0 + 0.5 * noise(t * 5, off, 0); pts.push([o.p[0] + wide(t) * q * Math.cos(a), o.p[1], o.p[2] + wide(t) * q * Math.sin(a)]); }
+    w.run(pts, 0.0055, 0.003, START, 0.014);
+  }
+  const body = finish({ pos, shade, gap: top.gap * K * 1.5 }, w.done(), (p) => (p[1] > HEAD[1] - 0.25 ? len(sub(p, crown)) * 0.8 : way(p[1])), 0, lay, dust, undefined, trunkOf(mid, (t) => wide(t) * 1.15));
+  body.lie = lie; body.spare = spare; body.rim = top.rim;
+  body.dust.zone = new Uint8Array(body.dust.n).fill(1);
+  return body;
+}
+
 /** The brain from behind, a loose column of dots with small wings at every joint, and faint strings to the shoulders and round the ribs. */
-function column(n: number, wires: boolean, skinned = false): Body {
+function column(n: number, skinned = false): Body {
   const rnd = random(9), w = new Wires();
-  const K = wires ? 0.37 : 0.52, FOOT = wires ? -1.34 : -0.98, HEAD: V = [0, 0.77 + K * 0.62, 0.03];
+  const K = 0.37, FOOT = -1.34, HEAD: V = [0, 0.77 + K * 0.62, 0.03];
   const START = 0.5;
   const mid = new Line(bent([[0, 0.92, -0.02], [0, 0.6, -0.05], [0, 0.3, -0.07], [0, -0.1, -0.12], [0, -0.5, -0.12], [0, -0.9, -0.07], [0, FOOT, -0.09]], 120), 0, 0, START);
-  const wide = (t: number) => (wires ? 0.056 : 0.05) * (1 - 0.35 * t) * (t > 0.7 ? 1 - 0.62 * Math.min(1, (t - 0.7) / 0.12) : 1) + 0.03 * Math.exp(-t * 26);
+  const wide = (t: number) => 0.056 * (1 - 0.35 * t) * (t > 0.7 ? 1 - 0.62 * Math.min(1, (t - 0.7) / 0.12) : 1) + 0.03 * Math.exp(-t * 26);
   // Every joint is a little wider and denser than the stretch between.
   const joints: number[] = [];
   for (let t = 0.1, step = 0.031; t < 0.99; t += step, step += 0.0016) joints.push(t);
@@ -275,7 +323,7 @@ function column(n: number, wires: boolean, skinned = false): Body {
     for (let i = 0; i < 15; i++) { const f = i / 14; speck([o.p[0] + s * (R * 0.25 + f * out), o.p[1] - 0.034 * f ** 1.3 + (rnd() - 0.5) * 0.004, o.p[2] - 0.02 * (1 - f)], o.d + f * 0.05, 0.75 + 0.35 * rnd(), 1 - 0.45 * f); }
   }
 
-  if (wires) {
+  {
     const dAt = (y: number) => { const i = mid.p.findIndex((p) => p[1] <= y); return mid.d[i < 0 ? mid.d.length - 1 : i]; };
     /** A string of uneven dots. `gone` leaves the end sparser. */
     const string = (pts: V[], d0: number, light: number, sparse = 1) => {
@@ -428,7 +476,7 @@ export function finder(dot: Float32Array, dots: number[], pos: Float32Array, cel
 }
 
 /** The shapes that are worked out here. All others come from a file. */
-const MAKE: Partial<Record<BodyName, (n: number) => Body>> = { brain: plain, spine: (n) => column(n, false), nerves: (n) => column(n, true), grown: (n) => grownBody(Math.round(n * 0.6), Math.round(n * 0.4)) };
+const MAKE: Partial<Record<BodyName, (n: number) => Body>> = { brain: plain, spine: backed, nerves: column, grown: (n) => grownBody(Math.round(n * 0.6), Math.round(n * 0.4)) };
 const cache = new Map<string, Body>(), keyOf = (name: BodyName, n: number, more: boolean) => `${name}:${n}:${more && (name === "brain" || name === "nerves")}`;
 /** How many shapes are kept. The thread that makes them has already handed them over. */
 const KEPT = typeof window === "undefined" ? 2 : 14;
@@ -445,7 +493,7 @@ export function bodyOf(name: BodyName, n: number, more = false): Body {
   const key = keyOf(name, n, more);
   let b = cache.get(key);
   if (!b) {
-    b = SCANNED.includes(name) ? scanned(name, n) : !more ? MAKE[name]!(n) : name === "brain" ? stemmed(n) : column(n, true, true);
+    b = SCANNED.includes(name) ? scanned(name, n) : !more ? MAKE[name]!(n) : name === "brain" ? stemmed(n) : column(n, true);
     store(key, b);
   }
   return b;

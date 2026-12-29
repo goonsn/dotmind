@@ -2,7 +2,7 @@
 export type Latest = { version: string; file: string; size: number; sha512: string; news: string[] };
 export type UpdateState = {
   version: string;
-  now: "none" | "checking" | "newest" | "found" | "fetching" | "starting" | "updated" | "failed";
+  now: "none" | "checking" | "newest" | "found" | "fetching" | "ready" | "starting" | "updated" | "failed";
   to?: string; news?: string[]; part?: number; why?: string;
 };
 

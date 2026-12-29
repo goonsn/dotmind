@@ -2,7 +2,8 @@ import { useMemo, useState } from "react";
 import { colorOf } from "../../../shared/palette.ts";
 import { buildTable } from "../../../shared/table.ts";
 import { Heading } from "../stage.tsx";
-import { go, count, day, filterBy, useApp, useShown } from "../store.ts";
+import * as flight from "../flight.ts";
+import { go, count, day, filterBy, isFiltered, useApp, useShown } from "../store.ts";
 import { Dot, Tip, useSize } from "../ui.tsx";
 
 /** Each project as a band: how much you had to say about it, week by week. */
@@ -43,18 +44,18 @@ export function Waves() {
       <p className="hint">Each colour is a project. The thicker its band, the more you wrote about it that week.</p>
       <div className="wave-box" ref={box}>
         {n > 1 && h > 0 ? (
-          <svg width={w} height={h} onPointerLeave={() => setAt(null)} onPointerMove={(e) => { if (e.target === e.currentTarget) hoverAt(e, null); }}>
+          <svg width={w} height={h} role="img" aria-label="How much you wrote about each project, week by week" onPointerLeave={() => setAt(null)} onPointerMove={(e) => { if (e.target === e.currentTarget) hoverAt(e, null); }}>
             {t.cols.map((c, i) => {
               const d = new Date(+c.key);
               const first = !i || new Date(+t.cols[i - 1].key).getMonth() !== d.getMonth();
               if (!first || X(i) - last < 44 || X(i) > w - 30) return null;
-              last = X(i);
+              last = i ? X(i) : X(i) + 24;
               return <g key={c.key} className="tick"><line x1={X(i)} x2={X(i)} y1={0} y2={h - 20} /><text x={X(i)} y={h - 4} style={i ? undefined : { textAnchor: "start" }}>{d.toLocaleString("en", { month: "short" })}{d.getMonth() === 0 || !i ? ` ${String(d.getFullYear()).slice(2)}` : ""}</text></g>;
             })}
             {bands.map(({ r, lo, hi }) => {
               const top = curve(hi.map((v, i) => [X(i), Y(v)]));
               const back = curve(lo.map((v, i) => [X(i), Y(v)] as [number, number]).reverse());
-              return <path key={t.rows[r].key} d={`M${top} L${back} Z`} fill={colorOf(t.rows[r].color)} opacity={at?.r != null && at.r !== r ? 0.3 : 1}
+              return <path key={t.rows[r].key} d={`M${top} L${back} Z`} fill={flight.brain.tone(colorOf(t.rows[r].color))} opacity={at?.r != null && at.r !== r ? 0.3 : 1}
                 onPointerMove={(e) => hoverAt(e, r)} onClick={() => filterBy({ ...filter, folders: filter.folders?.length ? undefined : inside(+t.rows[r].key) })} />;
             })}
             {bands.map(({ r, lo, hi }) => {
@@ -73,9 +74,9 @@ export function Waves() {
             })}
             {at && <line className="cross" x1={X(at.i)} x2={X(at.i)} y1={0} y2={h - 20} />}
           </svg>
-        ) : <p className="center soft">{t.total ? "Waves need at least two weeks of entries." : "No entries match."}</p>}
+        ) : <p className="center soft"><span>{t.total ? "This needs at least two weeks of entries." : isFiltered(filter) || brain.ids.length ? <>Nothing matches. <button className="link" onClick={() => filterBy({})}>Clear the filter</button></> : <>Nothing in here yet. <button className="link" onClick={() => go({ screen: "bring-in" })}>Add something</button></>}</span></p>}
       </div>
-      <div className="legend">{t.rows.map((r, i) => <button key={r.key} onMouseEnter={() => setAt(null)} className={at?.r != null && at.r !== i ? "off" : ""} onClick={() => { const of = inside(+r.key); filterBy({ ...filter, folders: String(filter.folders) === String(of) ? undefined : of }); }}><Dot color={r.color} />{r.label}</button>)}</div>
+      <div className="legend">{t.rows.map((r, i) => <button key={r.key} aria-pressed={String(filter.folders) === String(inside(+r.key))} onMouseEnter={() => setAt(null)} className={at?.r != null && at.r !== i ? "off" : ""} onClick={() => { const of = inside(+r.key); filterBy({ ...filter, folders: String(filter.folders) === String(of) ? undefined : of }); }}><Dot color={r.color} />{r.label}</button>)}</div>
       {at && t.cols[at.i] && (
         <Tip x={at.x} y={at.y}>
           <div className="tip-head">Week of {day(+t.cols[at.i].key)}</div>

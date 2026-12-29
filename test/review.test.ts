@@ -50,7 +50,7 @@ test("each kind of change has its own word", () => {
   run("correct_entry", { id: `e${e.id}`, find: "noon", replace: "one" });
   run("remember", { text: "The bins go out on Thursday evening" });
   run("make_folder", { name: "House" });
-  assert.deepEqual(review(store, ids).map((i) => [i.kind, i.did, i.title]), [["note", "Adjusted", "One"], ["note", "Updated", "Two"], ["note", "Removed", "Three"], ["note", "Renamed", "Fourth"], ["entry", "Adjusted", ""], ["entry", "Added", ""], ["other", "Added", "Made the folder House"]]);
+  assert.deepEqual(review(store, ids).map((i) => [i.kind, i.did, i.title]), [["note", "Adjusted", "One"], ["note", "Updated", "Two"], ["note", "Removed", "Three"], ["note", "Renamed", "Fourth"], ["entry", "Adjusted", ""], ["entry", "Added", ""], ["other", "Added", "Made the project House"]]);
   assert.throws(() => run("remove_note", { title: "On" }), /no note called/);
 });
 

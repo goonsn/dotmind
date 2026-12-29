@@ -1,11 +1,15 @@
+import { createHash } from "node:crypto";
 import { closeSync, createReadStream, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, extname, join, relative } from "node:path";
-import { unzipSync, strFromU8 } from "fflate";
+import { basename, extname, join } from "node:path";
 import type { Speaker } from "../shared/types.ts";
-import { fileLoose } from "./organise.ts";
-import type { Store } from "./store.ts";
+import { fileNew } from "./organise.ts";
+import { NOTES, type Read, SKIP, decode, endOf, keepNote, pieces, readPaper, related, titleOf } from "./papers.ts";
+import { clean, type Store } from "./store.ts";
 import { fromHtml, fromJson, isTakeout, talksOf } from "./takeout.ts";
+import { type Fresh, type Job, findFiles, followed, lookInto, noteFolder, pretty } from "./vault.ts";
+import { guessTags } from "./words.ts";
+import { type Packed, type Source, inMemory, listZip } from "./zip.ts";
 
 export type Progress = (p: { source: string; done: number; total: number; kept: number }) => void;
 
@@ -33,18 +37,6 @@ async function eachLine(path: string, from: number, fn: (line: string) => void):
   return at;
 }
 
-function findFiles(dir: string, ext: string[], depth = 8, skip = /^(?:node_modules|subagents|\.)/): string[] {
-  if (depth < 0 || !existsSync(dir)) return [];
-  const out: string[] = [];
-  for (const d of readdirSync(dir, { withFileTypes: true })) {
-    if (skip.test(d.name)) continue;
-    const p = join(dir, d.name);
-    if (d.isDirectory()) out.push(...findFiles(p, ext, depth - 1, skip));
-    else if (ext.includes(extname(d.name).toLowerCase())) out.push(p);
-  }
-  return out;
-}
-
 // ---- Claude Code ----
 
 /** Drops what the app adds around a person's words. */
@@ -58,10 +50,6 @@ export function cleanPrompt(raw: string): string {
     .trim();
 }
 
-const pretty = (dir: string) => {
-  const s = dir.replace(/[-_\s]+/g, " ").trim();
-  return s === s.toLowerCase() ? s[0].toUpperCase() + s.slice(1) : s;
-};
 const GENERIC = /^(?:downloads|documents|desktop|projects|claude projects|code|dev|src|repos|github|users|home|scratch.*|[a-z]:?)$/i;
 const isDir = new Map<string, boolean>();
 const dirExists = (p: string) => {
@@ -81,7 +69,7 @@ export function projectOf(cwd: string, hits: Record<string, number>): string | n
 
 interface CcState { cwd: string; hits: Record<string, number>; title: string; reply: { key: string; ts: number; text: string } | null; prompt: string }
 
-async function readClaudeCode(store: Store, path: string, mtime: number): Promise<number> {
+async function readClaudeCode(store: Store, path: string, mtime: number, fresh: Fresh): Promise<number> {
   const seen = store.cursor(path);
   const s: CcState = seen?.state ?? { cwd: "", hits: {}, title: "", reply: null, prompt: "" };
   const threadId = store.thread("claude-code", basename(path, ".jsonl"));
@@ -126,11 +114,6 @@ async function readClaudeCode(store: Store, path: string, mtime: number): Promis
 
   let kept = 0;
   store.tx(() => {
-    if (s.title || out.length) {
-      const first = out.find((o) => o.speaker === "me")?.text ?? "";
-      if (s.title) store.titleThread(threadId, s.title);
-      else if (!store.threadRow(threadId)?.title && first) store.titleThread(threadId, first.replace(/\s+/g, " ").slice(0, 80));
-    }
     const row = store.threadRow(threadId)!;
     let folderId: number | null = row.folder_id;
     if (row.auto) {
@@ -143,6 +126,8 @@ async function readClaudeCode(store: Store, path: string, mtime: number): Promis
     for (const o of out) {
       if (store.add({ source: "claude-code", sourceId: o.key, threadId, speaker: o.speaker, author: o.speaker === "me" ? "You" : "Claude", ts: o.ts, text: o.text, folderId })?.fresh) kept++;
     }
+    if (kept) fresh.threads.add(threadId);
+    if (s.title || out.length) store.nameThread(threadId, s.title);
     store.setCursor(path, offset, s.reply ? 0 : mtime, s);
   });
   return kept;
@@ -150,7 +135,7 @@ async function readClaudeCode(store: Store, path: string, mtime: number): Promis
 
 // ---- Codex ----
 
-async function readCodex(store: Store, path: string, mtime: number): Promise<number> {
+async function readCodex(store: Store, path: string, mtime: number, fresh: Fresh): Promise<number> {
   const seen = store.cursor(path);
   const s: { cwd: string; n: number } = seen?.state ?? { cwd: "", n: 0 };
   const threadId = store.thread("codex", basename(path, ".jsonl"));
@@ -164,7 +149,7 @@ async function readCodex(store: Store, path: string, mtime: number): Promise<num
     if (j.type === "session_meta") s.cwd = p.cwd ?? "";
     if (j.type !== "event_msg" || !p.message) return;
     const speaker = p.type === "user_message" ? "me" : p.type === "agent_message" ? "ai" : null;
-    if (speaker) out.push({ speaker, key: `${basename(path)}:${s.n}`, ts: Date.parse(j.timestamp), text: speaker === "me" ? cleanPrompt(p.message) : p.message });
+    if (speaker) out.push({ speaker, key: `${basename(path)}:${s.n}`, ts: Date.parse(j.timestamp) || out.at(-1)?.ts || mtime, text: speaker === "me" ? cleanPrompt(p.message) : p.message });
   });
   let kept = 0;
   store.tx(() => {
@@ -172,9 +157,9 @@ async function readCodex(store: Store, path: string, mtime: number): Promise<num
     const row = store.threadRow(threadId)!;
     const folderId = row.auto && project && out.length ? store.makeFolder(project, "Mindspeck") : row.folder_id;
     if (folderId !== row.folder_id) store.fileThread(threadId, folderId, true);
-    const first = out.find((o) => o.speaker === "me")?.text;
-    if (!row.title && first) store.titleThread(threadId, first.replace(/\s+/g, " ").slice(0, 80));
     for (const o of out) if (o.text && store.add({ source: "codex", sourceId: o.key, threadId, speaker: o.speaker, author: o.speaker === "me" ? "You" : "Codex", ts: o.ts, text: o.text, folderId })?.fresh) kept++;
+    if (kept) fresh.threads.add(threadId);
+    if (out.length) store.nameThread(threadId);
     store.setCursor(path, offset, mtime, s);
   });
   return kept;
@@ -183,7 +168,7 @@ async function readCodex(store: Store, path: string, mtime: number): Promise<num
 // ---- Gemini CLI ----
 
 /** One chat is one file: a line for each message, or in older versions the whole chat as one piece. */
-async function readGemini(store: Store, path: string, mtime: number): Promise<number> {
+async function readGemini(store: Store, path: string, mtime: number, fresh: Fresh): Promise<number> {
   const whole = path.endsWith(".json"), seen = whole ? null : store.cursor(path);
   const s: { id: string; prompt: string; reply: { key: string; ts: number; text: string } | null } = seen?.state ?? { id: "", prompt: "", reply: null };
   const out: { speaker: Speaker; key: string; ts: number; text: string }[] = [];
@@ -216,55 +201,17 @@ async function readGemini(store: Store, path: string, mtime: number): Promise<nu
       let cwd = "";
       try { cwd = readFileSync(join(path, "..", "..", ".project_root"), "utf8").trim(); } catch { /* older versions don't say */ }
       const threadId = store.thread("gemini-cli", s.id || basename(path).replace(/\.jsonl?$/, "")), row = store.threadRow(threadId)!;
-      const first = out.find((o) => o.speaker === "me")?.text;
-      if (!row.title && first) store.titleThread(threadId, first.replace(/\s+/g, " ").slice(0, 80));
       const project = cwd && row.auto ? projectOf(cwd, {}) : null, folderId = project ? store.makeFolder(project, "Mindspeck") : row.folder_id;
       if (folderId !== row.folder_id) store.fileThread(threadId, folderId, true);
       for (const o of out) if (store.add({ source: "gemini-cli", sourceId: o.key, threadId, speaker: o.speaker, author: o.speaker === "me" ? "You" : "Gemini", ts: o.ts, text: o.text, folderId })?.fresh) kept++;
+      if (kept) fresh.threads.add(threadId);
+      store.nameThread(threadId);
     }
     store.setCursor(path, offset, waits ? 0 : mtime, whole ? {} : s);
   });
   return kept;
 }
 const geminiFiles = () => findFiles(GEMINI_CHATS, [".jsonl", ".json"], 3).filter((p) => /[\\/]chats[\\/]session-[^\\/]+$/.test(p));
-
-// ---- a folder of notes ----
-
-export interface FollowedFolder { path: string; whose: Speaker }
-
-/** Directories that hold projects rather than being one. */
-const SHELF = /^(?:\d+[\s._-]*)?(?:projects?|areas?|parts|notes|vault|docs|archives?)$/i;
-/** A vault's directories become its folders. Under "Projects", each project is its own. */
-function vaultFolder(root: string, dirs: string[], title: string): string {
-  const own = dirs.find((d) => !SHELF.test(d));
-  if (own) return own;
-  return dirs.some((d) => /projects?$/i.test(d)) ? title : basename(root);
-}
-
-function readNoteFile(store: Store, f: FollowedFolder, path: string, mtime: number): number {
-  const rel = relative(f.path, path).replaceAll("\\", "/");
-  const raw = readFileSync(path, "utf8").replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---\r?\n/, "")
-    // Obsidian links read as plain words here.
-    .replace(/!?\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, to, as) => as ?? to);
-  const title = basename(path, extname(path));
-  const dirs = rel.split("/").slice(0, -1);
-  let kept = 0;
-  store.tx(() => {
-    const body = raw.trim();
-    if (body) {
-      // A note belongs to a folder that shares its name or its directory's name, if one is already there.
-      const known = store.folders();
-      const folder = [title, ...dirs.toReversed()].map((n) => known.find((k) => [k.name, ...k.aliases].some((x) => x.toLowerCase() === pretty(n).toLowerCase()))).find(Boolean);
-      const r = store.add({
-        source: "folder", sourceId: path, kind: "file", speaker: f.whose, author: f.whose === "me" ? "You" : f.whose === "ai" ? "Assistant" : "Someone else",
-        ts: statSync(path).birthtimeMs > mtime ? mtime : statSync(path).birthtimeMs, text: `${title}\n\n${body}`, folderId: folder?.id ?? store.makeFolder(vaultFolder(f.path, dirs, title), "Mindspeck"),
-      });
-      if (r?.fresh) kept++;
-    }
-    store.setCursor(path, 0, mtime, {});
-  });
-  return kept;
-}
 
 const linksIn = new Map<string, { at: number; to: string[] }>();
 /** Which notes link to which, both ways. The notes themselves are only read, and only when they have changed. */
@@ -298,23 +245,27 @@ const agentFiles = (dir: string) => findFiles(dir, [".jsonl"], 5)
 export function detect() {
   const claude = agentFiles(CLAUDE_CODE_DIR);
   const codex = agentFiles(CODEX_DIR);
-  return { claudeCode: claude.length, codex: codex.length, gemini: geminiFiles().length, vaults: obsidianVaults().map((path) => ({ path, notes: findFiles(path, [".md"]).length })) };
+  return { claudeCode: claude.length, codex: codex.length, gemini: geminiFiles().length, vaults: obsidianVaults().map((path) => ({ path, notes: findFiles(path, NOTES).length })) };
 }
-
-export const followed = (store: Store): FollowedFolder[] => JSON.parse(store.setting("follow", "[]"));
 
 /** Reads whatever changed in every source that is switched on. */
 export async function catchUp(store: Store, progress?: Progress): Promise<number> {
-  type Job = { source: string; path: string; mtime: number; read: () => Promise<number> | number };
-  const jobs: Job[] = [];
-  const offer = (source: string, path: string, read: (mtime: number) => Promise<number> | number) => {
-    const { mtimeMs } = statSync(path);
-    if (store.cursor(path)?.mtime !== mtimeMs) jobs.push({ source, path, mtime: mtimeMs, read: () => read(mtimeMs) });
+  const jobs: Job[] = [], fresh: Fresh = { threads: new Set(), ids: new Set() }, known = { list: null };
+  // Whatever is wrong with one place, the others are still read.
+  const from = (name: string, look: () => void) => { try { look(); } catch (e) { console.error(`Could not look through ${name}: ${(e as Error).message}`); } };
+  const live = (source: string, files: () => string[], read: (path: string, mtime: number) => Promise<number>) => {
+    if (store.setting(`live:${source}`) === "on") from(source, () => {
+      for (const path of files()) {
+        let mtime: number;
+        try { mtime = statSync(path).mtimeMs; } catch { continue; }
+        if (store.cursor(path)?.mtime !== mtime) jobs.push({ source, path, mtime, read: () => read(path, mtime) });
+      }
+    });
   };
-  if (store.setting("live:claude-code") === "on") for (const p of agentFiles(CLAUDE_CODE_DIR)) offer("claude-code", p, (m) => readClaudeCode(store, p, m));
-  if (store.setting("live:codex") === "on") for (const p of agentFiles(CODEX_DIR)) offer("codex", p, (m) => readCodex(store, p, m));
-  if (store.setting("live:gemini-cli") === "on") for (const p of geminiFiles()) offer("gemini-cli", p, (m) => readGemini(store, p, m));
-  for (const f of followed(store)) for (const p of findFiles(f.path, [".md", ".txt"])) offer("folder", p, (m) => readNoteFile(store, f, p, m));
+  live("claude-code", () => agentFiles(CLAUDE_CODE_DIR), (p, m) => readClaudeCode(store, p, m, fresh));
+  live("codex", () => agentFiles(CODEX_DIR), (p, m) => readCodex(store, p, m, fresh));
+  live("gemini-cli", geminiFiles, (p, m) => readGemini(store, p, m, fresh));
+  for (const f of followed(store)) from(f.path, () => jobs.push(...lookInto(store, f, known, fresh)));
 
   // Newest first, so something appears at once on a long first import.
   jobs.sort((a, b) => b.mtime - a.mtime);
@@ -328,37 +279,64 @@ export async function catchUp(store: Store, progress?: Progress): Promise<number
       await new Promise((r) => setImmediate(r));
     }
   }
-  if (kept) fileLoose(store);
+  if (kept) fileNew(store, fresh.threads, fresh.ids);
   return kept;
 }
 
 // ---- files handed over by hand ----
 
-interface Talk { id: string; title: string; messages: { id: string; speaker: Speaker; ts: number; text: string }[] }
+/** `said` is the bare words, where more than those is kept. */
+interface Message { id: string; speaker: Speaker; ts: number; text: string; said?: string }
+interface Talk { id: string; title: string; messages: Message[] }
 
+/** ChatGPT's marks for its sources, which show as boxes elsewhere. Some of them hold a word of the sentence. */
+const unmark = (t: string) => t.replace(/\ue200([^\ue201]*)\ue201/g, (_, m: string) => { if (!m.startsWith("entity")) return ""; try { return String(JSON.parse(m.slice(m.indexOf("[")))[1] ?? ""); } catch { return ""; } })
+  .replace(/【[^】]*†[^】]*】/g, "").replace(/[\ue200-\ue20f]/g, "");
+function chatgptSays(m: any, mine: boolean): string {
+  const parts: any[] = m.content?.parts ?? [];
+  // What it tells its tools is not an answer, except a document it writes.
+  if (!mine && m.recipient && m.recipient !== "all") {
+    if (m.recipient !== "canmore.create_textdoc") return "";
+    try { const d = JSON.parse(parts.find((p) => typeof p === "string") ?? m.content?.text); return [d.name, d.content].filter(Boolean).join("\n\n"); } catch { return ""; }
+  }
+  const text = parts.map((p) => (typeof p === "string" ? p : p?.content_type === "audio_transcription" ? p.text ?? "" : "")).filter(Boolean).join("\n").trim();
+  if (text || !mine) return mine ? text : unmark(text).trim();
+  const files = (m.metadata?.attachments ?? []).map((f: any) => f?.name).filter(Boolean);
+  return parts.some((p) => p?.content_type === "image_asset_pointer") ? "[picture]" : files.map((n: string) => `[${n}]`).join("\n");
+}
 function chatgptTalks(data: any[]): Talk[] {
-  return data.map((c) => ({
-    id: c.conversation_id ?? c.id ?? `${c.title}${c.create_time}`, title: c.title ?? "",
-    messages: Object.values<any>(c.mapping ?? {}).flatMap(({ id, message: m }) => {
-      const role = m?.author?.role;
-      const text = (m?.content?.parts ?? []).filter((p: unknown) => typeof p === "string").join("\n").trim();
-      if (!text || (role !== "user" && role !== "assistant") || m.metadata?.is_visually_hidden_from_conversation) return [];
-      return [{ id: m.id ?? id, speaker: role === "user" ? "me" as const : "ai" as const, ts: (m.create_time ?? c.create_time) * 1000, text }];
-    }),
-  }));
+  return data.map((c) => {
+    const map: Record<string, any> = c.mapping ?? {}, way = new Set<string>();
+    // A question asked again in other words leaves the old one behind. This is the way the chat really went.
+    for (let at = c.current_node; at && map[at] && !way.has(at); at = map[at].parent) way.add(at);
+    return {
+      id: c.conversation_id ?? c.id ?? `${c.title}${c.create_time}`, title: c.title ?? "",
+      messages: Object.entries(map).flatMap(([key, { id, message: m }]) => {
+        const role = m?.author?.role;
+        if ((role !== "user" && role !== "assistant") || m.metadata?.is_visually_hidden_from_conversation || (way.size && !way.has(key))) return [];
+        const text = chatgptSays(m, role === "user");
+        return text ? [{ id: m.id ?? id, speaker: role === "user" ? "me" as const : "ai" as const, ts: (m.create_time ?? c.create_time) * 1000, text }] : [];
+      }),
+    };
+  });
 }
 function claudeTalks(data: any[]): Talk[] {
   return data.map((c) => ({
     id: c.uuid, title: c.name ?? "",
     messages: (c.chat_messages ?? []).flatMap((m: any) => {
       // The plain text also holds the thinking and notes about blocks it could not show, so the parts come first.
-      const text = (m.content?.length ? m.content.filter((x: any) => x.type === "text").map((x: any) => x.text ?? "").join("\n\n") : m.text ?? "").trim();
-      return text ? [{ id: m.uuid, speaker: m.sender === "human" ? "me" as const : "ai" as const, ts: Date.parse(m.created_at), text }] : [];
+      const said = (m.content?.length ? m.content.filter((x: any) => x.type === "text").map((x: any) => x.text ?? "").join("\n\n") : m.text ?? "").trim();
+      const made = (m.content ?? []).filter((x: any) => x?.type === "tool_use" && x.name === "artifacts" && typeof x.input?.content === "string").map((x: any) => [x.input.title, x.input.content].filter(Boolean).join("\n\n"));
+      const pasted = (m.attachments ?? []).filter((f: any) => f?.extracted_content), names = new Set(pasted.map((f: any) => f.file_name));
+      const files = [...(m.attachments ?? []), ...(m.files ?? [])].map((f: any) => f?.file_name).filter((n) => n && !names.has(n));
+      const text = [said, ...made, ...pasted.map((f: any) => `${f.file_name ? `[${f.file_name}]\n` : ""}${f.extracted_content}`), ...[...new Set(files)].map((n) => `[${n}]`)].filter(Boolean).join("\n\n");
+      return text ? [{ id: m.uuid, speaker: m.sender === "human" ? "me" as const : "ai" as const, ts: Date.parse(m.created_at), text, said }] : [];
     }),
   }));
 }
 
 const plain = (t: string) => t.replace(/\s+/g, " ").trim().slice(0, 400);
+const words = (m: Message) => plain(m.said || m.text);
 /**
  * Chats saved as they happened come back in full when an export is brought in. Handing the saved ones the
  * export's ids first lets the full text replace them, as an edit, where it would otherwise come in twice.
@@ -372,18 +350,18 @@ function adopt(store: Store, source: string, talks: Talk[]) {
   const taken = new Set<number>();
   for (const talk of talks) {
     const all = [...talk.messages].sort((a, b) => a.ts - b.ts);
-    const near = (m: { ts: number; text: string }) => byText.get(plain(m.text))?.find((e) => !taken.has(e.t) && Math.abs(e.ts - m.ts) < 6 * 36e5);
+    const near = (m: Message) => byText.get(words(m))?.find((e) => !taken.has(e.t) && Math.abs(e.ts - m.ts) < 6 * 36e5);
     const thread = all.filter((m) => m.speaker === "me").map(near).find(Boolean)?.t;
     if (!thread) continue;
     taken.add(thread);
     const free = new Set(all.filter((m) => !store.get("SELECT 1 FROM entries WHERE source = ? AND source_id = ?", source, m.id)));
-    const give = (e: (typeof live)[number] | undefined, m: Talk["messages"][number] | undefined) => {
+    const give = (e: (typeof live)[number] | undefined, m: Message | undefined) => {
       if (!e || !m || !free.delete(m)) return;
       store.run("UPDATE entries SET source_id = ?, ts = ? WHERE id = ?", m.id, Math.round(m.ts), e.id);
     };
     for (const e of asked.filter((x) => x.t === thread)) {
       // Each was saved with its answer, so it belongs to the last thing asked before then.
-      const m = [...free].filter((x) => x.speaker === "me" && plain(x.text) === plain(e.text)).at(-1) ?? [...free].filter((x) => x.speaker === "me" && x.ts <= e.ts + 5000).at(-1);
+      const m = [...free].filter((x) => x.speaker === "me" && words(x) === plain(e.text)).at(-1) ?? [...free].filter((x) => x.speaker === "me" && x.ts <= e.ts + 5000).at(-1);
       if (!m) continue;
       const after = all.slice(all.indexOf(m) + 1), until = after.findIndex((x) => x.speaker === "me");
       give(e, m);
@@ -394,34 +372,58 @@ function adopt(store: Store, source: string, talks: Talk[]) {
     if (known) {
       store.run("UPDATE entries SET thread_id = ? WHERE thread_id = ?", known.id, thread);
       store.run("DELETE FROM threads WHERE id = ?", thread);
-    } else store.run("UPDATE threads SET source_id = ?, title = ? WHERE id = ?", talk.id, talk.title || store.threadRow(thread)!.title, thread);
+    } else store.run("UPDATE threads SET source_id = ? WHERE id = ?", talk.id, thread);
   }
 }
 
-function keepTalks(store: Store, source: string, author: string, talks: Talk[]): number {
-  let kept = 0;
-  store.tx(() => {
-    adopt(store, source, talks);
-    for (const t of talks) {
-      if (!t.messages.length) continue;
-      const threadId = store.thread(source, t.id, t.title);
-      const folderId = store.threadRow(threadId)!.folder_id;
-      for (const m of t.messages.sort((a, b) => a.ts - b.ts)) {
-        if (Number.isFinite(m.ts) && store.add({ source, sourceId: m.id, threadId, speaker: m.speaker, author: m.speaker === "me" ? "You" : author, ts: m.ts, text: m.text, folderId })?.fresh) kept++;
-      }
+/** What one file, or everything in one zip, came to. */
+interface Haul { kept: number; changed: number; same: number; what: string; links: Link[]; skipped: { name: string; why: string }[]; sources: Set<string>; fresh: Fresh; known: { list: ReturnType<Store["folders"]> | null }; /** Its web pages are Gemini's, not notes. */ google?: boolean }
+export interface Came { kept: number; what: string; links?: Link[]; changed?: number; skipped?: Haul["skipped"]; /** How many of it were taken out before, and are back. */ back?: number; /** It could be read, but holds no words. */ empty?: boolean }
+/** How far a large export is. Nothing else gets a turn between two of these. */
+type Steps<T = void> = Generator<{ done: number; total: number }, T>;
+
+/** Says what is wrong with a file, so that its name can stand before it. */
+const no = (name: string, why: string) => Object.assign(new Error(`${name} ${why}`), { why });
+const whyOf = (e: unknown) => (e as { why?: string }).why ?? (e as Error).message;
+const tally = (h: Haul, r: { fresh: boolean } | null) => { if (r?.fresh) h.kept++; else if (r) h.changed++; else h.same++; };
+
+function* keepTalks(store: Store, h: Haul, name: string, source: string, author: string, talks: Talk[]): Steps {
+  h.what ||= `${author} chats`; h.sources.add(source);
+  adopt(store, source, talks);
+  let lost = 0;
+  for (const [i, t] of talks.entries()) {
+    if (i && i % 50 === 0) yield { done: i, total: talks.length };
+    if (!t.messages.length) continue;
+    const threadId = store.thread(source, t.id), folderId = store.threadRow(threadId)!.folder_id, had = h.kept;
+    for (const m of t.messages.sort((a, b) => a.ts - b.ts)) {
+      if (!Number.isFinite(m.ts)) { lost++; continue; }
+      tally(h, store.add({ source, sourceId: m.id, threadId, speaker: m.speaker, author: m.speaker === "me" ? "You" : author, ts: m.ts, text: m.text, folderId }));
     }
-  });
-  return kept;
+    store.nameThread(threadId, t.title);
+    if (h.kept > had) h.fresh.threads.add(threadId);
+  }
+  if (lost) h.skipped.push({ name, why: `has ${lost} ${lost === 1 ? "message" : "messages"} without a date.` });
 }
 
-/** Takes an export or a plain file. Zips are opened and each readable file inside is tried. */
+/** Where exports come from. */
 export type Origin = "claude" | "chatgpt" | "gemini";
 const zips = new Map<string, Origin | null>();
 /** Google names the folders in the person's own language, but never Gemini. */
-const GEMINI_FILE = /gemini[^\\/]{0,24}[\\/][^\\/]{1,80}\.(?:html|json)$/i;
+const GEMINI_FILE = /gemini[^\\/]{0,24}[\\/][^\\/]{1,80}\.(?:html|json)$/i, KEEP_FILE = /(?:^|\/)(?:google )?keep\/[^/]+\.json$/i, CHATS = /(?:^|\/)conversations(?:-\d+)?\.json$/;
 export interface Export { path: string; name: string; at: number; key: string; from: Origin }
 /** Where exports turn up: Downloads, and wherever the last file handed over came from. */
 const exportDirs = (store: Store) => process.env.DOTMIND_DOWNLOADS ? [process.env.DOTMIND_DOWNLOADS] : [...new Set([join(home, "Downloads"), store.setting("exportDir")].filter(Boolean))];
+/** Runs something on a file without reading it all. */
+function onDisk<T>(path: string, run: (src: Source) => T): T {
+  const fd = openSync(path, "r"), shut = () => closeSync(fd);
+  let out: T;
+  try {
+    out = run({ size: statSync(path).size, read: (at, n) => { const b = Buffer.alloc(n); for (let i = 0; i < n;) { const got = readSync(fd, b, i, Math.min(n - i, 1 << 30), at + i); if (!got) break; i += got; } return b; } });
+  } catch (e) { shut(); throw e; }
+  if (out instanceof Promise) return out.finally(shut) as T;
+  shut();
+  return out;
+}
 /** Exports that the browser saved. Until someone presses Import, only the list of names at a zip's end is looked at. */
 export function waitingExports(store: Store, dirs = exportDirs(store)): Export[] {
   const files = dirs.flatMap((dir) => { try { return readdirSync(dir).filter((n) => /\.zip$/i.test(n)).map((name) => ({ dir, name })); } catch { return []; } });
@@ -431,11 +433,11 @@ export function waitingExports(store: Store, dirs = exportDirs(store)): Export[]
       const path = join(dir, name), st = statSync(path), key = `${name}:${st.size}`;
       if (!st.isFile() || !st.size || done.has(key) || Date.now() - st.mtimeMs > 60 * 864e5) return [];
       if (!zips.has(key)) {
-        const n = Math.min(st.size, 262144), buf = Buffer.alloc(n), fd = openSync(path, "r");
-        try { readSync(fd, buf, 0, n, st.size - n); } finally { closeSync(fd); }
-        const list = buf.toString("latin1");
-        // ChatGPT's has a list of chats too, but always comes with a page to read them in.
-        zips.set(key, /conversations(?:-\d+)?\.json/.test(list) ? (/chat\.html/.test(list) ? "chatgpt" : "claude") : /takeout/i.test(name) && /gemini[^\\/]{0,24}[\\/][^\\/\0]{1,80}\.(?:html|json)/i.test(list) ? "gemini" : null);
+        let list: string[] = [];
+        try { list = onDisk(path, listZip).map((f) => f.name); } catch { /* broken, or something else */ }
+        const has = (re: RegExp) => list.some((n) => re.test(n));
+        // ChatGPT's has a list of chats too, but always comes with a page to read them in. Others copied that list, and the name of its user.
+        zips.set(key, has(CHATS) ? (has(/(?:^|\/)chat\.html$/) ? "chatgpt" : has(/(?:^|\/)user\.json$/) ? null : "claude") : /takeout/i.test(name) && has(GEMINI_FILE) ? "gemini" : null);
       }
       const from = zips.get(key);
       return from ? [{ path, name, at: st.mtimeMs, key, from }] : [];
@@ -449,56 +451,180 @@ function chatLinks(data: any): Link[] {
   return data.data_files.filter((f: any) => f?.category === "conversations" && /^https:\/\/claude\.ai\/export\//.test(f.export_url)).map((f: any) => ({ name: String(f.filename ?? "conversations.zip"), url: f.export_url }));
 }
 
-function keepGemini(store: Store, all: Parameters<typeof talksOf>[0]) {
-  const kept = keepTalks(store, "gemini", "Gemini", talksOf(all));
-  fileLoose(store);
-  return { kept, what: "Gemini chats" };
+const NO_GEMINI = "has no Gemini chats in it. In Google Takeout, tick “My Activity” and in there only “Gemini Apps”.";
+/** Endings that people expect to be read, and that are not. */
+const NOT_YET = /\.(?:pdf|docx?|xlsx?|pptx?|rtf|odt|epub|eml|pages|one|org|jsonl)$/i, PAPER = /\.(?:md|markdown|txt|docx|csv|html?|enex)$/i;
+const notYet = (name: string) => (/\.pdf$/i.test(name) ? "is a PDF, and Mindspeck can't read those yet. Copy the text into a note." : "is a kind of file Mindspeck can't read yet. Save it as .docx, .txt or .md and try again.");
+const MOST = 500_000_000;
+
+/** The name a file goes by. A second one with the same name and other words is another file, and gets a mark of its own. */
+function idFor(store: Store, name: string, text: string): string {
+  const digest = (t: string) => createHash("sha256").update(clean(t)).digest("hex"), part = pieces(text)[0];
+  const all = store.all("SELECT id, source_id s, text FROM entries WHERE source = 'file' AND (source_id = ? OR substr(source_id, 1, ?) = ?) ORDER BY id", name, name.length + 2, `${name}#~`), hash = digest(text), seal = digest(part);
+  const body = (t: string) => t.slice(t.indexOf("\n\n") + 2), first = body(part);
+  const same = all.find((e) => store.get("SELECT 1 FROM versions WHERE entry_id = ? AND body_hash = ?", e.id, seal)) ?? all.filter((e) => !/#\d+$/.test(e.s)).find((e) => e.text && related(body(e.text), first));
+  return same?.s ?? (all.length ? `${name}#~${hash.slice(0, 10)}` : name);
+}
+function keepPaper(store: Store, h: Haul, name: string, all: Read[], dirs: string[] = []) {
+  h.what ||= all.length === 1 ? "a file" : "notes"; h.sources.add("file");
+  let empty = 0;
+  for (const p of all) {
+    if (!p.body.trim()) { empty++; continue; }
+    const text = `${p.title}\n\n${p.body}`, id = idFor(store, p.part ? `${name}/${p.part}` : name, text), there = store.get("SELECT folder_id f FROM entries WHERE source = 'file' AND source_id = ?", id);
+    let folderId: number | null = there?.f ?? null;
+    if (!there && dirs.length) {
+      h.known.list ??= store.folders();
+      folderId = noteFolder(store, h.known.list, "", dirs, p.title);
+      if (folderId && !h.known.list.some((k) => k.id === folderId)) h.known.list = null;
+    }
+    pieces(text, p.title).forEach((t, i) => {
+      const r = store.add({ source: "file", sourceId: i ? `${id}#${i + 1}` : id, kind: "file", speaker: "me", ts: p.ts, text: t, folderId, ...(p.tags.length && { tags: [...new Set([...guessTags(t), ...p.tags])] }) });
+      if (r?.fresh) h.fresh.ids.add(r.id);
+      if (!r && !store.get("SELECT 1 FROM entries WHERE source = 'file' AND source_id = ?", i ? `${id}#${i + 1}` : id)) { if (!i) h.skipped.push({ name, why: "is kept out by a rule of yours." }); } else tally(h, r);
+    });
+  }
+  if (empty === all.length) throw no(name, "is empty.");
 }
 
-export function takeFile(store: Store, name: string, bytes: Uint8Array, ts = Date.now()): { kept: number; what: string; links?: Link[] } {
-  const ext = extname(name).toLowerCase();
-  if (ext === ".zip") {
-    const files = unzipSync(bytes, { filter: (f) => (/\.(json|md|txt)$/i.test(f.name) || GEMINI_FILE.test(f.name)) && f.originalSize < 800_000_000 });
-    const chats = Object.keys(files).filter((n) => /(^|\/)conversations(-\d+)?\.json$/.test(n));
-    const google = Object.keys(files).filter((n) => GEMINI_FILE.test(n));
-    if (!chats.length && google.length) {
-      const all = google.flatMap((n) => { const text = strFromU8(files[n]); if (/\.html$/i.test(n)) return fromHtml(text); try { const j = JSON.parse(text); return Array.isArray(j) ? fromJson(j) : []; } catch { return []; } });
-      if (!all.length) throw new Error(`${name} has no Gemini chats in it. In Google Takeout, tick “My Activity” and in there only “Gemini Apps”.`);
-      return keepGemini(store, all);
-    }
-    if (!chats.length && /takeout/i.test(name)) throw new Error(`${name} has no Gemini chats in it. In Google Takeout, tick “My Activity” and in there only “Gemini Apps”.`);
-    const names = chats.length ? chats : Object.keys(files).filter((n) => /\.(md|txt)$/i.test(n));
-    if (!names.length) throw new Error(`${name} has no chats or notes in it that I can read.`);
-    const parts = names.map((n) => takeFile(store, n, files[n], ts));
-    return { kept: parts.reduce((s, p) => s + p.kept, 0), what: parts[0].what };
-  }
+function* takeOne(store: Store, h: Haul, name: string, bytes: Uint8Array, at: number, dirs: string[] = []): Steps {
+  const ext = endOf(name);
+  if (bytes.length > MOST && /^\.(?:json|html?|md|markdown|txt|csv|enex)$/.test(ext)) throw no(name, "is larger than 500 MB, which is more than Mindspeck can read in one go.");
   if (ext === ".json") {
     let data: any;
-    try { data = JSON.parse(strFromU8(bytes)); } catch { throw new Error(`${name} is not valid JSON.`); }
+    try { data = JSON.parse(decode(bytes).replace(/^\uFEFF/, "")); } catch { throw no(name, "is not valid JSON. It may not have finished downloading."); }
     if (Array.isArray(data?.data_files)) {
       const links = chatLinks(data);
-      if (!links.length) throw new Error(`${name} is a list of download links from Claude, but none of them holds chats.`);
-      return { kept: 0, what: "links", links };
+      if (!links.length) throw no(name, "is a list of download links from Claude, but none of them holds chats.");
+      h.links.push(...links); h.what ||= "links";
+      return;
     }
     const list = Array.isArray(data) ? data : [data];
-    if (list[0]?.mapping) { const kept = keepTalks(store, "chatgpt", "ChatGPT", chatgptTalks(list)); fileLoose(store); return { kept, what: "ChatGPT chats" }; }
-    if (list[0]?.chat_messages) { const kept = keepTalks(store, "claude", "Claude", claudeTalks(list)); fileLoose(store); return { kept, what: "Claude chats" }; }
-    if (isTakeout(list)) {
-      const all = fromJson(list);
-      if (all.length) return keepGemini(store, all);
+    if (list.some((c) => c?.mapping)) return yield* keepTalks(store, h, name, "chatgpt", "ChatGPT", chatgptTalks(list.filter((c) => c?.mapping)));
+    if (list.some((c) => c?.chat_messages)) return yield* keepTalks(store, h, name, "claude", "Claude", claudeTalks(list.filter((c) => c?.chat_messages)));
+    if (isTakeout(list)) { const all = fromJson(list); if (all.length) return yield* keepTalks(store, h, name, "gemini", "Gemini", talksOf(all)); }
+    const keep = keepNote(name, data);
+    if (keep) return keepPaper(store, h, name, [keep]);
+    throw no(name, "is not a ChatGPT, Claude or Gemini export.");
+  }
+  if (/^\.html?$/.test(ext)) {
+    const page = decode(bytes);
+    if (page.includes('<div class="outer-cell')) {
+      const lost = { n: 0 }, all = fromHtml(page, lost);
+      if (!all.length) throw no(name, "has no Gemini chats in it that I can read.");
+      yield* keepTalks(store, h, name, "gemini", "Gemini", talksOf(all));
+      if (lost.n) h.skipped.push({ name, why: `has ${lost.n} ${lost.n === 1 ? "question" : "questions"} whose date Mindspeck can't read. Make the export once more and pick JSON instead of HTML.` });
+      return;
     }
-    throw new Error(`${name} is not a ChatGPT, Claude or Gemini export.`);
+    if (h.google && GEMINI_FILE.test(name)) throw no(name, "has no Gemini chats in it that I can read.");
   }
-  if (ext === ".html") {
-    const all = fromHtml(strFromU8(bytes));
-    if (!all.length) throw new Error(`${name} has no Gemini chats in it that I can read.`);
-    return keepGemini(store, all);
-  }
-  if ([".md", ".txt", ".markdown"].includes(ext)) {
-    const text = strFromU8(bytes);
-    const r = store.add({ source: "file", sourceId: name, kind: "file", speaker: "me", ts, text: `${basename(name, ext)}\n\n${text}` });
-    fileLoose(store);
-    return { kept: r?.fresh ? 1 : 0, what: "a file" };
-  }
-  throw new Error(`I can't read ${ext || "that kind of"} files yet. Try .zip, .json, .md or .txt.`);
+  const all = readPaper(name, bytes, at);
+  if (!all) throw no(name, NOT_YET.test(name) ? notYet(name) : `is not something Mindspeck can read. Try .zip, .json, .md, .txt, .docx, .html or .csv.`);
+  keepPaper(store, h, name, all, dirs);
 }
+
+function* takeZip(store: Store, h: Haul, name: string, src: Source, at: number, inner = false): Steps {
+  let list: Packed[];
+  try { list = listZip(src).filter((f) => !f.name.endsWith("/") && !f.name.split("/").some((p) => SKIP.test(p))); } catch (e) { throw no(name, (e as Error).message); }
+  const parts = (n: string) => n.split("/"), is = (re: RegExp) => list.filter((f) => re.test(f.name));
+  const takeout = /takeout/i.test(name) || list.some((f) => /^takeout\//i.test(f.name)), chats = is(CHATS);
+  // A person's own notes may be about Gemini too.
+  const gemini = takeout || !is(/\.(?:md|markdown|txt)$/i).length ? is(GEMINI_FILE) : [], packed = inner ? [] : is(/\.zip$/i);
+  h.google = !!gemini.length;
+  // An export of chats has other files beside them, which are not the person's notes.
+  const files = chats.length ? chats : gemini.length || takeout ? [...gemini, ...is(KEEP_FILE)] : is(PAPER).filter((f) => !/\.csv$/i.test(f.name) || !list.some((x) => x.name === f.name.replace(/\.csv$/i, "_all.csv")));
+  if (!files.length && takeout && !packed.length) throw no(name, NO_GEMINI);
+  if (!files.length && !packed.length) throw no(name, "has no chats or notes in it that I can read.");
+  if (files.some((f) => f.locked)) throw no(name, "has a password. Unpack it first and bring in what is inside.");
+  // One directory around everything says nothing about a note.
+  let top = 0;
+  const shared = (left: number) => files.every((f) => parts(f.name).length > top + left && parts(f.name)[top] === parts(files[0].name)[top]);
+  if (files.length > 1) while (shared(1)) top++;
+  if (!chats.length && !takeout) for (const f of list) if (NOT_YET.test(f.name) && !PAPER.test(f.name)) h.skipped.push({ name: parts(f.name).at(-1)!, why: notYet(f.name) });
+  for (const [i, f] of files.entries()) {
+    if (i && i % 50 === 0) yield { done: i, total: files.length };
+    try {
+      if (f.size > MOST) throw no(f.name, "is larger than 500 MB, which is more than Mindspeck can read in one go.");
+      let bytes: Uint8Array;
+      try { bytes = f.open(); } catch (e) { throw no(f.name, (e as Error).message); }
+      yield* takeOne(store, h, f.name, bytes, chats.length || gemini.includes(f) ? at : f.at ?? at, chats.length || takeout ? [] : parts(f.name).slice(top, -1));
+    } catch (e) {
+      const bin = KEEP_FILE.test(f.name) && !gemini.includes(f);
+      // Google puts lists of labels and what was thrown away there too.
+      if (!bin) h.skipped.push({ name: parts(f.name).at(-1)!, why: whyOf(e) });
+    }
+  }
+  for (const f of packed) {
+    try {
+      if (f.size > MOST) throw no(f.name, "is larger than 500 MB. Unpack it and bring in what is inside.");
+      yield* takeZip(store, h, f.name, inMemory(f.open()), f.at ?? at, true);
+    } catch (e) { h.skipped.push({ name: parts(f.name).at(-1)!, why: whyOf(e) }); }
+  }
+  const only = h.skipped.filter((s) => s.why !== "is empty.");
+  if (!h.kept && !h.changed && !h.same && !h.links.length && h.skipped.length) {
+    if (gemini.length && !only.some((s) => /date/.test(s.why))) throw no(name, NO_GEMINI);
+    if (files.length + packed.length === 1) throw no(name, only.length ? `could not be read. ${h.skipped[0].name} ${h.skipped[0].why}` : "holds only an empty file.");
+  }
+}
+
+/** Takes an export or a file of any kind it knows, step by step. */
+function* taking(store: Store, name: string, src: Source, at: number): Steps<Came> {
+  const h: Haul = { kept: 0, changed: 0, same: 0, what: "", links: [], skipped: [], sources: new Set(), fresh: { threads: new Set(), ids: new Set() }, known: { list: null } }, from = Date.now();
+  const back = putBack(store, name, src.size);
+  if (endOf(name) === ".zip") yield* takeZip(store, h, name, src, at); else yield* takeOne(store, h, name, src.read(0, src.size), at);
+  fileNew(store, h.fresh.threads, h.fresh.ids);
+  if (h.kept) noteImport(store, { from, to: Date.now(), name, size: src.size, n: h.kept, sources: [...h.sources] });
+  return {
+    kept: h.kept, what: h.what, ...(back && { back }), ...(h.links.length && { links: h.links }), ...(h.changed && { changed: h.changed }), ...(h.skipped.length && { skipped: h.skipped }), ...(!(h.kept + h.changed + h.same + h.links.length + h.skipped.length) && { empty: true }),
+  };
+}
+/** All at once. A phone and the computer it is connected to both do this with the same file, and must come to the same. */
+export function takeFile(store: Store, name: string, bytes: Uint8Array, ts = Date.now()): Came {
+  return store.tx(() => { const g = taking(store, name, inMemory(bytes), ts); for (;;) { const r = g.next(); if (r.done) return r.value; } });
+}
+type Tell = (p: { done: number; total: number }) => void;
+async function slowly(store: Store, name: string, src: Source, ts: number, tell: Tell): Promise<Came> {
+  const g = taking(store, name, src, ts);
+  for (;;) {
+    const r = store.tx(() => g.next());
+    if (r.done) return r.value;
+    tell(r.value);
+    await new Promise((ok) => setTimeout(ok, 5));
+  }
+}
+/** The same in pieces, so that the window and the assistants get their answers in between. */
+export const takeSlowly = (store: Store, name: string, from: Uint8Array | string, ts: number, tell: Tell = () => {}) =>
+  typeof from === "string" ? onDisk(from, (src) => slowly(store, name, src, ts, tell)) : slowly(store, name, inMemory(from), ts, tell);
+
+// ---- what was brought in ----
+
+export interface Import { from: number; to: number; name: string; size: number; n: number; sources: string[] }
+export const imports = (store: Store): Import[] => JSON.parse(store.setting("imports") || "[]");
+const noteImport = (store: Store, i: Import) => store.setSetting("imports", JSON.stringify([...imports(store), i].slice(-10)));
+const outAs = (i: Import) => `Took out ${i.name}, ${i.n} ${i.n === 1 ? "entry" : "entries"}`;
+const takenOut = (store: Store, i: Import) => store.get("SELECT id FROM changes WHERE undone = 0 AND summary = ? AND at >= ? ORDER BY id DESC LIMIT 1", outAs(i), i.to)?.id as number | undefined;
+/** The last files that brought something in, newest first. */
+export const lastImports = (store: Store) => imports(store).map((i) => ({ at: i.to, name: i.name, size: i.size, n: i.n, out: !!takenOut(store, i) })).reverse();
+/** Hides everything one file brought in. The record itself drops nothing, so it can come back. */
+export function takeOut(store: Store, { at, name, size, back }: { at: number; name: string; size: number; back?: boolean }) {
+  // Another device brought the same file in at a moment of its own.
+  const i = imports(store).find((x) => x.to === at) ?? imports(store).findLast((x) => x.name === name && x.size === size);
+  if (!i) throw new Error("That import is no longer in the list.");
+  const out = takenOut(store, i);
+  if (back) { if (out) store.undoLast(out); return; }
+  if (out) return;
+  store.change("You", outAs(i), () => {
+    const came = store.all(`SELECT id, thread_id t FROM entries WHERE added BETWEEN ? AND ? AND source IN (${i.sources.map(() => "?").join(", ")}) AND (source_id IS NULL OR source_id NOT LIKE 'live:%') AND private = 0`, i.from, i.to, ...i.sources);
+    // A chat that came in whole is marked as not yours. Of one that was here before, only what this file added is hidden.
+    const whole = new Set([...new Set(came.map((e) => e.t).filter(Boolean))].filter((t) => !store.get("SELECT 1 FROM entries WHERE thread_id = ? AND NOT (added BETWEEN ? AND ?)", t, i.from, i.to)));
+    for (const t of whole) if (store.threadRow(t)!.mine) store.setMine(t, false);
+    for (const e of came) if (!whole.has(e.t)) store.setPrivate(e.id, true);
+  });
+}
+/** Somebody who brings the same file in again wants it back. */
+function putBack(store: Store, name: string, size: number): number {
+  let n = 0;
+  for (const i of imports(store)) if (i.name === name && i.size === size) { const out = takenOut(store, i); if (out) { store.undoLast(out); n += i.n; } }
+  return n;
+}
+/** What another device brought in, on the list here as well. */
+export const alsoImports = (store: Store, more: Import[]) => store.setSetting("imports", JSON.stringify([...imports(store), ...more.filter((m) => !imports(store).some((i) => i.to === m.to && i.name === m.name))].sort((a, b) => a.to - b.to).slice(-10)));

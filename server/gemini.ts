@@ -2,7 +2,7 @@ import { execFile, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { type Account, BRIEF, type JsonAsk, type Talk, plainEnv, readJson, seek, talking } from "./engines.ts";
+import { type Account, BRIEF, type JsonAsk, LOST, type Talk, plainEnv, readJson, seek, talking } from "./engines.ts";
 import { bridge } from "./pipe.ts";
 
 /**
@@ -31,7 +31,7 @@ export const LIMITS = (cwd: string) => ({
   },
 });
 
-const SIGNED_OUT = /authentication required|not (?:signed|logged) in|unauthenticated|agy login/i;
+const SIGNED_OUT = /\bauthentication required\b|\bnot (?:signed|logged) in\b|\bunauthenticated\b|\bagy login\b/i;
 
 export function askGemini(o: { home: string; prompt: string; context: string; session: string | null }, talk: Pick<Talk, "onText">): Promise<{ session: string | null }> {
   const exe = findAgy();
@@ -75,8 +75,9 @@ export function askGemini(o: { home: string; prompt: string; context: string; se
       if (buf) line(buf);
       if (signal || child.killed) return ok({ session });
       if (!why && !code) return ok({ session });
+      if (o.session && !said && LOST.test(`${why}\n${err}`)) return ok(askGemini({ ...o, session: null }, talk));
       if (SIGNED_OUT.test(why || err)) return no(Object.assign(new Error("You are not signed in to Google. Sign in, then ask me once more."), { signedOut: true, who: "gemini" }));
-      no(new Error((why || err.trim().split("\n").pop() || `Gemini stopped with code ${code}.`).slice(0, 300)));
+      no(new Error((why || err.trim().split("\n").pop() || "Gemini stopped before it finished. Ask me once more.").slice(0, 300)));
     });
   });
 }

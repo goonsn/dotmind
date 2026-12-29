@@ -1,7 +1,7 @@
-import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { SOURCE_NAMES, type LinkSide, type Linked, type Question } from "../../../shared/types.ts";
 import { colorOf } from "../../../shared/palette.ts";
-import { turned } from "../brain/hue.ts";
+import { hue, turned } from "../brain/hue.ts";
 import { brainCloud } from "../brain/shape.ts";
 import { fetchScan, ready } from "../brain/scans.ts";
 import { engineName } from "../chat.tsx";
@@ -18,8 +18,8 @@ const list = (words: string[]) => words.slice(0, 3).join(", ").replace(/, ([^,]*
 const plain = (l: Linked) => (l.words.length ? `The same ${l.words.length === 1 ? "word comes" : "words come"} up in both: ${list(l.words)}.` : "Your notes on these two share no unusual words.");
 /** The colour its dots have right now, also while the colours of the brain slowly shift. */
 const colour = (s: LinkSide): Rgb => {
-  const c = rgb(colorOf(tintOf(s.folderId))), root = document.documentElement, at = (k: string) => (Number(root.style.getPropertyValue(k)) * Math.PI) / 180;
-  return "turned" in root.dataset ? turned(c.map((v) => v / 255), at("--turn"), at("--lean"), 1).map((v) => Math.round(v * 255)) : c;
+  const c = rgb(colorOf(tintOf(s.folderId)));
+  return hue ? turned(c.map((v) => v / 255), hue[0], hue[1], 1).map((v) => Math.round(v * 255)) : c;
 };
 
 // ---- the split brain ----
@@ -129,23 +129,24 @@ function Pick({ value, label, onChange }: { value: string; label: string; onChan
   const more = topics.filter((t) => t.toLowerCase().includes(low) && !had.has(t.toLowerCase())).slice(0, 12), all = [...mine.map((f) => f.name), ...more];
   const take = (v: string) => { onChange(v); setOn(false); setTyped(false); setAt(-1); };
   const known = folders.find((f) => f.name.toLowerCase() === value.trim().toLowerCase());
+  const list = useId(), one = (i: number) => ({ id: `${list}-${i}`, role: "option", "aria-selected": at === i, tabIndex: -1, className: at === i ? "at" : "" });
   return (
     <div className="subject-pick">
       {known && <Dot color={tintOf(known.id)} size={9} />}
-      <input value={value} placeholder={label} aria-label={label} spellCheck={false} role="combobox" aria-expanded={on} onFocus={(e) => { setOn(true); e.target.select(); }} onClick={() => setOn(true)}
+      <input value={value} placeholder={label} aria-label={label} spellCheck={false} role="combobox" aria-expanded={on && all.length > 0} aria-controls={list} aria-autocomplete="list" aria-activedescendant={on && at >= 0 ? `${list}-${at}` : undefined} onFocus={(e) => { setOn(true); e.target.select(); }} onClick={() => setOn(true)}
         onChange={(e) => { onChange(e.target.value); setTyped(true); setOn(true); setAt(-1); }}
         onKeyDown={(e) => {
-          if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setOn(true); setAt((k) => Math.max(-1, Math.min(all.length - 1, k + (e.key === "ArrowDown" ? 1 : -1)))); }
+          if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setOn(true); const to = Math.max(-1, Math.min(all.length - 1, at + (e.key === "ArrowDown" ? 1 : -1))); setAt(to); document.getElementById(`${list}-${to}`)?.scrollIntoView({ block: "nearest" }); }
           if (e.key === "Enter" && on && at >= 0) { e.preventDefault(); take(all[at]); }
           if (e.key === "Tab") setOn(false);
         }} />
       {on && all.length > 0 && (
-        <Popover close={() => setOn(false)} className="picks">
+        <Popover close={() => setOn(false)} className="picks"><div id={list} role="listbox" aria-label={label}>
           {mine.length > 0 && <h3>Projects</h3>}
-          {mine.map((f, i) => <button type="button" key={f.id} className={at === i ? "at" : ""} onClick={() => take(f.name)}><Dot color={tintOf(f.id)} /><span>{f.name}</span><em>{count(f.count)}</em></button>)}
+          {mine.map((f, i) => <button type="button" key={f.id} {...one(i)} onClick={() => take(f.name)}><Dot color={tintOf(f.id)} /><span>{f.name}</span><em>{count(f.count)}</em></button>)}
           {more.length > 0 && <h3>Names that come up often</h3>}
-          {more.map((t, i) => <button type="button" key={t} className={at === mine.length + i ? "at" : ""} onClick={() => take(t)}><span>{t}</span></button>)}
-        </Popover>
+          {more.map((t, i) => <button type="button" key={t} {...one(mine.length + i)} onClick={() => take(t)}><span>{t}</span></button>)}
+        </div></Popover>
       )}
     </div>
   );
@@ -265,7 +266,7 @@ const Item = ({ link, on }: { link: Linked; on: boolean }) => (
     const cols = e.currentTarget.closest<HTMLElement>(".next-cols")!;
     requestAnimationFrame(() => stacked(cols) && follow(cols));
   }}>
-    <Pair link={link} /><span className="link-says">{link.told?.say ?? plain(link)}</span>{link.fresh && <em>New</em>}
+    <Pair link={link} /><span className="link-says">{link.told?.say ?? plain(link)}</span>{link.fresh && <em className="tag">New</em>}
   </button>
 );
 

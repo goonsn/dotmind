@@ -40,7 +40,7 @@ test("periods in plain words", () => {
 test("a project is found by its full name before a part of it, and two can not share a name", () => {
   const s = fresh(), a = s.makeFolder("Novel ideas"), b = s.makeFolder("The novel");
   assert.equal(s.findFolder("The novel")!.id, b); assert.equal(s.findFolder("novel ideas")!.id, a); assert.equal(s.findFolder("the novel project")!.id !== undefined, true);
-  assert.throws(() => ACTION.get("rename_folder")!.run(ctx(s), { folder: "Novel ideas", name: "the NOVEL " }), /already a folder/);
+  assert.throws(() => ACTION.get("rename_folder")!.run(ctx(s), { folder: "Novel ideas", name: "the NOVEL " }), /already a project/);
   ACTION.get("rename_folder")!.run(ctx(s), { folder: "The novel", name: "The Novel" }); assert.equal(s.findFolder("The Novel")!.id, b);
 });
 test("a season is not a month", () => {
@@ -64,6 +64,35 @@ test("editing keeps every version, and the chain notices tampering", () => {
   assert.ok(s.verify().ok);
   s.run("UPDATE versions SET text = 'It costs 9 euros.' WHERE n = 1");
   assert.equal(s.verify().ok, false);
+});
+
+test("the check notices words that were changed around the history", () => {
+  const s = fresh();
+  const { out } = s.change("You", "x", () => s.add({ source: "written", speaker: "me", ts: now, text: "It costs 4,000 euros." })!);
+  const other = s.add({ source: "written", speaker: "me", ts: now, text: "Milk and eggs." })!;
+  const { changeId } = s.change("You", "y", () => s.editEntry(out.id, "It costs 400 euros.", "You"));
+  assert.ok(s.verify().ok);
+  s.undoLast(changeId!);
+  assert.ok(s.verify().ok);
+  s.run("UPDATE entries SET text = 'Milk and bread.' WHERE id = ?", other.id);
+  assert.deepEqual([s.verify().ok, s.verify().brokenAt], [false, other.id]);
+  assert.equal(s.verify().what, "words");
+  s.run("UPDATE entries SET text = '' WHERE id = ?", other.id);
+  assert.deepEqual([s.verify().ok, s.verify().brokenAt], [false, other.id]);
+  s.run("UPDATE entries SET text = 'Milk and eggs.' WHERE id = ?", other.id);
+  assert.ok(s.verify().ok);
+  s.erase(other.id);
+  assert.ok(s.verify().ok);
+  s.run("DELETE FROM entries WHERE id = ?", other.id);
+  assert.deepEqual([s.verify().ok, s.verify().what], [false, "gone"]);
+});
+
+test("a long project name is cut at a word, and the same way when it is changed", () => {
+  const s = fresh(), long = "Everything about the summer house by the lake and its old wooden roof";
+  const id = s.makeFolder(long, "You", true);
+  assert.equal(s.folders().find((f) => f.id === id)!.name, "Everything about the summer house by the lake and its old");
+  s.renameFolder(id, "Short"); s.renameFolder(id, long);
+  assert.equal(s.folders().find((f) => f.id === id)!.name, "Everything about the summer house by the lake and its old");
 });
 
 test("erasing removes the words everywhere and keeps the chain whole", () => {

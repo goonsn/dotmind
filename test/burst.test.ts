@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { ARMS, LEFT_HAND, opened, PARTS, RIGHT_HAND, shut, TWIST } from "../web/src/brain/anatomy.ts";
+import { ARMS, BRAIN, HEART, LEFT_HAND, opened, PARTS, RIBS, RIGHT_HAND, shut, TWIST } from "../web/src/brain/anatomy.ts";
 import { grownBody } from "../web/src/brain/bodies.ts";
 import { AWAY, Burst, OPENED } from "../web/src/brain/burst.ts";
 import { keep, read, SCANNED } from "../web/src/brain/scans.ts";
@@ -54,6 +54,57 @@ test("every organ and bone keeps its own proportions in the body", () => {
 test("the organ that is opened goes home, and the others stay out", () => {
   const b = open(); for (let i = 0; i < 90; i++) b.step(1 / 60, false, true, 12);
   assert.ok(Math.hypot(...b.of(12, 0.3, 0.4, 0.1)) < 1e-6 && Math.hypot(...b.of(13, 0.3, 0.4, 0.1)) > 0.5);
+});
+/** Taken apart and come to rest. */
+const rested = () => { const b = open(); for (let i = 0; i < 120; i++) b.step(1 / 60, false, true, -1); return b; };
+type P = [number, number, number];
+/** Takes a part near its middle and pulls it this far, in half a second. */
+const pull = (b: Burst, z: number, by: P, off: P = [0.05, 0.04, 0]) => {
+  const o = b.now[z], m = b.mids[z], p: P = [m.x + o.x + off[0], m.y + o.y + off[1], m.z + o.z + off[2]], to = (k: number): P => [p[0] + by[0] * k, p[1] + by[1] * k, p[2] + by[2] * k];
+  b.take(z, p, [0, 0, 1]); for (let i = 1; i <= 30; i++) { b.drag(to(i / 30)); b.step(1 / 60, false, true, -1); } return to(1);
+};
+const far = (b: Burst, z: number) => Math.hypot(...(b.pulled[z] ?? [0, 0, 0]));
+test("a part comes along under the hand, leans a little, and the others stay", () => {
+  for (const z of [HEART, BRAIN, RIBS]) {
+    const b = rested(), was = b.now.map((o) => o.x), p = pull(b, z, [1.6, -0.7, 0.2]); assert.ok(b.swinging && b.tumble[z].w > 0.01 && b.tumble[z].w <= (25 * Math.PI) / 180 + 1e-9, PARTS[z].key);
+    for (let i = 0; i < 60; i++) b.step(1 / 60, false, true, -1);
+    // Held still it is right under the hand again and stands straight.
+    const m = b.mids[z], o = b.now[z]; assert.ok(Math.hypot(m.x + o.x + 0.05 - p[0], m.y + o.y + 0.04 - p[1], m.z + o.z - p[2]) < 1e-3 && b.tumble[z].w < 1e-3);
+    b.now.forEach((q, i) => { if (i !== z) assert.equal(q.x, was[i]); });
+  }
+});
+test("let go, it swings home: a little past its place once, and there within a second and a half", () => {
+  for (const dt of [1 / 144, 1 / 60, 1 / 20]) for (const z of [HEART, BRAIN]) for (const flick of [0, 1, -1]) {
+    const b = rested(); pull(b, z, [1.8, 0.5, 0]); if (flick) { const q = b.held!.at.clone(); for (let i = 1; i <= 3; i++) { b.drag([q.x + flick * 0.3 * i, q.y, q.z]); b.step(1 / 60, false, true, -1); } }
+    b.letGo(); const from = b.pulled[z]!, l = Math.hypot(...from); let past = 0, out = 0, knocks = 0;
+    for (let t = 0; t < 1.5; t += dt) { b.step(dt, false, true, -1); const k = (b.pulled[z] ?? [0, 0, 0]).reduce((s, v, i) => s + v * from[i], 0) / l / l; past = Math.min(past, k); out = Math.max(out, k); if (b.landed) { knocks++; b.landed = 0; } }
+    assert.ok(past >= -0.06 && past < -0.01 && out < 1.25 && far(b, z) < 0.002 && knocks === 1, `${dt} ${PARTS[z].key} ${flick}: ${past} ${out} ${far(b, z)} ${knocks}`);
+    b.step(1, false, true, -1); assert.ok(!b.swinging && b.now[z].x === AWAY[z][0] && b.tumble[z].w === 0);
+  }
+});
+test("a short way home is not heard", () => { const b = rested(); pull(b, HEART, [0.3, 0, 0]); b.letGo(); b.step(2, false, true, -1); assert.equal(b.landed, 0); });
+test("put together while one is held, everything goes home", () => {
+  const b = rested(); pull(b, HEART, [1.2, 0.4, 0]); b.on = false; for (let i = 0; i < 150; i++) { b.drag([3, 3, 3]); b.step(1 / 60, false, true, -1); }
+  assert.ok(!b.held && !b.moving && b.landed === 0); PARTS.forEach((_, z) => assert.deepEqual(b.of(z, 0.3, 0.4, 0.1).map((v) => v + 0), [0, 0, 0]));
+});
+test("two in turn: the first goes on home while the second is held, and one can be caught on its way", () => {
+  const b = rested(); pull(b, HEART, [1.4, 0, 0]); b.letGo(); pull(b, BRAIN, [-0.8, 0.2, 0]); for (let i = 0; i < 70; i++) b.step(1 / 60, false, true, -1);
+  assert.ok(far(b, HEART) < 0.002 && far(b, BRAIN) > 0.7);
+  b.letGo(); for (let i = 0; i < 8; i++) b.step(1 / 60, false, true, -1); const m = b.mids[BRAIN], o = b.now[BRAIN], was = o.x; assert.ok(far(b, BRAIN) > 0.1);
+  b.take(BRAIN, [m.x + o.x + 0.2, m.y + o.y, m.z + o.z], [0, 0, 1]); b.step(1 / 60, false, true, -1); assert.ok(Math.abs(b.now[BRAIN].x - was) < 0.06, "it doesn't jump into the hand");
+});
+test("a long pause flings nothing", () => {
+  const b = rested(); pull(b, HEART, [1.4, 0, 0]); for (let i = 0; i < 40; i++) b.step(1 / 60, false, true, -1); const was = b.now[HEART].x; b.step(3, false, true, -1); assert.ok(Math.abs(b.now[HEART].x - was) < 1e-3);
+  b.letGo(); b.step(3, false, true, -1); assert.ok(far(b, HEART) < 0.002);
+});
+test("both arms come along as in a mirror, and never turn", () => {
+  const b = rested(), m = b.mids[ARMS]; b.take(ARMS, [-(AWAY[ARMS][0] + 0.5), m.y, m.z], [0, 0, 1]); for (let i = 0; i < 40; i++) { b.drag([-(AWAY[ARMS][0] + 0.9), m.y + 0.3, m.z]); b.step(1 / 60, false, true, -1); }
+  const l = b.of(ARMS, 0.6, 0, 0), r = b.of(ARMS, -0.6, 0, 0); assert.ok(Math.abs(l[0] - AWAY[ARMS][0] - 0.4) < 1e-3 && Math.abs(r[0] + l[0]) < 1e-9 && Math.abs(l[1] - 0.3) < 1e-3 && r[1] === l[1] && b.tumble[ARMS].w === 0);
+});
+test("another shape or an opened part leaves nothing in the hand, and with little motion it is back at once", () => {
+  const b = rested(); pull(b, HEART, [1, 0, 0]); b.reset(); assert.ok(!b.held && !b.swinging && b.pulled.every((p) => !p) && b.now[HEART].x === 0);
+  const c = rested(); c.take(HEART, [1, 1, 0], [0, 0, 1]); c.drag([1.5, 1, 0]); c.step(1 / 60, true, true, -1); assert.ok(Math.abs(far(c, HEART) - 0.5) < 1e-9); c.letGo(); c.step(1 / 60, true, true, -1); assert.ok(!c.swinging && far(c, HEART) === 0);
+  const d = rested(); pull(d, HEART, [1, 0, 0]); d.letGo(); for (let i = 0; i < 90; i++) d.step(1 / 60, false, true, HEART); assert.ok(Math.hypot(...d.of(HEART, 0.3, 0.4, 0.1)) < 1e-6);
 });
 test("both bones of a forearm are the arm's, and a hand ends at its wrist", () => {
   const z = body.dust.zone!, low = (part: number) => { let y = Infinity, top = -Infinity; for (let i = 0; i < body.dust.n; i++) if (z[i] === part) { y = Math.min(y, body.dust.pos[i * 3 + 1]); top = Math.max(top, body.dust.pos[i * 3 + 1]); } return [y, top]; };

@@ -14,3 +14,19 @@
     Quit
   ${endIf}
 !macroend
+
+; Only when Mindspeck is really removed, not when a new version replaces it. The files are still there at this point.
+!macro customUnInstall
+  ${ifNot} ${isUpdated}
+    ; Takes the lines out of Claude Code and Google's tools that would start a program that is gone.
+    nsExec::Exec /TIMEOUT=20000 `"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --unlink`
+    Pop $R0
+    ${GetParameters} $R0
+    ClearErrors
+    ${GetOptions} $R0 "/S" $R1
+    ${if} ${Errors}
+      MessageBox MB_OK "Mindspeck is being removed. Your notes stay on this computer, in the folder .dotmind in your user folder.$\r$\n$\r$\nIf you added Mindspeck to the Claude app, remove it there too, under Settings, Extensions."
+    ${endIf}
+    ClearErrors
+  ${endIf}
+!macroend

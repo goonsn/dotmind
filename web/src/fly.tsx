@@ -7,9 +7,9 @@ import { Dot, usePeek } from "./ui.tsx";
 
 export function FlyButton() {
   return (
-    <button className="fly-in" title="Fly through what you see, full screen" onClick={() => { leavePast(); open(undefined); set({ flying: true, viewMenu: false }); }}>
+    <button className="fly-in" aria-label="Fly inside" title="Fly through what you see, full screen" onClick={() => { leavePast(); open(undefined); set({ flying: true, viewMenu: false }); }}>
       <svg width="18" height="18" viewBox="0 0 15 15" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="miter"><path d="M1.2 7.2L13.6 1.4 9.4 13.6 6.8 8.4z" /><path d="M6.8 8.4L13.6 1.4" /></svg>
-      Fly inside
+      <span>Fly inside</span>
     </button>
   );
 }
@@ -62,6 +62,8 @@ export function Cockpit({ hear, scene }: { hear: React.RefObject<((a: Air) => vo
     const lock = () => { const on = document.pointerLockElement === canvas; setHeld(on); if (!on) scene()?.letGoKeys(); };
     const key = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).closest?.("input, textarea") || e.ctrlKey || e.metaKey) return;
+      // Space on a button presses it.
+      if (e.code === "Space" && (e.target as HTMLElement).closest?.("button, select")) return;
       if (/^(Key[WASDQEC]|Space|Shift(Left|Right)|Arrow\w+)$/.test(e.code)) { e.preventDefault(); scene()?.steer(e.code, e.type === "keydown"); }
     };
     const away = () => scene()?.letGoKeys();
@@ -97,7 +99,7 @@ export function Cockpit({ hear, scene }: { hear: React.RefObject<((a: Air) => vo
       <button className="line leave" onClick={() => { open(undefined); set({ flying: false }); }}>Leave</button>
       <p className={`keys ${fresh || !held ? "" : "gone"}`}>
         {!held && !entry && <b>Click to look around with the mouse</b>}
-        <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> fly</span><span><kbd>Space</kbd><kbd>C</kbd> up and down</span><span><kbd>Shift</kbd> faster</span><span>Click opens a note</span><span><kbd>Esc</kbd> leaves</span>
+        <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> fly</span><span><kbd>Space</kbd><kbd>C</kbd> up and down</span><span><kbd>Shift</kbd> faster</span><span>Click opens an entry</span><span><kbd>Esc</kbd> leaves</span>
       </p>
       {Math.abs(pace - 1) > 0.04 && <p className="pace">Speed {pace.toFixed(1)}×</p>}
     </div>

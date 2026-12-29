@@ -52,6 +52,8 @@ export function leavePast() { if (get().past?.film) { stopFilm?.(); return; } se
 export const studio: { open: ((r: { w: number; h: number; dpr: number; draw: (c: HTMLCanvasElement, words: Word[]) => void } | null) => void) | null; show: ((c: HTMLCanvasElement | null) => void) | null } = { open: null, show: null };
 /** Has a shape made while the pointer rests on its button. */
 export const ahead: { of: ((name: BodyName) => void) | null } = { of: null };
+/** Goes back to the whole picture. Says no when it is whole already. */
+export const picture = { whole: () => false };
 let stopFilm: (() => void) | null = null;
 
 export async function film() {
@@ -70,6 +72,7 @@ export async function film() {
     c.setTransform(1, 0, 0, 1, 0, 0); c.imageSmoothingQuality = "high"; c.globalAlpha = 1;
     c.drawImage(picture, 0, 0, W, H);
     c.setTransform(S, 0, 0, S, 0, 0); c.textBaseline = "middle";
+    for (const w of words) if (w.to) { c.globalAlpha = 0.45 * w.seen; c.strokeStyle = ink; c.lineWidth = 1; c.beginPath(); c.moveTo(w.x + w.w / 2, w.y + w.h / 2); c.lineTo(...w.to); c.stroke(); }
     for (const w of words) {
       const kind = w.kind.split(" ")[0], big = kind === "big";
       c.save(); c.globalAlpha = w.seen; c.font = `${big || !kind || w.dot ? 600 : 500} ${big ? 34 : kind && !w.dot ? 12 : 13}px ${font}`;
@@ -80,7 +83,7 @@ export async function film() {
       if (w.dot) { c.fillStyle = w.dot; c.beginPath(); c.arc(4, 0, 3.5, 0, 7); c.fill(); }
       c.fillStyle = w.color; c.fillText(w.text, w.dot ? 13 : kind === "box" ? 6 : 0, 1); c.restore();
     }
-    c.textBaseline = "alphabetic"; c.fillStyle = ink; c.font = `600 30px ${font}`; c.textAlign = "left";
+    c.globalAlpha = 1; c.textBaseline = "alphabetic"; c.fillStyle = ink; c.font = `600 30px ${font}`; c.textAlign = "left";
     c.fillText(new Date(Math.max(lo, t)).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }), L, B - 42);
     c.textAlign = "right"; c.font = `500 17px ${font}`; c.fillStyle = soft; c.fillText(`${n.toLocaleString("en")} ${n === 1 ? "entry" : "entries"}`, R, B - 42); c.textAlign = "left";
     const step = (R - L) / bars.length, at = L + (R - L) * Math.max(0, Math.min(1, (t - lo) / Math.max(1, hi - lo)));
@@ -95,7 +98,7 @@ export async function film() {
   tell(t); set({ past: { ...past, t, playing: false, film: { done: 0, of } } });
   try {
     // The first pictures settle before they are kept.
-    await new Promise((r) => setTimeout(r, 700));
+    await new Promise<void>((r) => { const t = setTimeout(r, 700); stopFilm = () => { cancelled = true; clearTimeout(t); r(); }; }); if (cancelled) return;
     const cam = new MediaRecorder(sheet.captureStream(60), { mimeType: type, videoBitsPerSecond: 9e6 });
     cam.ondataavailable = (e) => { if (e.data.size) parts.push(e.data); };
     const ended = new Promise<void>((ok, no) => { cam.onstop = () => ok(); cam.onerror = () => no(new Error("The video could not be made.")); });

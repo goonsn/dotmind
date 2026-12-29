@@ -1,8 +1,8 @@
 /** Your whole record as one file, to carry to another device by hand or keep somewhere safe. */
-import { gunzipSync, gzipSync, strFromU8, strToU8 } from "fflate";
+import { Gunzip, gzipSync, strFromU8, strToU8 } from "fflate";
 import { random } from "../shared/channel.ts";
 import { LOCAL } from "../shared/ids.ts";
-import { type Batch, everything, takeRows } from "./rows.ts";
+import { type Batch, type ByHand, everything, takeRows } from "./rows.ts";
 import type { Store } from "./store.ts";
 
 type Row = Record<string, any>;
@@ -12,6 +12,10 @@ export const ENDING = ".mindspeck";
 const MARK = strToU8("DOTMIND\x01"), OPEN = 0, LOCKED = 1, SALT = 16, IV = 12;
 /** Rows in a file are counted from here, above any number a device gives out itself. */
 const FILED = LOCAL + 2 ** 29;
+/** A small file can be made to unpack into more than the memory holds. No real record comes near this. */
+const MOST = 400_000_000;
+/** So much goes into one change, since a phone sends a change over in one piece. */
+const PART = 8_000_000;
 
 export const isPack = (b: Uint8Array) => b.length > MARK.length && MARK.every((x, i) => b[i] === x);
 const twoDigits = (n: number) => String(n).padStart(2, "0");
@@ -29,6 +33,18 @@ const joined = (...parts: Uint8Array[]): Bytes => {
   return out;
 };
 
+function unzip(body: Uint8Array): Uint8Array {
+  const parts: Uint8Array[] = [];
+  let size = 0, over = false;
+  const gz = new Gunzip((d, last) => { parts.push(d); size += d.length; over ||= last; });
+  for (let at = 0; at < body.length; at += 65_536) {
+    gz.push(body.subarray(at, at + 65_536), at + 65_536 >= body.length);
+    if (size > MOST) throw new Error("This file is too big to open here.");
+  }
+  if (!over) throw new Error("cut off");
+  return joined(...parts);
+}
+
 export async function pack(store: Store, password = ""): Promise<Bytes> {
   const lines: Uint8Array[] = [];
   store.tx(() => { for (const b of everything(store)) lines.push(strToU8(`${JSON.stringify(b)}\n`)); });
@@ -45,21 +61,21 @@ async function read(bytes: Uint8Array, password: string): Promise<Batch[] | null
   if (how === LOCKED) {
     if (!password) return null;
     const salt = body.slice(0, SALT), iv = body.slice(SALT, SALT + IV), key = await keyOf(password, salt);
-    try { body = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv, additionalData: bytes.slice(0, n) as Bytes }, key, body.slice(SALT + IV))); } catch { throw new Error("That password doesn't open this file."); }
+    try { body = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv, additionalData: bytes.slice(0, n) as Bytes }, key, body.slice(SALT + IV))); } catch { throw new Error("That password doesn't open this file, or a part of the file is missing."); }
   } else if (how !== OPEN) throw new Error("This file was made by a newer Mindspeck. Update this one first.");
   try {
-    const all = gunzipSync(body), out: Batch[] = [];
+    const all = unzip(body), out: Batch[] = [];
     for (let at = 0; at < all.length;) { const end = all.indexOf(10, at), to = end < 0 ? all.length : end; if (to > at) out.push(JSON.parse(strFromU8(all.subarray(at, to)))); at = to + 1; }
     return out;
-  } catch { throw new Error("This file is damaged. Save it again on the other device."); }
+  } catch (e) { if (/too big/.test((e as Error).message)) throw e; throw new Error("This file is damaged. Save it again on the other device."); }
 }
 
 /** Adds what is in the file to this record. What is here already stays, and of a note that is on both the newer one wins. */
-export async function unpack(store: Store, bytes: Uint8Array, password = ""): Promise<{ locked: true } | { locked: false; kept: number; notes: number; updated: number }> {
+export async function unpack(store: Store, bytes: Uint8Array, password = ""): Promise<{ locked: true } | { locked: false; kept: number; notes: number; updated: number; /** Forgotten in the file, and still here. */ erased: number; /** Worded differently on both sides. */ both: number }> {
   const batches = await read(bytes, password);
   if (!batches) return { locked: true };
-  const count = () => ({ entries: store.get("SELECT COUNT(*) n FROM entries")!.n as number, notes: store.get("SELECT COUNT(*) n FROM notes")!.n as number, seals: store.get("SELECT COUNT(*) n FROM versions")!.n as number, drafts: store.get("SELECT COUNT(*) n FROM note_versions")!.n as number });
-  const before = count(), real = new Map<number, number>(), given = new Map<string, number>();
+  const count = () => ({ entries: store.get("SELECT COUNT(*) n FROM entries WHERE private <> 2")!.n as number, notes: store.get("SELECT COUNT(*) n FROM notes WHERE gone = 0")!.n as number, seals: store.get("SELECT COUNT(*) n FROM versions")!.n as number, drafts: store.get("SELECT COUNT(*) n FROM note_versions")!.n as number });
+  const before = count(), empty = !before.entries && !before.notes, real = new Map<number, number>(), given = new Map<string, number>();
   let next = FILED;
   const to = (table: string, id: unknown) => { if (id == null) return null; const k = `${table}:${Number(id)}`; return given.get(k) ?? (given.set(k, next++), next - 1); };
   const lines = (text: string) => JSON.stringify((JSON.parse(text) as Row[]).map((l) => ({ ...l, text: String(l.text), cites: (l.cites ?? []).map((c: number) => to("entries", c)) })));
@@ -69,10 +85,23 @@ export async function unpack(store: Store, bytes: Uint8Array, password = ""): Pr
     threads: b.threads?.map((r) => ({ ...r, id: to("threads", r.id), folder_id: to("folders", r.folder_id) })),
     entries: b.entries?.map((r) => ({ ...r, id: to("entries", r.id), thread_id: to("threads", r.thread_id), folder_id: to("folders", r.folder_id), speaker: ["me", "ai"].includes(r.speaker) ? r.speaker : "other" })),
     notes: b.notes?.map((r) => ({ ...r, id: to("notes", r.id), folder_id: to("folders", r.folder_id), lines: lines(r.lines), past: r.past?.map((p: Row) => ({ ...p, lines: lines(p.lines) })) })),
-    rules: b.rules?.map((r) => (r.kind === "folder" ? { ...r, value: String(to("folders", r.value)) } : r)),
+    // What somebody keeps out of their record is not for a file to decide here. On an empty record it is your own coming back.
+    rules: empty ? b.rules?.map((r) => (r.kind === "folder" ? { ...r, value: String(to("folders", r.value)) } : r)) : undefined,
+    spaces: b.spaces && Object.fromEntries(Object.entries(b.spaces).map(([k, l]) => [k, l.map((id) => to("folders", id)!)])),
     groups: b.groups && Object.fromEntries(Object.entries(b.groups).map(([k, v]) => [/^\d+$/.test(k) ? String(to("folders", k)) : k, v])),
   });
-  store.tx(() => { for (const b of batches) takeRows(store, own(b), "from the file", real); });
+  const parts: Batch[][] = [[]], hand: ByHand = { erased: 0, both: 0 };
+  let size = 0;
+  for (const b of batches) { const n = JSON.stringify(b).length; if (size && size + n > PART) { parts.push([]); size = 0; } parts.at(-1)!.push(b); size += n; }
+  store.tx(() => {
+    for (const p of parts) {
+      const was = count();
+      store.change("You", () => {
+        const now = count(), n = now.entries - was.entries, m = now.notes - was.notes;
+        return `Opened a file${n || m ? `: ${[n && `${n} ${n === 1 ? "entry" : "entries"}`, m && `${m} ${m === 1 ? "note" : "notes"}`].filter(Boolean).join(", ")}` : ""}`;
+      }, () => { for (const b of p) takeRows(store, own(b), "from the file", real, hand); }, true);
+    }
+  });
   const after = count(), kept = after.entries - before.entries, notes = after.notes - before.notes;
-  return { locked: false, kept, notes, updated: kept || notes ? 0 : after.seals - before.seals + after.drafts - before.drafts };
+  return { locked: false, kept, notes, updated: kept || notes ? 0 : after.seals - before.seals + after.drafts - before.drafts, ...hand };
 }

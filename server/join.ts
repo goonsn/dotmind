@@ -14,21 +14,24 @@ interface Options {
   before?(): void;
   /** Rows got the main copy's numbers. */
   moved(): void;
+  /** Where the key to the main device is kept, when not with the notes. */
+  key?: { load(): string; save(text: string): void };
 }
 
-export function join({ copy, wire, name, id, host, send, busy, before, moved }: Options) {
-  let link: Link | null = null, now: MainState["now"] = "none", part: number | null = null, why = "", lastAt = +(copy.kv("synced") || 0);
+export function join({ copy, wire, name, id, host, send, busy, before, moved, key = { load: () => copy.kv("pc"), save: (t) => { if (t !== copy.kv("pc")) copy.set("pc", t); } } }: Options) {
+  let held = false, link: Link | null = null, now: MainState["now"] = "none", part: number | null = null, why = "", lastAt = +(copy.kv("synced") || 0);
   let about: About | null = JSON.parse(copy.kv("about") || "null");
   const state = (): MainState => ({ id: link?.pc.id ?? "", name: link?.pc.name ?? "", now, at: lastAt, waiting: link ? copy.waiting() : 0, part, why });
   const said = () => send("main", state());
   function use(to: Pc) {
-    link = new Link(wire, to, name, (a, p) => { about = a; copy.set("about", JSON.stringify(a)); copy.set("pc", JSON.stringify(p)); send("changed", {}); });
+    link = new Link(wire, to, name, (a, p) => { about = a; copy.jot("about", JSON.stringify(a)); key.save(JSON.stringify(p)); send("changed", {}); });
     now = "away";
   }
-  { const saved = copy.kv("pc"); if (saved) use(JSON.parse(saved)); }
+  { const saved = key.load(); if (saved) use(JSON.parse(saved)); }
 
   copy.progress = (done, of) => { part = of > 2 ? done / of : null; said(); };
   copy.moved = (pairs) => { moved(); send("moved", { pairs }); };
+  copy.anew = () => { moved(); send("changed", {}); };
   let timer: ReturnType<typeof setTimeout> | undefined, running: Promise<void> | null = null;
   /** Soon after a change, and once for many. */
   const soon = () => { if (!link || now === "dropped") return; said(); clearTimeout(timer); timer = setTimeout(() => void sync().catch(() => {}), 2500); (timer as { unref?(): void }).unref?.(); };
@@ -41,8 +44,11 @@ export function join({ copy, wire, name, id, host, send, busy, before, moved }: 
       try {
         const wrong = await copy.push(to);
         if (wrong.length) send("change", { by: "You", undone: true, summary: wrong.length === 1 ? `One change could not be kept: ${wrong[0]}` : `${wrong.length} changes could not be kept. ${wrong[0]}` });
-        if ((all || !busy()) && await copy.pull(to)) send("changed", {});
-        now = "ok"; why = ""; lastAt = Date.now(); copy.set("synced", String(lastAt));
+        const came = all || !busy() ? await copy.pull(to) : null;
+        now = "ok"; held = came === null;
+        if (held) { why = "New things come in when you close this note."; return; }
+        if (came) send("changed", {});
+        why = ""; lastAt = Date.now(); copy.jot("synced", String(lastAt));
       } catch (e) {
         now = e instanceof Dropped ? "dropped" : "away"; why = (e as Error).message;
         throw e;
@@ -50,8 +56,8 @@ export function join({ copy, wire, name, id, host, send, busy, before, moved }: 
     })());
   }
   function leave() {
-    link = null; about = null; now = "none"; why = "";
-    copy.set("pc", ""); copy.set("about", "");
+    link = null; about = null; now = "none"; why = ""; held = false;
+    key.save(""); copy.set("about", ""); copy.shelf?.clear();
     send("changed", {}); said();
   }
 
@@ -94,16 +100,18 @@ export function join({ copy, wire, name, id, host, send, busy, before, moved }: 
       before?.();
       copy.follow(m.pc.id);
       moved();
-      copy.set("pc", JSON.stringify(m.pc));
+      key.save(JSON.stringify(m.pc));
       use(m.pc);
       send("changed", {});
       await sync(true);
       return { ok: true };
     },
-    "POST /api/main/leave": async () => { await link?.ask("bye", {}, 4000).catch(() => {}); leave(); return {}; },
+    "POST /api/main/leave": async () => { await link?.ask("bye", {}, 4000).catch(() => {}); leave(); await copy.alone(); moved(); send("changed", {}); return {}; },
   };
   const tick = () => { if (link && !running && now !== "dropped") void sync().catch(() => {}); };
 
-  return { routes, state, sync, soon, tick, get link() { return link; }, get about() { return about; } };
+  /** The window went somewhere else. What had to wait can come in now. */
+  const free = () => { if (held && !busy()) tick(); };
+  return { routes, state, sync, soon, tick, free, get link() { return link; }, get about() { return about; } };
 }
 export { Away };

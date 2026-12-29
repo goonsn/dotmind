@@ -1,9 +1,9 @@
 import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { SignIn, engineName } from "./chat.tsx";
+import { SignIn, engineName, localName } from "./chat.tsx";
 import { HERE, PHONE } from "./device.ts";
 import { calm } from "./flight.ts";
 import { LOGO_DOTS } from "./logo.ts";
-import { api, count, detect, fail, go, importVault, num, set, useApp } from "./store.ts";
+import { SETUP, api, count, detect, fail, go, importVault, num, set, useApp } from "./store.ts";
 import { AutoSave } from "./views/auto-save.tsx";
 import { ClaudeChats } from "./views/claude-chats.tsx";
 import { useFiles } from "./views/files.tsx";
@@ -19,6 +19,9 @@ const ASK: { id: Ai; name: string; about: string; ways: [string, string][] }[] =
   { id: "others", name: "Others", about: "Cursor, Windsurf and more", ways: [] },
   { id: "notes", name: "My own notes", about: "Obsidian or a folder", ways: [] },
 ];
+/** Exports take hours to arrive, so what was picked and the page one was on wait for the next time. */
+const kept = (): { who: Ai[]; ways: string[]; at: number } => { try { return { who: [], ways: [], at: 0, ...JSON.parse(localStorage.getItem(SETUP) ?? "{}") }; } catch { return { who: [], ways: [], at: 0 }; } };
+const sample = () => { set({ intro: false }); void api("setting", { key: "greeted", value: "on" }).then(() => api("setting", { key: "sample", value: "on" })).catch(fail); };
 const DOTS = [...LOGO_DOTS.matchAll(/M(\d+) (\d+)h0/g)].map((m) => [+m[1], +m[2]]).sort((a, b) => b[1] - a[1] || a[0] - b[0]);
 
 /** The logo as a measure of how far along you are: its dots light up from the stem to the top. */
@@ -36,10 +39,11 @@ function Fill({ part }: { part: number }) {
 export function Intro() {
   const s = useApp((a) => a.server)!;
   const found = useApp((a) => a.found);
-  const [who, setWho] = useState<Ai[]>([]), [ways, setWays] = useState<string[]>([]);
-  const [at, setAt] = useState(0), [back, setBack] = useState(false), [over, setOver] = useState(false);
+  const [was] = useState(kept), [who, setWho] = useState(was.who), [ways, setWays] = useState(was.ways);
+  const [at, setAt] = useState(Math.min(was.at, was.who.length + 1)), [back, setBack] = useState(false);
   const files = useFiles(), top = useRef<HTMLHeadingElement>(null), body = useRef<HTMLDivElement>(null);
   useEffect(() => { void detect(); }, []);
+  useEffect(() => { try { localStorage.setItem(SETUP, JSON.stringify({ who, ways, at })); } catch { /* then it starts at the beginning */ } }, [who, ways, at]);
   // What is already on this computer is ticked for you once you pick its maker.
   const here = useMemo(() => new Set([found?.claudeCode && "claude-code", found?.claudeApp && "claude-app", found?.codex && "codex", found?.google.antigravity && "antigravity", found?.gemini && "gemini-cli"].filter(Boolean) as string[]), [found]);
   const flip = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
@@ -55,18 +59,19 @@ export function Intro() {
   useEffect(() => { body.current?.scrollTo(0, 0); if (at) top.current?.focus({ preventScroll: true }); }, [at]);
   const leave = () => { set({ intro: false }); void api("setting", { key: "greeted", value: "on" }).catch(fail); };
   const join = () => { leave(); set({ pairing: "join" }); go({ screen: "connections" }); };
+  const joined = PHONE && !!s.main?.id;
   const has = (...w: string[]) => w.some((x) => ways.includes(x));
 
-  const steps = { choose: files.choose, reading: files.reading, over };
+  const steps = { choose: files.choose, reading: files.reading, over: files.over };
   /** Programs on a computer can't be read from a phone, but the computer passes on what it saves. */
   const away = (what: string) => <div className="callout"><p>{what} on your computer. Get Mindspeck there too and connect it, and those chats come to this phone by themselves.</p><button className="line" onClick={join}>Connect your computer</button></div>;
   const show: Record<string, () => ReactNode> = {
     claude: () => <>
       <Head ref={top} title="Bring in Claude" />
-      {PHONE ? has("claude-app", "claude-code") && away(has("claude-app") && has("claude-code") ? "The Claude app and Claude Code are" : has("claude-code") ? "Claude Code is" : "The Claude app is") : has("claude-app", "claude-code") && <><h2>Saved by itself from now on</h2><AutoSave only={["claude-code", "claude-app"].filter((w) => has(w))} /></>}
+      {PHONE ? has("claude-app", "claude-code") && !joined && away(has("claude-app") && has("claude-code") ? "The Claude app and Claude Code are" : has("claude-code") ? "Claude Code is" : "The Claude app is") : has("claude-app", "claude-code") && <><h2>Saved by itself from now on</h2><AutoSave only={["claude-code", "claude-app"].filter((w) => has(w))} /></>}
       {has("claude", "claude-app") && (PHONE ? <><h2>Your chats so far</h2><ol className="steps">
-        <li><span className="n">1</span><div><b>Do this one on your computer</b><p>Claude sends its export as a list of links, which only the computer version can follow. In Mindspeck there, press Add. Your chats come to this phone once the two are connected.</p></div></li>
-      </ol></> : <ClaudeChats {...steps} title="Your chats so far" sorts={false} />)}
+        <li><span className="n">1</span><div><b>Do this one on your computer</b><p>Claude sends its export as a list of links, which only the computer version can follow. In Mindspeck there, press Add. {joined ? "Your chats then come to this phone by themselves." : "Your chats come to this phone once the two are connected."}</p></div>{!joined && !has("claude-app", "claude-code") && <button className="line" onClick={join}>Connect your computer</button>}</li>
+      </ol></> : <ClaudeChats {...steps} title="Your chats so far" />)}
     </>,
     chatgpt: () => <>
       <Head ref={top} title="Bring in ChatGPT" />
@@ -84,19 +89,18 @@ export function Intro() {
     </>,
     notes: () => <>
       <Head ref={top} title="Bring in your notes" />
-      {PHONE ? <button className="drop" disabled={!!files.reading} onClick={files.choose}><b>{files.reading ? `Reading ${files.reading}` : "Choose your notes"}</b><span>Any .md or .txt files.</span></button> : <Vaults />}
+      {PHONE ? <button className="drop" disabled={!!files.reading} onClick={files.choose}><b>{files.reading ? `Reading ${files.reading}` : "Choose your notes"}</b><span>Notes, Word files, web pages and tables: .md, .txt, .docx, .html, .csv, .enex, or a .zip of them.</span></button> : <Vaults />}
     </>,
-    last: () => <Last top={top} />,
+    last: () => <Last top={top} join={join} />,
   };
   return (
-    <div className={`intro ${at ? "going" : ""}`} role="dialog" aria-modal="true" aria-label="Set up Mindspeck"
-      onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={(e) => e.currentTarget === e.target && setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); void files.take(e.dataTransfer.files); }}>
+    <div className={`intro ${at ? "going" : ""}`} role="dialog" aria-modal="true" aria-label="Set up Mindspeck">
       <div className="intro-side"><Fill part={at ? 0.22 + (0.78 * at) / pages.length : 0.07 + 0.03 * who.length} /></div>
       <div className="intro-main">
         <div className="intro-body" ref={body}>
           <div className={`intro-page ${calm() ? "" : back ? "from-left" : "from-right"}`} key={page}>
             {page === "ask" ? <>
-              <Head ref={top} title="Which AIs do you use?" text={`Pick all of them. Mindspeck then shows you how to bring in your chats, step by step. Everything stays on this ${HERE}.`} />
+              <Head ref={top} title="Which AIs do you use?" text={`Your chats and thoughts become dots in a brain you can ask about. Pick every AI you use, and the next pages show how to bring its chats in. Everything stays on this ${HERE}.`} />
               <ul className="ais">
                 {ASK.map((a) => {
                   const on = who.includes(a.id);
@@ -115,8 +119,8 @@ export function Intro() {
         </div>
         <footer>
           {at > 0 ? <button className="line" onClick={() => move(at - 1)}>Back</button> : <button className="quiet" onClick={leave}>Skip</button>}
-          <span className="soft" role="status">{at === 0 ? (open.length ? `How do you use ${open.map((o) => ASK.find((a) => a.id === o)!.name).join(" and ")}?` : "") : s.importing ? `Bringing in ${num(s.importing.done)} of ${num(s.importing.total)}` : s.ownCount ? `${count(s.ownCount)} so far` : `${at} of ${pages.length}`}</span>
-          {page === "last" ? <button className="solid" onClick={() => { leave(); go({ screen: "brain", filter: {} }); }}>Open my brain</button>
+          {(at === 0 && !open.length) || (page === "last" && !s.ownCount && !s.importing) ? <button className="quiet" onClick={sample}>{PHONE && at ? "See a sample" : "Look around a sample"}</button> : <span className="soft" role="status">{at === 0 ? open.length > 1 ? "Say how you use them" : `How do you use ${ASK.find((a) => a.id === open[0])!.name}?` : s.importing ? `Bringing in ${num(s.importing.done)} of ${num(s.importing.total)}` : s.ownCount ? `${count(s.ownCount)} so far` : `${at} of ${pages.length}`}</span>}
+          {page === "last" ? <button className="solid" onClick={() => { setAt(0); leave(); go({ screen: "brain", filter: {} }); }}>Open my brain</button>
             : <button className="solid" disabled={at === 0 && (!who.length || open.length > 0)} onClick={() => move(at + 1)}>Next</button>}
         </footer>
       </div>
@@ -137,7 +141,7 @@ function Paste() {
   const text = usePaste(), [done, setDone] = useState(false);
   return (
     <ol className="steps">
-      <li className={done ? "done" : "now"}><span className="n">1</span><div><b>Copy the settings</b><p>They tell your assistant how to reach Mindspeck on this computer.</p></div><button className={done ? "line" : "solid"} disabled={!text} onClick={() => navigator.clipboard.writeText(text!).then(() => setDone(true), () => fail(new Error("The clipboard is blocked here.")))}>{done ? "Copied" : "Copy settings"}</button></li>
+      <li className={done ? "done" : "now"}><span className="n">1</span><div><b>Copy the settings</b><p>They tell your assistant how to reach Mindspeck on this computer.</p></div><button className={done ? "line" : "solid"} disabled={!text} onClick={() => navigator.clipboard.writeText(text!).then(() => setDone(true), () => fail(new Error("It could not be copied. Click in the window once and try again.")))}>{done ? "Copied" : "Copy settings"}</button></li>
       <li className={done ? "now" : ""}><span className="n">2</span><div><b>Paste them in your assistant</b><p>In Cursor: Settings, then MCP. In Windsurf: Settings, then Cascade, then MCP servers. If there is already something in that file, add only the “mindspeck” part to it.</p></div></li>
       <li><span className="n">3</span><div><b>Start a new chat there</b><p>Your assistant is asked to save each chat here as you talk. If it wants to know whether it may, allow it.</p></div></li>
     </ol>
@@ -158,7 +162,7 @@ function Vaults() {
 }
 
 /** Who answers questions in the chat. Nothing is sent to anyone until one is picked here. */
-function Last({ top }: { top: React.Ref<HTMLHeadingElement> }) {
+function Last({ top, join }: { top: React.Ref<HTMLHeadingElement>; join: () => void }) {
   const s = useApp((a) => a.server)!, found = useApp((a) => a.found);
   const use = (value: string) => void api("setting", { key: "engine", value }).catch(fail);
   const row = (id: string, name: string, text: string, ready: ReactNode) => (
@@ -166,17 +170,17 @@ function Last({ top }: { top: React.Ref<HTMLHeadingElement> }) {
   );
   return <>
     <Head ref={top} title="Who should answer in the chat?" text="Ask things about your own record, and the brain shows the answer. You can change this at any time." />
-    {PHONE && !s.main ? <p className="soft">Connect your computer under More, then Devices, and its Claude or Gemini answers here too. Until then plain commands work, like “show me everything about” a project.</p> : (
+    {PHONE && !s.main?.id ? <div className="callout"><p>Connect your computer, and its Claude or Gemini answers here too. Until then plain commands work, like “show me everything about” a project.</p><button className="line" onClick={join}>Connect your computer</button></div> : (
       <ul className="sources-list">
-        {row("none", "No AI", `Understands plain commands. Nothing leaves this ${HERE}.`, null)}
+        {row("none", "No AI", `Finds and shows things when you ask with plain commands. It can't chat. Nothing leaves this ${HERE}.`, null)}
         {found?.claude && row("claude", "Claude", `${s.claude.in ? "On your own plan." : "Sign in on Claude's own page. Mindspeck never sees your password."} What it reads to answer you is sent to Anthropic.`, !s.claude.in && !PHONE && <SignIn />)}
         {found?.google.agy && row("gemini", "Gemini", `${s.gemini.in ? "On your own Google account." : "Sign in on Google's own page. Mindspeck never sees your password."} What it reads to answer you is sent to Google.`, !s.gemini.in && !PHONE && <SignIn who="gemini" />)}
-        {found?.ollama.map((m) => row(m, engineName(m), `Runs on ${PHONE ? "your" : "this"} computer with Ollama.`, null))}
+        {found?.ollama.map((m) => row(m, localName(m), `Runs on ${PHONE ? "your" : "this"} computer with Ollama.`, null))}
       </ul>
     )}
     {!PHONE && (s.engine === "claude" ? s.claude.in : s.engine === "gemini" && s.gemini.in) && <ul className="sources-list allow">
       <li><div><b>Let assistants read my record</b><p>{engineName(s.engine)} needs this to answer from your notes and chats. It goes for every assistant you connect. Private entries are never given out.</p></div><Switch on={s.reading} label="Let assistants read my record" onChange={(on) => { api("setting", { key: "reading", value: on ? "on" : "off" }).catch(fail); }} /></li>
     </ul>}
-    {!PHONE && found && !found.claude && !found.google.agy && <p className="soft small intro-note">For Claude, install Claude Code. For Gemini, install Antigravity's command line. Either one shows up here once it is on this computer.</p>}
+    {!PHONE && found && !found.claude && !found.google.agy && <p className="soft small intro-note">Mindspeck works without an AI, and you can add one later. To let Claude answer here, this computer needs Claude Code, which is a separate program from the Claude app. It shows up here by itself once it is installed.</p>}
   </>;
 }

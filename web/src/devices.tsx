@@ -9,10 +9,10 @@ const changes = (n: number) => `${count(n, "change waits", "changes wait")} on t
 
 /** One line about where this device stands with the main copy. */
 export const standing = (m: MainState) =>
-  m.now === "syncing" ? (m.part !== null ? `Syncing, ${Math.round(m.part * 100)}%` : "Syncing")
+  m.now === "syncing" ? (m.part === 1 ? "Putting everything in order" : m.part !== null ? `Syncing, ${Math.round(m.part * 100)}%` : "Syncing")
     : m.now === "dropped" ? "It no longer knows this device. Connect it again."
-    : m.now === "away" ? `Can't be reached right now. ${m.waiting ? `${changes(m.waiting)}.` : `Last synced ${when(m.at)}.`}`
-    : m.waiting ? `${changes(m.waiting)}.` : `Up to date, ${when(m.at)}.`;
+    : m.now === "away" ? `Can't be reached right now. ${m.waiting ? `${changes(m.waiting)}.` : m.at ? `Last synced ${when(m.at)}.` : "Not synced yet."}`
+    : m.waiting ? `${changes(m.waiting)}.` : m.why ? m.why : `Up to date, ${when(m.at)}.`;
 export const syncNow = () => api("main/sync", {}).then(() => toast("Up to date")).catch(fail);
 
 /** The six digits, large enough to compare at a glance. */
@@ -131,8 +131,8 @@ export function Devices() {
   return (
     <ul className="sources-list">
       {list.map((d) => <li key={d.id}><div><b>{d.name}</b><p>{d.seen ? `Synced ${when(d.seen)}.` : "Connected."}</p></div>{off(d.id, () => drop(d.id))}</li>)}
-      <li><div><b>Connect a device</b><p>{PHONE ? "Another phone gets everything that is on this one. Mindspeck has to be open here while they sync." : "A phone or a laptop gets everything that is on this computer. They sync over your own Wi-Fi, and nothing goes online."}</p></div><button className={PHONE || list.length ? "line" : "solid"} onClick={() => set({ pairing: "host" })}>Connect</button></li>
-      {!list.length && <li><div><b>Join another device</b><p>{PHONE ? "Your computer or another phone has your notes. They come here over your own Wi-Fi, and nothing goes online." : "Another computer or phone has your notes, and this one should have them too."}</p></div><button className={PHONE ? "solid" : "line"} onClick={() => set({ pairing: "join" })}>Join</button></li>}
+      <li><div><b>Your notes are on this {HERE}</b><p>{PHONE ? "Another phone gets everything that is on this one. Mindspeck has to be open here while they sync." : "A phone or a laptop gets everything that is on this computer. They sync over your own Wi-Fi, and nothing goes online."}</p></div><button className={PHONE || list.length ? "line" : "solid"} onClick={() => set({ pairing: "host" })}>Connect a device</button></li>
+      {!list.length && <li><div><b>Your notes are on another device</b><p>{PHONE ? "They come here from your computer or another phone, over your own Wi-Fi, and nothing goes online." : "They come here from that computer or phone, and both stay in step."}</p></div><button className={PHONE ? "solid" : "line"} onClick={() => set({ pairing: "join" })}>Join another device</button></li>}
     </ul>
   );
 }

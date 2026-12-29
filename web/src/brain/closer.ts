@@ -3,6 +3,7 @@ import { ARMS, BRAIN, HEART, PARTS, RIBS, SKULL, SPINE, opened, shut } from "./a
 import type { Body, V } from "./bodies.ts";
 import type { BodyName } from "../../../shared/look.ts";
 import type { Part } from "./grown.ts";
+import { short } from "../../../shared/homes.ts";
 import { helped, lookCloser } from "./maker.ts";
 import { type Close, close, type Want } from "./work.ts";
 import { fetchScan, ready } from "./scans.ts";
@@ -42,7 +43,9 @@ const EASY: Record<string, number> = { thyroid: 0.7, gallbladder: 0.6, heart: 0.
 /** Taken apart, these are named on the other side: the spine comes out behind the ribs, and beside the legs there is more room. */
 const SWAPS = new Set(["spine", "legs"]), FEET = new Set(["leftfoot", "rightfoot"]);
 /** On a phone there is no room beside the body taken apart, so each name is at its part: across and up, 1 being its edge. Under it unless it says otherwise here. */
-const SPOTS: Record<string, [number, number]> = { brain: [0, 1.1], heart: [0, 1.12], arms: [0, 1.1], thyroid: [0, 1.3], spine: [0, 1.06], skull: [1.75, -0.3], legs: [1.5, -0.35], lungs: [-1.55, -0.85], liver: [-0.75, -1.06], gallbladder: [-2.5, -0.15] };
+const SPOTS: Record<string, [number, number]> = { brain: [0, 1.1], heart: [0, 1.12], arms: [0, 1.1], thyroid: [0, 1.3], spine: [0, 1.06], skull: [1.75, -0.3], legs: [1.5, -0.35], lungs: [-1.35, 1.02], liver: [-1.25, -1.06], gallbladder: [0, -1.1] };
+/** There a project's name has less room at these, in pixels. */
+const NARROW: Record<string, number> = { heart: 66, liver: 60 };
 /** How far above its middle a part is pointed at. The middle of the kidneys is between them and the bladder. */
 const LIFTS: Record<string, number> = { kidneys: 0.27 };
 const HALVES: Record<string, number> = { arms: 0.42, legs: 0.3, lungs: 0.28, kidneys: 0.3, ribs: 0.4, spine: 0 };
@@ -58,7 +61,10 @@ const SIZE = 1.75;
 /** The same for the brain, which is seen from its long side. */
 const SIDE = 1.36;
 
-interface Tag { part: Part; el: HTMLButtonElement; count: HTMLElement; line: SVGPolylineElement; dot: SVGCircleElement; y: number; go: number; goal: number; wait: number; way: string; ax: number; ay: number }
+/** Which way the push of a part goes at this point of it. Both arms are one part. */
+const sideOf = (x: number, both: number) => (both && x < 0 ? -1 : 1);
+
+interface Tag { part: Part; el: HTMLButtonElement; who: HTMLElement; count: HTMLElement; line: SVGPolylineElement; dot: SVGCircleElement; y: number; go: number; goal: number; wait: number; way: string; ax: number; ay: number; wide: number[] | null }
 
 /** One part of the body, seen from close by. A hand turns its palm to you before you get there. */
 export class Closer {
@@ -66,7 +72,9 @@ export class Closer {
   /** The whole body in one piece or taken apart. */
   readonly burst = new Burst();
   /** Where the list of projects begins, from the top. */
-  private low = Infinity; private lookAgain = 0;
+  private low = Infinity; private high = 0; private lookAgain = 0;
+  /** The tab that opens the chat, at the right edge: how wide it is, and from where to where it reaches. */
+  private tab = [0, 0, 0]; private lookOver = 0;
   /** How far in, and how far a hand has turned. Both go from 0 to 1 at an even pace. */
   near = 0; turn = 0; hot: number | null = null;
   private detail: THREE.Points; private core: THREE.Mesh; private names = document.createElement("div"); private svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"); private tags: Tag[] = []; private shown = 0;
@@ -82,21 +90,23 @@ export class Closer {
   }
   dispose() { this.names.remove(); for (const o of [this.detail, this.core]) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); } }
 
-  /** The names around the whole body, with a thin line from each to its part. */
-  label(parts: Part[], counts: Map<number, number>) {
+  /** Parts whose names are marked from elsewhere, such as the list of projects. */
+  named = new Set<number>();
+  /** The names around the whole body, with a thin line from each to its part. An organ also says which project lives in it. */
+  label(parts: Part[], counts: Map<number, number>, lives = new Map<number, string>()) {
     this.burst.settleIn(parts);
     if (this.tags.map((t) => t.part.key).join() !== parts.map((p) => p.key).join()) {
       this.tags.forEach((t) => { t.el.remove(); t.line.remove(); t.dot.remove(); });
       this.tags = parts.map((part) => {
-        const el = document.createElement("button"), count = document.createElement("i"), line = document.createElementNS("http://www.w3.org/2000/svg", "polyline"), dot = document.createElementNS("http://www.w3.org/2000/svg", "circle");
-        el.append(part.name, count); el.type = "button"; dot.setAttribute("r", "2.5");
-        const tag: Tag = { part, el, count, line, dot, y: NaN, go: 1, goal: 1, wait: 0, way: "", ax: 0, ay: 0 };
+        const el = document.createElement("button"), who = document.createElement("b"), count = document.createElement("i"), line = document.createElementNS("http://www.w3.org/2000/svg", "polyline"), dot = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+        el.append(part.name, who, count); if (NARROW[part.key]) who.style.setProperty("--most", `${NARROW[part.key]}px`); el.type = "button"; dot.setAttribute("r", "2.5");
+        const tag: Tag = { part, el, who, count, line, dot, y: NaN, go: 1, goal: 1, wait: 0, way: "", ax: 0, ay: 0, wide: null };
         el.onclick = () => this.pick(tag.part); el.onpointerenter = () => { this.hot = part.zone; this.held = true; }; el.onpointerleave = () => { this.hot = null; this.held = false; };
         this.names.append(el); this.svg.append(line, dot);
         return tag;
       });
     }
-    this.tags.forEach((t, i) => { t.part = parts[i]; t.count.textContent = (counts.get(parts[i].zone) ?? 0).toLocaleString("en"); });
+    this.tags.forEach((t, i) => { t.part = parts[i]; t.who.textContent = short(lives.get(parts[i].zone) ?? ""); t.count.textContent = (counts.get(parts[i].zone) ?? 0).toLocaleString("en"); t.wide = null; t.way = ""; });
   }
   /** Whether the pointer is on a name. Then the body under it doesn't count. */
   held = false;
@@ -264,7 +274,7 @@ export class Closer {
     this.shown = Math.max(0, Math.min(1, this.shown + (on ? dt * 2.5 : -dt * 6)));
     const seen = this.shown > 0.01; this.names.style.visibility = seen ? "visible" : "hidden"; this.names.style.opacity = String(ease(this.shown)); this.names.classList.toggle("away", !on);
     if (!seen || !this.tags.length) return;
-    this.names.classList.toggle("tight", w >= 560 && free < TIGHT); this.names.classList.toggle("at-parts", small && this.burst.on);
+    this.names.classList.toggle("tight", w >= 560 && free < TIGHT); this.names.classList.toggle("at-parts", small && this.burst.on); this.names.classList.toggle("apart", this.burst.on);
     const v = new THREE.Vector3(), spot = (x: number, y: number, z: number) => { v.set(x, y, z).applyMatrix4(rig.matrixWorld).project(cam); return [(v.x + 1) * w / 2, (1 - v.y) * h / 2]; };
     const [cx, cy] = spot(0, 0, 0), unit = Math.max(1, Math.abs(spot(0, 1, 0)[1] - cy)), half = unit * wide / 2, tight = !small && free < TIGHT, gap = small || tight ? 21 : 27, out = half + (small ? 14 : tight ? Math.max(12, Math.min(58, free / 2 - half - BESIDE)) : 58 - 22 * this.burst.room), first = this.shown <= dt * 2.5 + 1e-6;
     // Past the side view the names change places, one after the other. A little further than halfway, so they never go back and forth.
@@ -275,26 +285,41 @@ export class Closer {
       t.goal = goal; if (t.wait > 0) t.wait -= dt; else t.go += Math.max(-dt * 3.4, Math.min(dt * 3.4, goal - t.go));
     });
     // Taken apart, the body reaches over the list of projects. The names beside it stay above that.
-    if (this.burst.clock > 0 && !small) { if ((this.lookAgain -= dt) < 0) { this.lookAgain = 0.4; const key = this.names.parentElement?.querySelector<HTMLElement>(".key"), r = key?.getBoundingClientRect(); this.low = r && r.width ? r.top - this.names.getBoundingClientRect().top : Infinity; } } else { this.low = Infinity; this.lookAgain = 0; }
+    if (this.burst.clock > 0 && !small) { if ((this.lookAgain -= dt) < 0) { this.lookAgain = 0.4; const key = this.names.parentElement?.querySelector<HTMLElement>(".key"), r = key?.getBoundingClientRect(), top = this.names.getBoundingClientRect().top; this.low = r && r.width ? r.top - top : Infinity; this.high = (document.querySelector(".stage .heading")?.getBoundingClientRect().bottom ?? top) - top + 10; } } else { this.low = Infinity; this.lookAgain = 0; }
+    if (!small && (this.lookOver -= dt) < 0) { this.lookOver = 0.4; const r = document.querySelector(".chat-tab")?.getBoundingClientRect(), at = this.names.getBoundingClientRect(); this.tab = r?.width ? [Math.max(0, at.right - r.left + 2), r.top - at.top - 13, r.bottom - at.top + 13] : [0, 0, 0]; }
     for (const goal of [1, -1]) {
       const list = this.tags.filter((t) => t.goal === goal).map((t) => { const p = t.part, side = (RIGHT.has(p.key) ? 1 : -1) * p.wide * (HALVES[p.key] ?? 0), w = p.twist, up = p.tall * (LIFTS[p.key] ?? 0), m = w ? shut(p.mid, w) : p.mid, o = this.burst.of(p.zone, m[0] + side, m[1] + up, m[2]), [x, y] = spot(m[0] + side + o[0], m[1] + up + o[1], m[2] + o[2]);
-        if (small && this.burst.room > 0) { const [a, b] = SPOTS[p.key] ?? [0, -1.06], q = this.burst.of(p.zone, m[0], m[1], m[2]), broad = p.key === "legs" || p.key === "skull" ? 0.36 : p.wide / 2, [ax, ay] = spot(m[0] + (p.key === "arms" ? side : 0) + (p.key === "arms" ? this.burst.of(p.zone, 1, m[1], m[2])[0] : q[0]) + a * broad, m[1] + q[1] + (b * p.tall) / 2, m[2] + q[2]); t.ax = ax; t.ay = ay - Math.sign(b) * (Math.abs(b) > 1 ? 7 : 0); }
-        return { t, x, y, to: y }; }).sort((a, b) => a.y - b.y);
+        if (small && this.burst.room > 0) { const [a, b] = SPOTS[p.key] ?? [0, -1.06], q = this.burst.of(p.zone, m[0], m[1], m[2]), broad = p.key === "legs" || p.key === "skull" ? 0.36 : p.wide / 2, [ax, ay] = spot(m[0] + (p.key === "arms" ? side : 0) + (p.key === "arms" ? this.burst.of(p.zone, 1, m[1], m[2])[0] : q[0]) + a * broad, m[1] + q[1] + (b * p.tall) / 2, m[2] + q[2]); t.ax = ax; t.ay = ay - Math.sign(b) * (Math.abs(b) > 1 ? (t.who.textContent ? 13 : 7) : 0); }
+        // In a hand a part has left its row. The name keeps its place among the others for when it comes back, and goes along by as much as the part does.
+        const g = this.burst.pulled[p.zone]; if (!g) return { t, x, y, to: y, gx: 0, gy: 0 };
+        const q = this.burst.now[p.zone], left = sideOf(m[0] + side, q.w), ax = m[0] + side + left * q.x, ay = m[1] + up + q.y, az = m[2] + q.z, a = spot(ax, ay, az), b = spot(ax - left * g[0], ay - g[1], az - g[2]);
+        return { t, x, y, to: b[1], gx: a[0] - b[0], gy: a[1] - b[1] }; }).sort((a, b) => a.to - b.to);
       // Names that would touch push each other apart evenly.
       for (let r = 0; r < 60; r++) { let moved = 0; for (let i = 1; i < list.length; i++) { const less = gap - (list[i].to - list[i - 1].to); if (less > 0.05) { list[i].to += less / 2; list[i - 1].to -= less / 2; moved++; } } if (!moved) break; }
       const over = list.length ? Math.min(0, h - 20 - list[list.length - 1].to) : 0;
-      if (goal < 0) for (let i = list.length - 1, cap = this.low - 16; i >= 0; i--) if (!FEET.has(list[i].t.part.key)) { list[i].to = Math.min(list[i].to, cap); cap = list[i].to - gap; }
+      // In a low window they stand closer together, so the topmost doesn't end up in the heading.
+      if (goal < 0) for (let i = list.length - 1, cap = this.low - 16, near = Math.max(16, Math.min(gap, (cap - this.high) / Math.max(1, list.filter((q) => !FEET.has(q.t.part.key)).length - 1))); i >= 0; i--) if (!FEET.has(list[i].t.part.key)) { list[i].to = Math.min(list[i].to, cap); cap = list[i].to - near; }
       // While the parts fly about, their names step aside.
       const lull = 1 - ease(this.burst.wild);
-      for (const { t, x, y, to } of list) {
+      for (const { t, x, y, to, gx, gy } of list) {
         // Kept as a height on the body, so a name goes along at once when the body is moved or zoomed.
         const at = (to + over - cy) / unit; t.y = Number.isNaN(t.y) || first ? at : t.y + (at - t.y) * Math.min(1, dt * 8);
-        const s = ease((t.go + 1) / 2) * 2 - 1, ex = cx + out * s * (FEET.has(t.part.key) ? 1 - 0.62 * this.burst.room : 1), ny = cy + t.y * unit, near = small ? this.burst.room : 0, px = ex + (t.ax - ex) * near, py = ny + (t.ay - ny) * near, hot = this.hot === t.part.zone, seen = Math.max(near, ease((Math.abs(s) - 0.35) / 0.6)) * lull, way = `${px.toFixed(1)} ${py.toFixed(1)} ${x.toFixed(1)} ${y.toFixed(1)} ${hot} ${seen.toFixed(2)}`;
+        const s = ease((t.go + 1) / 2) * 2 - 1, ex0 = cx + out * s * (FEET.has(t.part.key) ? 1 - 0.62 * this.burst.room : 1), ny0 = cy + t.y * unit, near = small ? this.burst.room : 0, px0 = ex0 + (t.ax - ex0) * near, py0 = ny0 + (t.ay - ny0) * near, hot = this.hot === t.part.zone || this.named.has(t.part.zone), seen = Math.max(near, ease((Math.abs(s) - 0.35) / 0.6)) * lull, side = s > 0 && py0 > this.tab[1] && py0 < this.tab[2] ? this.tab[0] : 0;
+        let px = px0, py = py0, ex = ex0, ny = ny0; const gone = !!(gx || gy);
+        if (gone) {
+          // Whole and in the window, however far the part is pulled.
+          const W = t.el.offsetWidth, lean = ((s - 1) * 0.5 * (1 - near) - 0.5 * near) * W, l = px0 + lean - gx * near, go = (v: number, by: number, low: number, high: number) => Math.max(Math.min(v, low), Math.min(Math.max(v, high), v + by));
+          px = go(l, gx, 8, w - W - 8) - lean; py = go(py0 - gy * near, gy, 16, h - 16); ex += px - px0; ny += py - py0;
+        }
+        const way = `${side} ${px.toFixed(1)} ${py.toFixed(1)} ${x.toFixed(1)} ${y.toFixed(1)} ${hot} ${gone} ${seen.toFixed(2)}`;
         if (way === t.way) continue; t.way = way;
         t.el.style.transform = `translate(${px.toFixed(1)}px, ${py.toFixed(1)}px) translate(${((s - 1) * 50 * (1 - near) - 50 * near).toFixed(1)}%, -50%)`;
-        t.el.style.opacity = seen.toFixed(2); t.line.style.strokeOpacity = t.dot.style.fillOpacity = (seen * Math.max(0, 1 - near * 2.5)).toFixed(2); t.el.style.pointerEvents = seen < 0.5 ? "none" : "";
-        t.el.classList.toggle("hot", hot); t.line.classList.toggle("hot", hot); t.dot.classList.toggle("hot", hot);
-        const bend = ex - s * (small ? 6 : 22);
+        t.el.style.opacity = seen.toFixed(2); t.line.style.strokeOpacity = t.dot.style.fillOpacity = (seen * Math.max(0, 1 - near * 2.5)).toFixed(2); t.el.style.pointerEvents = seen < 0.5 || gone ? "none" : "";
+        // The project gets the room there is up to the edge of the picture. When it is little, the number makes way.
+        if (!t.wide) { const r = document.createRange(); r.selectNode(t.el.firstChild!); t.wide = [r.getBoundingClientRect().width + 15, t.who.textContent ? t.who.scrollWidth + 8 : 0, t.count.textContent!.length * 8 + 8]; }
+        const [name, who, many] = t.wide, room = s < 0 ? px0 : w - px0 - side, brief = who > 0 && name + who + many > room; t.el.classList.toggle("brief", brief); t.el.classList.toggle("fits", who > 0 && this.burst.on && name + who <= room); t.who.style.setProperty("--fit", `${brief ? Math.max(0, Math.min(who, Math.floor(room - name - 7))) : who}px`);
+        t.el.classList.toggle("gone", gone); t.el.classList.toggle("hot", hot); t.line.classList.toggle("hot", hot); t.dot.classList.toggle("hot", hot);
+        let bend = ex - s * (small ? 6 : 22); if (gone) bend = s > 0 ? Math.min(ex, Math.max(bend, x)) : Math.max(ex, Math.min(bend, x));
         t.line.setAttribute("points", `${ex.toFixed(1)},${ny.toFixed(1)} ${bend.toFixed(1)},${ny.toFixed(1)} ${x.toFixed(1)},${y.toFixed(1)}`); t.dot.setAttribute("cx", x.toFixed(1)); t.dot.setAttribute("cy", y.toFixed(1));
       }
     }

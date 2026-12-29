@@ -23,6 +23,12 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+      # Files of one version in the release of another would be offered to everybody.
+      - name: Check that the release belongs to this version
+        if: ${{ inputs.release != '' }}
+        run: test "$TAG" = "v$(node -p 'require("./package.json").version')" || { echo "This is not the version of release $TAG."; exit 1; }
+        env:
+          TAG: ${{ inputs.release }}
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: npm }
       - run: npm ci
@@ -48,7 +54,10 @@ jobs:
             release/window*.png
       - name: Add the files to the release
         if: ${{ success() && inputs.release != '' && matrix.os == 'macos-latest' }}
-        run: gh release upload "$TAG" release/Mindspeck-mac-*.dmg release/Mindspeck-mac-*.zip release/latest-mac-*.json --clobber
+        # The lists go last, so nobody is told about a file that isn't there yet.
+        run: |
+          gh release upload "$TAG" release/Mindspeck-mac-*.dmg release/Mindspeck-mac-*.zip --clobber
+          gh release upload "$TAG" release/latest-mac-*.json --clobber
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.release }}

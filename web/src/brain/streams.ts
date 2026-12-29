@@ -10,7 +10,7 @@ const WAYS = 120;
 
 /** Rows of dots along the connections, with a slow one on its way now and then, and tunnels in the trunk that signals shoot through. */
 export interface Streams {
-  /** KNOTS places for every way, four numbers each. The last one is 1 for a tunnel. */
+  /** KNOTS places for every way, four numbers each. The last one is how wide the trunk is there, and 0 outside it. */
   ways: Float32Array;
   /** The way, where on it the dot sits, and how often a signal comes by in a round. Zero for a dot that nothing passes. */
   dots: Float32Array; seed: Float32Array;
@@ -36,7 +36,15 @@ export function ranks(pairs: ArrayLike<number>, long: Float32Array, folder: Arra
 /** Which of these places lie in the trunk, and how far down it each of them is. */
 export function within(at: ArrayLike<number>, count: number, trunk: Float32Array): { e: number; t: number }[] {
   const n = trunk.length / 4, out: { e: number; t: number }[] = [];
-  for (let e = 0; e < count; e++) for (let k = 0; k < n; k++) if (Math.hypot(at[e * 3] - trunk[k * 4], at[e * 3 + 1] - trunk[k * 4 + 1], at[e * 3 + 2] - trunk[k * 4 + 2]) < trunk[k * 4 + 3] * 1.35) { out.push({ e, t: k / (n - 1) }); break; }
+  // Down at the tip, where it hardly has a width, what lies close still belongs to it.
+  let least = 0; for (let k = 0; k < n; k++) least = Math.max(least, trunk[k * 4 + 3] * 0.35);
+  // Most places are nowhere near it, so a box around it sorts them out first.
+  const far = Float64Array.from({ length: n }, (_, k) => Math.max(least, trunk[k * 4 + 3]) * 1.35), lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  for (let k = 0; k < n; k++) for (let c = 0; c < 3; c++) { lo[c] = Math.min(lo[c], trunk[k * 4 + c] - far[k]); hi[c] = Math.max(hi[c], trunk[k * 4 + c] + far[k]); }
+  for (let e = 0; e < count; e++) {
+    const x = at[e * 3], y = at[e * 3 + 1], z = at[e * 3 + 2]; if (x < lo[0] || x > hi[0] || y < lo[1] || y > hi[1] || z < lo[2] || z > hi[2]) continue;
+    for (let k = 0; k < n; k++) if ((x - trunk[k * 4]) ** 2 + (y - trunk[k * 4 + 1]) ** 2 + (z - trunk[k * 4 + 2]) ** 2 < far[k] ** 2) { out.push({ e, t: k / (n - 1) }); break; }
+  }
   return out;
 }
 
@@ -62,7 +70,7 @@ export function hubs(at: ArrayLike<number>, topics: number[][]): number[] {
 /** `trunk` is the stem or the spine from top to bottom: a place and how wide it is there. `many` is about how many dots there may be. The last `fans` pairs run from the middle of a topic to one of its entries. */
 export function streams(at: ArrayLike<number>, pairs: ArrayLike<number>, made: Bolts, rank: ArrayLike<number>, trunk: Float32Array | undefined, count: number, many: number, growing = false, straight = false, rim?: ArrayLike<number>, fans = 0): Streams {
   // A small record has room for little traffic: its own dots should stay the ones you see.
-  if (growing) many = Math.min(many, 900 + count * 13);
+  if (growing || straight) many = Math.min(many, 900 + count * 13);
   const rnd = random(41), knots: number[] = [], owners: number[] = [], long: number[] = [];
   const m = made.from.length > 1 ? made.from[1] - made.from[0] : 0;
   // Going straight, the way from low in the stem up into the brain leads through the air.
@@ -87,10 +95,10 @@ export function streams(at: ArrayLike<number>, pairs: ArrayLike<number>, made: B
     const near = within(at, count, trunk);
     near.sort((a, b) => a.t - b.t); inside.push(...near.map((x) => x.e));
     const beside = (t: number) => { if (!near.length) return Math.floor(rnd() * count); let k = near.findIndex((x) => x.t >= t); if (k < 0) k = near.length - 1; return near[Math.max(0, Math.min(near.length - 1, k + Math.floor((rnd() - 0.5) * 6)))].e; };
-    const ways = growing ? Math.round(WAYS * Math.min(1, 0.08 + near.length / 160)) : WAYS;
+    const ways = growing || straight ? Math.round(WAYS * Math.min(1, 0.08 + (straight ? count / 1500 : near.length / 160))) : WAYS;
     for (let j = 0; j < ways; j++) {
       // Where the trunk runs out into a tip there is no room to go round.
-      if (place((j + 1) / ways, 0, 0)[3] < thick * 0.35) break;
+      if (place((j + 1) / ways, 0, 0)[3] < thick * 0.15) break;
       const kind = rnd(), t0 = (j + rnd()) / ways, a0 = rnd() * Math.PI * 2, hand = rnd() < 0.5 ? -1 : 1, lean = 0.02 + 0.05 * rnd(), off = rnd() * 6.28, r0 = 0.62 + 0.36 * rnd();
       const turns = 1 + rnd(), fall = kind < 0.5 ? 0.02 + 0.08 * rnd() : 0.3 + 0.5 * rnd(), from = kind < 0.5 ? t0 * (1 - fall) : t0 * (1 - fall) * 0.8, pts: number[][] = [];
       for (let k = 0; k < KNOTS; k++) {
@@ -102,7 +110,7 @@ export function streams(at: ArrayLike<number>, pairs: ArrayLike<number>, made: B
       }
       let all = 0; for (let k = 1; k < KNOTS; k++) all += Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1], pts[k][2] - pts[k - 1][2]);
       if (rnd() < 0.4) pts.reverse();
-      for (const q of pts) knots.push(q[0], q[1], q[2], 1);
+      for (const q of pts) knots.push(q[0], q[1], q[2], q[3]);
       const e = beside(t0); owners.push(e, e); long.push(all); wide.push(pts[KNOTS >> 1][3]);
     }
   }

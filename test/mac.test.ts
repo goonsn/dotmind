@@ -4,11 +4,13 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { SWAP, bundleOf } from "../app/mac.ts";
+import { SWAP, bundleOf, placeOf } from "../app/mac.ts";
 import { readLatest } from "../shared/release.ts";
 
 test("the app is found from a program inside it", () => {
   assert.equal(bundleOf("/Applications/Mindspeck.app/Contents/MacOS/Mindspeck"), "/Applications/Mindspeck.app"); assert.equal(bundleOf("/usr/local/bin/node"), null);
+  // Said before anything is downloaded.
+  for (const at of ["/private/var/AppTranslocation/x/Mindspeck.app/Contents/MacOS/Mindspeck", "/usr/local/bin/node", "/nowhere/Mindspeck.app/Contents/MacOS/Mindspeck"]) assert.throws(() => placeOf(at), /Applications folder/);
 });
 test("a Mac only takes a zip", () => {
   const l = { version: "1.7.2", file: "Mindspeck-mac-arm64.zip", size: 9, sha512: "a".repeat(128), news: [] };

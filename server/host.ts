@@ -10,7 +10,7 @@ type Tell = (type: string, data: unknown) => void;
 interface Device { id: string; name: string; secret: string; since: number; seen: number }
 /** One connection an AI works on for another device, which asks now and then whether it is done. */
 interface Job { id: number; key: string; over: boolean; error?: string; waiting: (() => void) | null; stop(): void }
-interface Live { job?: Job; keys: Keys; seat: Core; sessions: Map<string, Set<number>>; events: { n: number; type: string; data: unknown }[]; count: number; waiting: (() => void) | null; chatting: boolean }
+interface Live { job?: Job; keys: Keys; seat: Core; sessions: Map<string, Set<number>>; events: { n: number; type: string; data: unknown }[]; count: number; waiting: (() => void) | null; chatting: boolean; reading: number; met: Set<string> }
 interface Try { sid: string; id: string; name: string; own: Half; other: Uint8Array<ArrayBuffer>; number?: string; secret?: string; answer?: boolean }
 /** One question from the network, and how to answer it. */
 export interface Knock { path: string; /** It carries the mark that a web page can't send. */ known: boolean; read(max: number): Promise<Uint8Array>; gone(run: () => void): void }
@@ -42,7 +42,7 @@ interface Options {
 const WAIT = 180_000;
 /** Old changes can hold a lot, and only the newest are ever taken back. */
 const CHANGES = 300;
-const SETTINGS = ["groups", "spaces", "look", "sight", "next"];
+const SETTINGS = ["groups", "homes", "spaces", "look", "sight", "next", "imports"];
 
 export class Host {
   private o: Options;
@@ -97,7 +97,6 @@ export class Host {
     if (yes) {
       this.live.delete(t.id);
       this.kept.devices = [...this.kept.devices.filter((p) => p.id !== t.id), { id: t.id, name: t.name, secret: t.secret, since: Date.now(), seen: 0 }];
-      this.o.mine.setSetting(`phone:${t.id}`, "");
       this.save();
       this.open = Date.now() + 20_000;
     } else { this.open = 0; this.failed = "The numbers were different, so nothing was connected. Try again."; }
@@ -111,7 +110,6 @@ export class Host {
     this.kept.devices = this.kept.devices.filter((p) => p.id !== id);
     this.live.delete(id);
     this.save();
-    this.o.mine.run("DELETE FROM settings WHERE key = ?", `phone:${id}`);
     this.rest();
     this.o.state();
     return this.state();
@@ -135,13 +133,21 @@ export class Host {
   private async answer(k: Knock): Promise<Answer> {
     const id = k.known && k.path.match(/^\/box\/([0-9a-f]{32})$/)?.[1], p = id && this.kept.devices.find((d) => d.id === id);
     if (!p && !(k.known && k.path === "/pair" && (this.pairing() || this.trying))) return { status: 404 };
-    const bytes = new Uint8Array(await k.read(p ? 48_000_000 : 4_000));
-    if (!p) { try { return { status: 200, json: await this.greet(JSON.parse(new TextDecoder().decode(bytes))) }; } catch (e) { return { status: 200, json: { error: (e as Error).message } }; } }
-    const live = await this.wake(p);
+    // Anybody on the Wi-Fi can knock, and only the words inside tell who it is. So only a few are heard at once.
+    const known = p && await this.wake(p);
+    if (known && known.reading >= 4) return { status: 503 };
+    if (known) known.reading++;
+    let bytes: Uint8Array<ArrayBuffer>;
+    try { bytes = new Uint8Array(await k.read(p ? 48_000_000 : 4_000)); } finally { if (known) known.reading--; }
+    if (!p || !known) { try { return { status: 200, json: await this.greet(JSON.parse(new TextDecoder().decode(bytes))) }; } catch (e) { return { status: 200, json: { error: (e as Error).message } }; } }
+    const live = known;
     let q: any;
     try { q = await unlock(live.keys.up, p.id, bytes); } catch { return { status: 403 }; }
     const reply = async (d: object): Promise<Answer> => ({ status: 200, bytes: await lock(live.keys.down, p.id, { ...d, r: q.r }) });
     if (q.path === "hello") {
+      if (live.met.has(q.r)) return { status: 403 };
+      live.met.add(q.r);
+      if (live.met.size > 500) live.met.delete(live.met.values().next().value!);
       const s = hex(random(12));
       live.sessions.set(s, new Set());
       for (const old of live.sessions.keys()) if (live.sessions.size > 4) live.sessions.delete(old);
@@ -185,7 +191,7 @@ export class Host {
     if (now) return now;
     // Two messages at once must not make two of them.
     const making = this.waking.get(p.id) ?? (async () => {
-      const live: Live = { keys: await keysOf(p.secret), sessions: new Map(), events: [], count: 0, waiting: null, chatting: false, seat: null! };
+      const live: Live = { keys: await keysOf(p.secret), sessions: new Map(), events: [], count: 0, waiting: null, chatting: false, reading: 0, met: new Set(), seat: null! };
       const { mine } = this.o;
       live.seat = core({
         store: () => mine, mine, wear: (look, sight) => this.push(live, "wear", { look, sight }),
@@ -262,7 +268,8 @@ export class Host {
       return { over: job.over, key: job.key, error: job.error };
     }
     if (path === "next/stop") { live.job?.stop(); return {}; }
-    if (path === "bye") { setTimeout(() => this.drop(p.id), 300); return {}; }
+    // It may have joined again by then. Only the pairing that said goodbye ends.
+    if (path === "bye") { setTimeout(() => { if (this.kept.devices.includes(p)) this.drop(p.id); }, 300); return {}; }
     throw new Error(`${this.o.name} has an older Mindspeck. Update it first.`);
   }
 
@@ -272,48 +279,63 @@ export class Host {
     const cols = TABLES[table];
     return this.o.mine.all(`SELECT ${cols.map((c) => `"${c}"`).join(", ")} FROM ${table} WHERE ${cols[0]} BETWEEN ? AND ? ORDER BY ${cols[0]}`, at * BLOCK, at * BLOCK + BLOCK - 1).map((r) => cols.map((c) => r[c]));
   }
+  /** Which record this is. Another device that knew an older or a different one sends over what it has before it takes anything away. */
+  private record(): string {
+    const { mine } = this.o;
+    if (!mine.setting("record")) mine.setSetting("record", hex(random(12)));
+    return mine.setting("record");
+  }
   private last: { rev: number; sheet: Sheet } | null = null;
   /** A short sum of every block, so another device can tell which ones it is missing. */
   private sheet(): Sheet {
-    const { mine } = this.o;
+    const { mine } = this.o, record = this.record();
     if (this.last?.rev === mine.rev) return this.last.sheet;
     const blocks: Sheet["blocks"] = {}, rev = mine.rev;
     for (const [table, [key]] of Object.entries(TABLES)) {
       const from = table === "changes" ? Math.floor(Math.max(0, (mine.get("SELECT MAX(id) n FROM changes")?.n ?? 0) - CHANGES) / BLOCK) : 0;
       blocks[table] = mine.all(`SELECT DISTINCT ${key} / ${BLOCK} b FROM ${table} WHERE ${key} >= ? ORDER BY b`, from * BLOCK).map(({ b }) => [b, sum(JSON.stringify(this.rows(table, b)))]);
     }
-    const sheet = { rev: `${this.boot}.${rev}`, blocks, settings: Object.fromEntries(SETTINGS.map((k) => [k, mine.setting(k, "")])) };
+    const sheet = { rev: `${this.boot}.${rev}`, record, blocks, settings: Object.fromEntries(SETTINGS.map((k) => [k, mine.setting(k, "")])) };
     this.last = { rev, sheet };
     return sheet;
   }
 
   /** Does here what was done on the other device, once and in the same order. */
-  private take(p: Device, live: Live, a: { ops: Op[]; acked: number }): { done: Done[] } {
+  private take(p: Device, live: Live, a: { ops: Op[]; acked: number; now?: number; record?: string }): { done: Done[]; other?: boolean } {
+    if (a.record && a.record !== this.record()) return { done: [], other: true };
     const { mine } = this.o, key = `phone:${p.id}`;
-    let was: { seq: number; done: Done[] } = { seq: 0, done: [] };
+    let was: { seq: number; done: Done[]; acked?: number } = { seq: 0, done: [] };
     try { was = { ...was, ...JSON.parse(mine.setting(key, "") || "{}") }; } catch { /* a new device */ }
+    // An older Mindspeck counts from one again after it joined anew. Newer ones count with the clock and never go back.
+    if (a.acked < 1e12 && a.acked < (was.acked ?? (was.done.length ? was.done[0].seq - 1 : was.seq))) was = { seq: 0, done: [] };
+    was.acked = a.acked;
     was.done = was.done.filter((d) => d.seq > a.acked);
+    // A clock that is off would put everything on the wrong day.
+    const late = a.now && Math.abs(Date.now() - a.now) > 120_000 ? Date.now() - a.now : 0;
     const rev = mine.rev;
     const map = new Map<number, number>(), out: Done[] = [];
     const note = (op: Op, d: Done) => { out.push(d); for (const [from, to] of d.pairs ?? pairUp(op.made, d.made)) map.set(from, to); };
     for (const op of a.ops) {
       const old = op.seq <= was.seq && was.done.find((d) => d.seq === op.seq);
       if (op.seq <= was.seq) { note(op, old || { seq: op.seq, made: [] }); continue; }
-      const made: Done["made"] = [], keep = (d: Done) => { const next = { seq: op.seq, done: [...was.done, d] }; mine.setSetting(key, JSON.stringify(next)); was = next; note(op, d); };
+      const made: Done["made"] = [], keep = (d: Done) => { const next = { ...was, seq: op.seq, done: [...was.done, d] }; mine.setSetting(key, JSON.stringify(next)); return () => { was = next; note(op, d); }; };
       try {
         const b = rename(op.body, (id) => map.get(id), op.path === "rows");
-        mine.tx(() => {
+        // A disk can still turn out to be full at the very end. Only what is really written counts as done.
+        const written = mine.tx(() => {
           mine.made = (t, id) => { made.push([t, id]); };
-          const pairs = asOf(Math.min(op.at, Date.now()), () => redo(live.seat, mine, op.path, b, p.name));
+          const pairs = asOf(Math.min(op.at + late, Date.now()), () => redo(live.seat, mine, op.path, b, p.name));
           mine.made = () => {};
-          keep(pairs ? { seq: op.seq, made: [], pairs } : { seq: op.seq, made });
+          return keep(pairs ? { seq: op.seq, made: [], pairs } : { seq: op.seq, made });
         });
+        written();
       } catch (e) {
         mine.made = () => {};
         const error = (e as Error).message;
         // Whole rows are never given up on. They wait on the other device until they fit.
-        if (op.path === "rows") { out.push({ seq: op.seq, made: [], error, stop: true }); break; }
-        keep({ seq: op.seq, made: [], error });
+        // Neither is any change while the trouble is this computer's disk and not the change. A message can hold a note's title, so only its start tells.
+        if (op.path === "rows" || /^(?:your disk is full|database or disk is full|database is (?:locked|busy)|disk I\/O|attempt to write a readonly database)/i.test(error)) { out.push({ seq: op.seq, made: [], error, stop: true }); break; }
+        keep({ seq: op.seq, made: [], error })();
       }
     }
     if (mine.rev !== rev) this.o.changed();

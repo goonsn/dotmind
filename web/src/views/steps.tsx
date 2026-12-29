@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useState } from "react";
-import { api, count, day, fail, refresh, toast, useApp } from "../store.ts";
+import { api, day, refresh, useApp } from "../store.ts";
 import { PHONE } from "../device.ts";
+import { type Came, type Lost, lostOf, tell } from "./files.tsx";
 
 export interface Waiting { exports: { path: string; name: string; at: number; from: "claude" | "chatgpt" | "gemini" }[]; links: { name: string; url: string }[]; chats: number; projects: number; words: number; claude: number; chatgpt: number; gemini: number }
 
@@ -13,12 +14,10 @@ export function useWaiting(again: unknown) {
   return { w, look };
 }
 export async function importAll(files: Waiting["exports"]) {
-  try {
-    let kept = 0;
-    for (const f of files) kept += (await api<{ kept: number }>("export", { path: f.path })).kept;
-    toast(kept ? `${count(kept)} came in` : "Everything in there was already in your record.");
-    await refresh();
-  } catch (e) { fail(e as Error); }
+  const came: Came[] = [], lost: Lost[] = [];
+  for (const f of files) try { came.push(await api<Came>("export", { path: f.path })); } catch (e) { lost.push(lostOf(f.name, e)); }
+  tell(came, lost);
+  await refresh();
 }
 
 export function Step({ n, at, done, title, text, right, below }: { n: number; at: number; done: boolean; title: string; text: ReactNode; right?: ReactNode; below?: ReactNode }) {

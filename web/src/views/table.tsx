@@ -6,14 +6,13 @@ import * as flight from "../flight.ts";
 import { FolderKey } from "../folder-key.tsx";
 import { shade } from "../theme.ts";
 import { Heading } from "../stage.tsx";
-import { closeTable, count, go, num, open, useApp, useShown } from "../store.ts";
-import { Dot, PeekTip, Tip, useSize } from "../ui.tsx";
+import { PHONE } from "../device.ts";
+import { closeTable, count, filterBy, go, isFiltered, num, open, useApp, useShown } from "../store.ts";
+import { Dot, PeekTip, Tip, useSize, Together } from "../ui.tsx";
 
 const DIMS: [Dim, string][] = [["folder", "Projects"], ["month", "Months"], ["week", "Weeks"], ["weekday", "Weekdays"], ["hour", "Hours"], ["source", "Sources"], ["speaker", "Speakers"], ["tag", "Tags"]];
 const name = (d: Dim) => DIMS.find((x) => x[0] === d)![1];
 const FORMS: [Form, string][] = [["dots", "Dots"], ["heat", "Heat"], ["bars", "Bars"], ["numbers", "Numbers"]];
-const HEAT = [26, 26, 26]; // from
-const HOT = [255, 255, 255]; // to
 
 const out = (u: number) => 1 - (1 - Math.max(0, Math.min(1, u))) ** 3;
 
@@ -25,13 +24,13 @@ export function TableView({ arriving, landed }: { arriving: boolean; landed: () 
   const [box, size] = useSize<HTMLDivElement>();
   const [frame, room] = useSize<HTMLDivElement>();
   const canvas = useRef<HTMLCanvasElement>(null);
-  const [hover, setHover] = useState<{ r: number; c: number; id: number | null; x: number; y: number } | null>(null);
+  const [hover, setHover] = useState<{ r: number; c: number; id: number | null; x: number; y: number; /** Reached with the arrow keys. */ keyed?: boolean } | null>(null);
   const change = (p: Partial<TableSpec>) => go({ table: { ...spec, ...p } });
   // The colours are the ones the brain shows at this moment, as they are in the list of projects.
   const hue = (slot: number) => flight.brain.tone(colorOf(slot)), colorIn = new Map(folders.map((f) => [f.id, hue(f.color)])), loose = hue(-1);
   const folderAt = useMemo(() => new Map(brain.ids.map((id, i) => [id, brain.folder[i]])), [brain]);
 
-  const W = Math.max(size.w, t.cols.length * (spec.form === "numbers" ? 34 : 24));
+  const W = Math.max(size.w, t.cols.length * (spec.form === "numbers" ? 27 : 24));
   const cw = t.cols.length ? W / t.cols.length : 0;
   const even = Math.max(30, Math.min(spec.form === "heat" ? 52 : 68, t.rows.length ? (room.h - 52) / t.rows.length : 0));
   // One dot size and one row length for the whole table. Dots stay big enough to see, and a crowded row grows taller instead.
@@ -93,6 +92,8 @@ export function TableView({ arriving, landed }: { arriving: boolean; landed: () 
     });
     asked.current = what;
   }, [ready, key, W, H, room.h]);
+  // With no dots there is no trip to wait for.
+  useEffect(() => { if (arriving && !t.total) landed(); }, [arriving, t.total]);
   // On leaving, the dots start from where they were last seen, wherever the table was scrolled to.
   useLayoutEffect(() => () => { if (!air.current) flight.settle(here.current()); }, []);
 
@@ -127,8 +128,9 @@ export function TableView({ arriving, landed }: { arriving: boolean; landed: () 
               g.beginPath(); g.arc(x, y, pitch * (hover?.id === id ? 0.62 : 0.36), 0, 7); g.fill();
             });
           } else if (spec.form === "heat") {
-            const k = 0.12 + 0.88 * Math.sqrt(ids.length / t.max);
-            g.fillStyle = `rgb(${HEAT.map((a, i) => Math.round(a + (HOT[i] - a) * k)).join()})`;
+            // From nearly the page to the project's own colour, so it reads on any page.
+            const k = 0.15 + 0.85 * Math.sqrt(ids.length / t.max), full = flight.parts(own);
+            g.fillStyle = `rgb(${flight.parts(shade(0)).map((a, i) => Math.round(a + (full[i] - a) * k)).join()})`;
             g.fillRect(Math.round(c * cw) + 1, Math.round(top[r]) + 2, Math.round(cw) - 2, Math.round(even) - 3);
           } else if (spec.form === "bars") {
             const h = Math.max(2, (ids.length / t.max) * (even - 9));
@@ -142,6 +144,7 @@ export function TableView({ arriving, landed }: { arriving: boolean; landed: () 
         });
       });
       g.globalAlpha = 1;
+      if (hover?.keyed) { g.strokeStyle = shade(1); g.lineWidth = 2; g.strokeRect(Math.round(hover.c * cw) + 1, Math.round(top[hover.r]) + 1, Math.round(cw) - 2, Math.round(top[hover.r + 1] - top[hover.r]) - 2); }
       return now - since.current < 1700 || ink < 1;
     };
     let frame = 0;
@@ -164,6 +167,20 @@ export function TableView({ arriving, landed }: { arriving: boolean; landed: () 
     }
     return { r, c, id, x: e.clientX, y: e.clientY, n: ids.length };
   };
+  const read = (r: number, c: number) => { const ids = t.cells[r]?.[c]; if (ids?.length) go({ screen: "timeline", filter: { ids, label: `${t.rows[r].label}, ${t.cols[c].label}` } }); };
+  /** The arrow keys go from cell to cell, and the cell comes into sight. */
+  const step = (e: React.KeyboardEvent) => {
+    if (e.key === "Enter" && hover?.keyed) { read(hover.r, hover.c); return; }
+    const by = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0] }[e.key];
+    if (!by || !t.total) return;
+    e.preventDefault();
+    const r = hover ? Math.max(0, Math.min(t.rows.length - 1, hover.r + by[0])) : 0, c = hover ? Math.max(0, Math.min(t.cols.length - 1, hover.c + by[1])) : 0;
+    const f = frame.current!, b = box.current!, y = top[r] + 36;
+    b.scrollLeft = Math.max(Math.min(b.scrollLeft, c * cw), (c + 1) * cw - b.clientWidth);
+    f.scrollTop = Math.max(Math.min(f.scrollTop, y - 36), y + top[r + 1] - top[r] - f.clientHeight + 12);
+    const at = canvas.current!.getBoundingClientRect();
+    setHover({ r, c, id: null, keyed: true, x: at.left + (c + 0.5) * cw, y: at.top + (top[r] + top[r + 1]) / 2 });
+  };
   const pick = (axis: "rows" | "cols", v: Dim) => change(axis === "rows" ? { rows: v, cols: v === spec.cols ? spec.rows : spec.cols } : { cols: v, rows: v === spec.rows ? spec.cols : spec.rows });
   // Where a year doesn't fit beside its month, January is called by the year. A name that would touch the one before it is left out.
   const every = Math.ceil(30 / Math.max(1, cw)), wide = (s: string) => s.length * 6.7, named = new Set<number>(); let end = -99;
@@ -172,31 +189,33 @@ export function TableView({ arriving, landed }: { arriving: boolean; landed: () 
   return (
     <section className={`view table ${arriving ? "arriving" : ""}`}>
       <Heading title={`${name(spec.rows)} by ${spec.cols === "weekday" ? "day of the week" : name(spec.cols).toLowerCase().replace(/s$/, "")}`} close={closeTable} />
-      <div className="build">
+      {t.total > 0 && <div className="build">
         <Pick label="Down" value={spec.rows} on={(v) => pick("rows", v)} />
         <button className="line icon" aria-label="Swap rows and columns" onClick={() => change({ rows: spec.cols, cols: spec.rows })}><svg width="14" height="12" viewBox="0 0 14 12"><path d="M1 3.5h11M9.5 1L12 3.5 9.5 6M13 8.5H2M4.5 6L2 8.5 4.5 11" fill="none" stroke="currentColor" strokeWidth="1.3" /></svg></button>
         <Pick label="Across" value={spec.cols} on={(v) => pick("cols", v)} />
-        <div className="seg" role="group" aria-label="Form">{FORMS.map(([f, n]) => <button key={f} aria-pressed={spec.form === f} onClick={() => change({ form: f })}>{n}</button>)}</div>
-      </div>
-      {!t.total ? <p className="center soft">No entries match. Clear the filter to see the rest.</p> : null}
+        <Together className="seg" aria-label="Form">{FORMS.map(([f, n]) => <button key={f} aria-pressed={spec.form === f} onClick={() => change({ form: f })}>{n}</button>)}</Together>
+      </div>}
+      {!t.total ? brain.ids.length || isFiltered(filter) ? <p className="center soft"><span>Nothing matches. <button className="link" onClick={() => filterBy({})}>Clear the filter</button></span></p>
+        : <p className="center soft"><span>Nothing in here yet. <button className="link" onClick={() => go({ screen: "bring-in" })}>Add something</button></span></p> : null}
       <div className="grid" ref={frame} style={{ visibility: t.total ? "visible" : "hidden" }}>
         <div className={`grid-rows ${spec.form}`} style={{ gridTemplateRows: high.map((h) => `${h}px`).join(" ") }}>
           {t.rows.map((r, i) => <div key={r.key} title={r.label} style={{ height: even, animationDelay: `${200 + Math.min(1, top[i] / (room.h || H || 1)) * 700}ms` }}>{r.color !== undefined && <Dot color={r.color} size={9} />}<span>{r.label}</span></div>)}
         </div>
         <div className="grid-scroll" ref={box}>
           <div className="grid-cols" style={{ width: W }}>{t.cols.map((c, i) => <span key={c.key} style={{ left: i * cw, width: cw }}>{named.has(i) ? names[i] : ""}</span>)}</div>
-          <canvas ref={canvas} style={{ width: W, height: H }} aria-label={`Table of ${spec.rows} by ${spec.cols}`}
-            onPointerMove={(e) => setHover(locate(e))} onPointerLeave={() => setHover(null)}
+          <canvas ref={canvas} style={{ width: W, height: H }} tabIndex={t.total ? 0 : -1} role="application" aria-label={`${name(spec.rows)} by ${name(spec.cols).toLowerCase()}. Arrow keys go from cell to cell, Enter reads the entries.`} onKeyDown={step} onBlur={() => setHover(null)}
+            onPointerMove={(e) => setHover(locate(e))} onPointerLeave={() => setHover((h) => (h?.keyed ? h : null))}
             onClick={(e) => {
               const h = locate(e);
               if (!h) return;
               if (h.id) open(h.id);
-              else if (h.n) go({ screen: "timeline", filter: { ids: t.cells[h.r][h.c], label: `${t.rows[h.r].label}, ${t.cols[h.c].label}` } });
+              else read(h.r, h.c);
             }} />
         </div>
       </div>
-      {spec.rows !== "folder" && spec.cols !== "folder" && spec.form === "dots" && <FolderKey />}
-      {hover && hover.id === null && t.cells[hover.r]?.[hover.c]?.length > 0 && <Tip x={hover.x} y={hover.y}><div className="tip-head">{t.rows[hover.r].label}, {t.cols[hover.c].label}</div><div className="tip-foot">{count(t.cells[hover.r][hover.c].length)}. Click to read them.</div></Tip>}
+      <p className="heard" aria-live="polite">{hover?.keyed && t.cells[hover.r]?.[hover.c] ? `${t.rows[hover.r].label}, ${t.cols[hover.c].label}: ${count(t.cells[hover.r][hover.c].length)}` : ""}</p>
+      {t.total > 0 && spec.rows !== "folder" && spec.cols !== "folder" && spec.form === "dots" && <FolderKey />}
+      {hover && hover.id === null && t.cells[hover.r]?.[hover.c]?.length > 0 && <Tip x={hover.x} y={hover.y}><div className="tip-head">{t.rows[hover.r].label}, {t.cols[hover.c].label}</div><div className="tip-foot">{count(t.cells[hover.r][hover.c].length)}. {hover.keyed ? "Enter reads them." : PHONE ? "Tap to read them." : "Click to read them."}</div></Tip>}
       {hover?.id && <PeekTip id={hover.id} x={hover.x} y={hover.y} />}
     </section>
   );

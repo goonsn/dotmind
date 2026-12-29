@@ -2,15 +2,20 @@
 import { guessGroups, GROUPS, type GroupMap } from "../shared/groups.ts";
 import { cleanLook, parseLook } from "../shared/look.ts";
 import { cleanSight, parseSight } from "../shared/sight.ts";
-import type { Check, Checks, NextJob, View } from "../shared/types.ts";
+import { merge } from "../shared/diff.ts";
+import type { Check, Checks, NextJob, NoteLine, View } from "../shared/types.ts";
 import { ACTION, type Ctx, draft, type Result, SAVING } from "./actions.ts";
 import { alike } from "./alike.ts";
 import { type Topic, topics } from "./topics.ts";
 import { fromBase64 } from "../shared/channel.ts";
-import { noteLinks, takeFile } from "./importers.ts";
-import { type Ask, type Change, apply, find, nexts, pairOf } from "./next.ts";
+import { lastImports, noteLinks, takeFile, takeOut } from "./importers.ts";
+import { finding, mentions } from "./finding.ts";
+import { type Ask, type Change, apply, closest, find, nexts, pairOf, related } from "./next.ts";
 import { type Reply, act, understand } from "./intent.ts";
+import { pickup } from "./pickup.ts";
 import { review, takeBack } from "./review.ts";
+import { homeFor, warm } from "./organise.ts";
+import { homes, moveHomes } from "./homes.ts";
 import { takeRows } from "./rows.ts";
 import type { Store } from "./store.ts";
 
@@ -38,15 +43,21 @@ const short = (e: any) => ({ ...e, text: e.text.length > 600 ? `${e.text.slice(0
 export const idList = (v: unknown) => (Array.isArray(v) ? v : String(v ?? "").split(",")).map(Number).filter((n) => Number.isInteger(n) && n > 0).slice(0, 500);
 
 export function core(o: Options) {
-  const { store, mine, send } = o, keep = o.keep ?? (<T>(_p: string, _b: unknown, run: () => T) => run());
+  const { store, mine, send } = o;
+  /** Only what goes into the person's own record is handed over to other devices. The sample stays where it is. */
+  const keep = <T,>(path: string, body: unknown, run: () => T, into = store()) => (o.keep && into === mine ? o.keep(path, body, run) : run());
   const changed = () => send("changed", {});
   let view: View = { ...HOME_VIEW }, selected: number | undefined;
   /** What the chat changed while it answered, to be shown together. */
-  let turn: { ids: number[]; by: string } | null = null;
+  let turn: { ids: number[]; by: string; more?: boolean } | null = null;
   /** The table that was asked for in this turn, and whether it is there yet. */
   let table: Record<string, any> | null = null, tabled = false;
-  let pending: string | undefined;
-  const ctx = (into = store(), actor = "You"): Ctx => ({ store: into, actor, view, selected });
+  let pending: Reply["then"];
+  /** How the window looked before each change the chat made to it, what that made of it, and the last change in the record then. "Undo" puts them back one by one. */
+  let worn: { was: [string, string]; now: string; at: number }[] = [];
+  const newest = () => store().get("SELECT id FROM changes WHERE undone = 0 ORDER BY id DESC LIMIT 1")?.id ?? 0;
+  const looks = (): [string, string] => [JSON.stringify(parseLook(mine.setting("look", ""))), JSON.stringify(parseSight(mine.setting("sight", "")))];
+  const ctx = (into = store(), actor = "You", asked = false): Ctx => ({ store: into, actor, view, selected, asked, dots: parseLook(mine.setting("look", "")).dotSize });
 
   function wear(look: Result["look"], sight: Result["sight"]) {
     if (look) mine.setSetting("look", JSON.stringify(cleanLook(look, parseLook(mine.setting("look", "")))));
@@ -85,13 +96,29 @@ export function core(o: Options) {
     return done;
   }
 
+  const same = (a: unknown, b: unknown) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
+  /** Something the person did with a button, so it can be taken back from the message about it. */
+  const did = (id?: number) => { if (id) send("change", { id, by: "You", summary: store().changes(1)[0]?.summary }); };
+  const home = (by = "You") => send("change", { by, summary: "Saved in your own record", own: true });
+  /** Words written beside the sample, on their way to the person's own record: what only the sample has is left behind. */
+  function taken(a: any) {
+    const has = new Set(mine.notes().map((n) => n.title.toLowerCase())), folder = a.folder && mine.findFolder(String(a.folder))?.name;
+    return {
+      ...a, folder, folderId: undefined,
+      ...(a.lines && { lines: a.lines.map((l: any) => ({ ...l, cites: [], text: String(l.text).replace(/\[\[([^\]]+)\]\]/g, (m, t) => (has.has(t.trim().toLowerCase()) ? m : t)) })) }),
+    };
+  }
+
   /** Every action goes through here, whoever asks: a click, a typed command, or an assistant over MCP. `sure` writes a checked note at once. */
-  function perform(name: string, args: any, actor: string, asked = false, sure = false): Result {
+  function perform(name: string, args: any, actor: string, asked = false, sure = false, stay = false): Result {
     const action = ACTION.get(name);
     if (!action) throw new Error(`There is no tool called ${name}.`);
     for (const key of action.required ?? []) if (args?.[key] === undefined || args[key] === "") throw new Error(`${name} needs "${key}".`);
-    // What an assistant saves belongs in the real record, even while the window shows the sample.
-    const into = (name === "remember" || name === SAVING) && actor !== "You" ? mine : store();
+    // What is new and not the sample's belongs in the real record, even while the window shows the sample.
+    const quiet = actor === "You" && !!args?.quiet, fresh = name === "remember" || name === SAVING || (name === "write_note" && !store().notes().some((n) => same(n.title, args.title)));
+    const into = fresh ? mine : store(), away = into !== store();
+    if (away && (actor === "You" || name === "write_note")) args = taken(args);
+    if (away && name === "write_note") for (const want = String(args.title).trim(), n = { at: 2 }; mine.notes().some((x) => same(x.title, args.title)); n.at++) args = { ...args, title: `${want} ${n.at}` };
     if (asked && name === "stale_notes") checking = true;
     // Notes brought up to date are shown first, and written when the person says they look right.
     if (!sure && (name === "freshen_notes" || (actor !== "You" && (name === "review_note" || (name === "edit_note" && checking))))) {
@@ -104,29 +131,51 @@ export function core(o: Options) {
         if (actor !== "You") o.onActor?.(actor, `Checking ${one.title}`);
         return {
           chip: made.length > 1 ? `Checked ${made.length} notes` : one.holds ? `${one.title} still holds` : `${one.title} updated`,
-          text: actor === "You" ? `I checked ${made.length === 1 ? "1 note" : `${made.length} notes`} against your newest words. Look ${made.length === 1 ? "it" : "them"} over on the left. Your notes change when you press “Everything looks right”.`
-            : `Noted. It is in the side window, and is written once the person presses "Everything looks right" there.${name === "edit_note" ? ` It would read:\n${one.after.map((l) => l.text).join("\n")}` : ""}`,
+          text: actor === "You" ? `I checked ${made.length === 1 ? "1 note" : `${made.length} notes`} against your newest words. Look ${made.length === 1 ? "it" : "them"} over. Your notes change when you press “Everything looks right”.`
+            : `Noted. It is in the side window, and is written once the person presses "Everything looks right" there.${name === "edit_note" ? ` It would read:\n${store().open(one.after).map((l) => l.text).join("\n")}` : ""}`,
         };
       }
     }
     // Dots, unless the person themself named another way to draw it.
     if (asked && table && name === "table") args = { ...args, form: table.form };
-    const go = () => action.run(ctx(into, actor), args ?? {});
-    const r = action.kind === "write" ? keep("act", { name, args, actor, view, selected }, go) : go();
-    if (r.look || r.sight) (o.wear ?? wear)(r.look, r.sight);
+    const go = () => action.run({ ...ctx(into, actor, asked || sure), ...(away && { view: HOME_VIEW, selected: undefined }) }, args ?? {});
+    const last = worn.at(-1);
+    if (name === "undo" && asked && last && last.at === newest() && last.now === looks().join("\n")) {
+      const [look, sight] = last.was;
+      worn.pop();
+      wear(parseLook(look), parseSight(sight));
+      return { chip: "Putting the look back", undone: true, text: "It looks the way it did before." };
+    }
+    const r = action.kind === "write" ? keep("act", { name, args, actor, ...(away ? { view: HOME_VIEW } : { view, selected }) }, go, into) : go();
+    if (name === "undo" && r.chip === "Nothing to undo" && store() !== mine) r.text = "There is nothing left to undo in the sample. Open your own record to undo something there.";
+    // What was typed in passing leaves the window where it is, and the line under it says what became of it.
+    if (quiet) delete r.view;
+    // The window can't show it there, and Undo would look for it in the sample.
+    if (away) {
+      const kept = !!r.changeId;
+      delete r.view; delete r.changeId; delete r.id; delete r.folder;
+      if (kept) r.text = actor === "You" ? "Saved in your own record. The window still shows the sample." : `${r.text.replace(/\.$/, "")}, in the person's own record. The window still shows the sample.`;
+      if ((r.own = kept) && name !== SAVING && !quiet) home(actor);
+    }
+    if (r.look || r.sight) {
+      const was = looks();
+      (o.wear ?? wear)(r.look, r.sight);
+      // A window that keeps its look to itself has its own way back.
+      if (asked && !o.wear && was.join("\n") !== looks().join("\n")) worn = [...worn.slice(-19), { was, now: looks().join("\n"), at: newest() }];
+    }
     if (asked && name === "table" && r.view) tabled = true;
     // What is looked up for the answer afterwards leaves the table open.
-    if (r.view && !(asked && table && tabled && name !== "table" && r.view.screen === "brain")) {
+    if (r.view && !stay && !(asked && table && tabled && name !== "table" && r.view.screen === "brain")) {
       const before = view;
-      view = { ...view, ...r.view, entry: r.view.entry ?? (("entry" in r.view) ? undefined : view.entry) };
+      view = { ...view, ...r.view, entry: r.view.entry ?? (("entry" in r.view) ? undefined : view.entry), pickup: r.view.screen || r.view.filter ? r.view.pickup : view?.pickup };
       if ("entry" in r.view) selected = r.view.entry;
       send("view", { view, before, by: actor, chip: r.chip, asked, wrote: action.kind === "write" });
     }
     if (r.read?.length) send("lit", { ids: r.read.slice(0, 400), by: actor });
     if (action.kind === "write") {
       changed();
-      if (asked && turn && r.changeId && into === store()) { turn.ids.push(r.changeId); turn.by = actor; }
-      if (r.changeId || r.undone) send("change", { id: r.changeId, by: actor, asked, summary: r.changeId ? into.changes(1)[0]?.summary : r.text, undone: !!r.undone });
+      if (asked && turn && r.changeId && into === store()) { turn.ids.push(r.changeId); turn.by = actor; turn.more ||= actor !== "You" || name !== "remember"; }
+      if (!quiet && (r.changeId || r.undone)) send("change", { id: r.changeId, by: actor, asked, summary: r.changeId ? into.changes(1)[0]?.summary : r.text, undone: !!r.undone });
     }
     if (actor !== "You") o.onActor?.(actor, r.chip);
     return r;
@@ -134,7 +183,8 @@ export function core(o: Options) {
 
   // ---- plain commands ----
 
-  const reads = (text: string) => understand(text, ctx(), pending);
+  /** A question waits for the very next thing that is said, and no longer. */
+  const reads = (text: string) => { const was = pending; pending = undefined; return understand(text, ctx(), was); };
   /** Does what a plain command says, and tells the window step by step. */
   function answer(id: number, reply: Reply): string {
     pending = reply.then;
@@ -151,7 +201,7 @@ export function core(o: Options) {
     if (checking) { checking = false; hold(checks()); }
     const t = turn, n = t?.ids.length ? review(store(), t.ids).length : 0;
     turn = null;
-    if (n) send("review", { id, ids: t!.ids, by: t!.by, n });
+    if (n) send("review", { id, ids: t!.ids, by: t!.by, n, quiet: !t!.more });
     send("chat", { id, done: true });
   }
 
@@ -166,10 +216,13 @@ export function core(o: Options) {
     try { own = JSON.parse(s.setting("groups", "{}")); } catch { /* a guess will do */ }
     return { ...guessed.map, ...own };
   }
+  /** The same for as long as the brain is, so the window doesn't load it again for nothing. */
+  const stamps = new WeakMap<object, string>(), boot = Date.now().toString(36); let stamped = 0;
+  const stampOf = (b: object) => { if (!stamps.has(b)) stamps.set(b, `${boot}-${++stamped}`); return stamps.get(b)!; };
   /** The part of the window's state that comes from the record itself. */
   const state = () => {
-    const s = store();
-    return { ownCount: mine.count({}), folders: s.folders(), notes: s.notes(), changes: s.changes(30), rules: s.rules(), view, groups: groups(), look: mine.setting("look", ""), sight: mine.setting("sight", ""), checks: checks() };
+    const s = store(), folders = s.folders();
+    return { stamp: stampOf(s.brain()), ownCount: mine.count({}), folders, homes: homes(s, folders), notes: s.notes(), changes: s.changes(30), rules: s.rules(), view, groups: groups(), look: mine.setting("look", ""), sight: mine.setting("sight", ""), checks: checks() };
   };
 
   /** One page of the entries a filter leaves in. */
@@ -177,20 +230,17 @@ export function core(o: Options) {
     if (f.ids) { const all = store().entries(f.ids.slice(-20000)).sort((x, y) => y.ts - x.ts); return { total: all.length, entries: all.slice(from, from + 60).map(short) }; }
     return { total: store().count(f), entries: store().list(f, 60, from).map(short) };
   }
-  function near(id: number) {
-    const e = store().entry(id);
-    if (!e) return [];
-    return store().search(e.text.slice(0, 400), {}, 24).filter((x) => x.id !== id && (!e.threadId || x.threadId !== e.threadId)).slice(0, 6).map(short);
-  }
+  /** Entries elsewhere that share the rarest words. Nothing yet when the words are still being gathered after `ms`. */
+  async function near(id: number, ms?: number) { const e = store().entry(id); return e ? (await related(store(), e, 6, ms))?.map(short) ?? null : []; }
   let linked: { of: unknown; map: Map<number, number[]> } | null = null;
   /** What an entry is connected to: notes it links to or is linked from, its place in the conversation, and the closest matches elsewhere. */
-  function kin(id: number): number[] {
+  async function kin(id: number): Promise<number[]> {
     const e = store().entry(id), now = store().brain();
     if (!e) return [];
     if (linked?.of !== now) linked = { of: now, map: noteLinks(store().files()) };
     const links = linked.map.get(id) ?? [], thread = e.threadId ? store().threadEntries(e.threadId).map((t) => t.id) : [], at = thread.indexOf(id);
     // A note's own links say it best. Only a note without any falls back on likeness.
-    return [...new Set([...links, ...thread.slice(Math.max(0, at - 6), at + 8), ...(links.length ? [] : near(id).map((x) => x.id))])].filter((x) => x !== id).slice(0, 80);
+    return [...new Set([...links, ...thread.slice(Math.max(0, at - 6), at + 8), ...(links.length ? [] : (await near(id, 9000) ?? []).map((x) => x.id))])].filter((x) => x !== id).slice(0, 80);
   }
   let tied: { of: unknown; pairs: Promise<number[]> } | null = null;
   /** Every connection outside the conversations themselves: links between notes, and entries about the same thing. One flat list of pairs. */
@@ -218,7 +268,8 @@ export function core(o: Options) {
     // The window went to the sample, or came back from it, while an AI was at work.
     if (s !== store()) return;
     keep("next", c, () => apply(s, c));
-    changed();
+    // That one was seen changes nothing else in the window, which asks for the list itself.
+    if (c.do !== "saw") changed();
   }
   function begins(a: Ask) {
     if (!o.think) throw new Error("There is no AI here to ask.");
@@ -233,6 +284,9 @@ export function core(o: Options) {
     run.done.then((key) => ends({ key }), (e) => ends(stopped ? {} : { error: (e as Error).message, signedOut: (e as { signedOut?: boolean }).signedOut ? (e as { who?: string }).who ?? "claude" : undefined }));
   }
 
+  /** A number of the one record means something else in the other. */
+  const here = (record?: string) => { if (record && record !== (store() === mine ? "mine" : "sample")) throw new Error("That belongs to the other record."); };
+
   const routes: Record<string, Route> = {
     "GET /api/next": async () => ({ ...(await nexts(store())), job }),
     "POST /api/next/find": async (a) => { const s = store(), k = await find(s, a); link(s, { do: "put", link: k }); return { key: k.key }; },
@@ -241,53 +295,91 @@ export function core(o: Options) {
     "POST /api/next/think": async (a) => { begins({ ...a, ...(a.key && { pair: await pairOf(store(), a.key) }) }); return {}; },
     "POST /api/next/stop": () => { stopJob(); return {}; },
     "GET /api/brain": () => store().brain(),
-    "GET /api/entry": (a) => {
+    "GET /api/entry": async (a) => {
       const e = store().entry(Number(a.id), true);
       if (!e) throw new Error("That entry is gone.");
       const thread = e.threadId ? store().threadEntries(e.threadId) : [];
       const at = thread.findIndex((t) => t.id === e.id);
-      return { entry: e, history: store().history(e.id), thread: thread.slice(Math.max(0, at - 6), at + 8), threadSize: thread.length, near: near(e.id) };
+      return { entry: e, history: store().history(e.id), thread: thread.slice(Math.max(0, at - 6), at + 8), threadSize: thread.length, near: await near(e.id) };
+    },
+    "GET /api/thread": (a) => {
+      const s = store(), e = s.entry(Number(a.id), true);
+      if (!e?.threadId) throw new Error("That conversation is gone.");
+      const ids = s.threadIds(e.threadId), n = Math.min(100, Math.max(1, +a.n || 60)), at = Math.max(0, ids.indexOf(e.id));
+      const from = Math.max(0, Math.min(ids.length - 1, a.from === undefined ? at - 10 : +a.from || 0));
+      return { title: e.threadTitle ?? "", size: ids.length, at, from, entries: s.entries(ids.slice(from, from + n)) };
+    },
+    /** Which messages of a conversation hold these words, by their place in it. */
+    "POST /api/thread/find": (a) => {
+      const e = store().entry(Number(a.id), true), q = String(a.q ?? "").trim().toLowerCase();
+      return e?.threadId && q ? store().threadEntries(e.threadId).flatMap((x, i) => (x.text.toLowerCase().includes(q) ? [i] : [])) : [];
+    },
+    "GET /api/near": (a) => near(Number(a.id), 9000),
+    /** Where words that are still being typed would go, and what was said before about the same. Nothing of it is kept. */
+    "GET /api/hint": async (a) => {
+      const s = store(), text = String(a.text ?? "").slice(0, 4000).trim();
+      // Beside the sample it goes into the person's own record, and nothing of that is shown there.
+      if (s !== mine) return { folder: null, close: null };
+      if (!text) { void warm(s).then(() => closest(s, "")).catch(() => {}); return { folder: null, close: null }; }
+      const at = homeFor(s, text), f = at && s.folders().find((x) => x.id === at), close = await closest(s, text);
+      return { folder: f ? { id: f.id, name: f.name, color: f.color } : null, close };
     },
     "GET /api/kin": (a) => kin(Number(a.id)),
     "GET /api/ties": () => allTies(),
     "GET /api/topics": () => allTopics(),
     "GET /api/peek": (a) => { const e = store().entry(Number(a.id)); return e ? { ...e, text: e.text.slice(0, 260) } : null; },
     "GET /api/list": (a) => list(JSON.parse(a.filter ?? "{}"), +a.offset || 0),
-    "GET /api/find": (a) => ({ entries: store().search(a.q ?? "", {}, 12).map(short), notes: store().notes().filter((n) => n.title.toLowerCase().includes((a.q ?? "").toLowerCase())).slice(0, 4) }),
-    "GET /api/note": (a) => { const n = store().note(Number(a.id)); if (!n) throw new Error("That note is gone."); return { ...n, cited: store().entries([...new Set(n.lines.flatMap((l) => l.cites))]).map(short) }; },
+    "GET /api/find": (a) => finding(store(), String(a.q ?? "").slice(0, 2000), !!a.lit, () => { const r = understand(String(a.q ?? ""), ctx()); return !r.guess || (!!r.steps.length && r.steps[0].call !== "show"); }, !a.typing),
+    "GET /api/note": (a) => { const n = store().note(Number(a.id)); if (!n) throw new Error("That note is gone."); return { ...n, also: mentions(store(), n), cited: store().entries([...new Set(n.lines.flatMap((l) => l.cites))]).map(short) }; },
+    "GET /api/pickup": (a) => pickup(store(), a.thread ? { thread: +a.thread } : { folder: +a.folder }),
     "GET /api/review": (a) => review(store(), idList(a.ids)),
     // The window sends back what it showed, because the notes may have been checked on another device.
     "POST /api/checks": (a) => { const done = settle((a.items ?? []) as Check[]); changed(); return done; },
     "GET /api/verify": () => store().verify(),
 
-    "POST /api/act": (a) => perform(a.name, a.args, "You"),
-    "POST /api/view": (a) => { view = a.view; selected = a.view.entry; return {}; },
+    "POST /api/act": (a) => perform(a.name, a.args, "You", false, false, !!a.stay),
+    "POST /api/view": (a) => { if (!a.view) throw new Error("That is not a view."); view = a.view; selected = a.view.entry; return {}; },
     "POST /api/list": (a) => list(a.filter ?? {}, +a.offset || 0),
     "POST /api/review": (a) => {
+      here(a.record);
       const back = keep("review", a, () => takeBack(store(), idList(a.ids), (a.undo ?? []).map(String)));
       changed();
       return { undone: back.length };
     },
-    "POST /api/undo": (a) => { const u = keep("undo", a, () => store().undoLast(a.id)); changed(); if (u) send("change", { by: "You", summary: `Taken back: ${u.summary}.`, undone: true }); return u ?? {}; },
+    "POST /api/undo": (a) => { here(a.record); const u = keep("undo", a, () => store().undoLast(a.id)); changed(); if (u && !a.quiet) send("change", { by: "You", summary: u.said ?? `Taken back: ${u.summary}.`, undone: true }); return u ?? {}; },
     "POST /api/entry": (a) => {
       const s = store();
-      const edit = keep("entry", a, () => {
-        if (a.do === "private") s.change("You", a.on ? "Made an entry private" : "Made an entry readable again", () => s.setPrivate(a.id, a.on));
+      const changeId = keep("entry", a, () => {
+        if (a.do === "private") return s.change("You", a.on ? "Made an entry private" : "Made an entry readable again", () => s.setPrivate(a.id, a.on)).changeId;
         if (a.do === "erase") s.erase(a.id);
-        if (a.do === "untag") s.change("You", `Removed the tag ${a.tag}`, () => s.tag([a.id], a.tag, false));
+        if (a.do === "untag") return s.change("You", `Removed the tag ${a.tag}`, () => s.tag([a.id], a.tag, false)).changeId;
         return a.do === "edit" ? s.change("You", "Reworded an entry", () => s.editEntry(a.id, a.text, "You")).changeId : undefined;
       });
       changed();
-      return { changeId: edit };
+      did(changeId);
+      return { changeId };
     },
     "POST /api/note": (a) => {
-      const s = store();
-      const { out, changeId } = keep("note", a, () => s.change("You", a.drop ? `Removed the note ${a.title}` : a.id ? `Edited the note ${a.title}` : `Wrote the note ${a.title}`,
-        () => (a.drop ? s.dropNote(a.id) : s.saveNote({ id: a.id, title: a.title, lines: a.lines, folderId: a.folderId, by: "You" }))));
+      // A new note is the person's own. Only the sample's notes are changed in the sample.
+      const s = a.id || a.drop ? store() : mine, own = s !== store();
+      if (own) a = taken(a);
+      const here = a.id && !a.drop ? s.noteRow(a.id) : undefined, now = here && { title: here.title as string, folderId: here.folder_id as number | null, lines: JSON.parse(here.lines) as NoteLine[] };
+      // The note as it was before this edit goes along, so another device can tell whether it was changed there too.
+      if (now) a.base ??= now;
+      let n = { title: a.title as string, lines: a.lines as NoteLine[], folderId: a.folderId as number | null | undefined };
+      const say = (l: NoteLine[]) => JSON.stringify(l.map((x) => x.text)), both = now && !here!.gone && say(now.lines) !== say(a.base.lines) && say(now.lines) !== say(n.lines);
+      if (both) n = { ...n, lines: merge(a.base.lines as NoteLine[], n.lines, now.lines, (l) => l.text) };
+      if (now && now.title !== a.base.title && n.title === a.base.title) n.title = now.title;
+      if (now && now.folderId !== a.base.folderId && n.folderId === a.base.folderId) n.folderId = now.folderId;
+      const links = now && now.title !== n.title ? s.note(a.id)?.backlinks.map((x) => x.id) ?? [] : [];
+      const { out, changeId } = keep("note", a, () => s.change("You", a.drop ? `Removed the note ${a.title}` : both ? `Put two edits of the note ${n.title} together` : here?.gone ? `Brought back the note ${n.title}` : here ? `Edited the note ${n.title}` : `Wrote the note ${n.title}`,
+        () => (a.drop ? s.dropNote(a.id) : s.saveNote({ id: a.id, title: n.title, lines: n.lines, folderId: n.folderId && s.live(n.folderId), by: "You" }))), s);
       changed();
-      return { id: out, changeId };
+      if (own) home(); else if (a.drop) did(changeId);
+      // With another note of the old title the links stayed where they were.
+      return own ? { own } : { id: out, changeId, links: links.length ? s.note(a.id)!.backlinks.map((n) => n.id).filter((n) => links.includes(n)) : links };
     },
-    "POST /api/folder": (a) => { const s = store(); keep("folder", a, () => s.change("You", "Changed a folder's colour", () => s.recolorFolder(a.id, a.color))); changed(); return {}; },
+    "POST /api/folder": (a) => { const s = store(); const { changeId } = keep("folder", a, () => s.change("You", "Changed a folder's colour", () => s.recolorFolder(a.id, a.color))); changed(); did(changeId); return { changeId }; },
     "POST /api/group": (a) => {
       const s = store(), name = String(a.name ?? "").trim().slice(0, 40);
       const from = String(a.from ?? "").slice(0, 60);
@@ -298,6 +390,9 @@ export function core(o: Options) {
       changed();
       return {};
     },
+    "POST /api/homes": (a) => { const s = store(); keep("homes", a, () => moveHomes(s, a.homes)); changed(); return {}; },
+    "GET /api/imports": () => lastImports(mine),
+    "POST /api/import/out": (a) => { keep("import/out", a, () => takeOut(mine, a)); changed(); return {}; },
     "POST /api/rule/drop": (a) => { keep("rule/drop", a, () => store().dropRule(a.id)); changed(); return {}; },
   };
 
@@ -310,7 +405,7 @@ export function core(o: Options) {
     look(v: View, e?: number) { view = v; selected = e; },
     /** Notes another device checked for this one. */
     held(list: Check[]) { if (o.holds) store().setSetting("checks", JSON.stringify(list)); else waiting = list; },
-    reset() { view = { ...HOME_VIEW }; selected = undefined; pending = undefined; },
+    reset() { view = { ...HOME_VIEW }; selected = undefined; pending = undefined; worn = []; },
     forget() { pending = undefined; },
   };
 }
@@ -319,13 +414,22 @@ export type Core = ReturnType<typeof core>;
 /** The changes that can be made on one device and done again on another. */
 /** Settings that belong to the record and not to one screen. */
 export const SHARED = new Set(["spaces"]);
-const AGAIN = new Set(["act", "setting", "note", "entry", "folder", "group", "undo", "review", "rule/drop", "next"]);
+const AGAIN = new Set(["act", "setting", "note", "entry", "folder", "group", "homes", "undo", "review", "rule/drop", "next", "import/out"]);
+/** Puts what was changed on another device into what is here, name by name. Without `was` it can't tell, and takes theirs. */
+function together(mine: string, was: string | undefined, here: string): string {
+  if (was === undefined || here === was || !here) return mine;
+  try {
+    const m = JSON.parse(mine), w = JSON.parse(was || "{}"), h = JSON.parse(here), out = { ...h };
+    for (const k of new Set([...Object.keys(m), ...Object.keys(w)])) if (JSON.stringify(m[k]) !== JSON.stringify(w[k])) { if (k in m) out[k] = m[k]; else delete out[k]; }
+    return JSON.stringify(out);
+  } catch { return mine; }
+}
 export function redo(seat: Core, store: Store, path: string, b: any, from = "another device"): [number, number][] | void {
   if (path === "rows") return takeRows(store, b, from);
   if (path === "file") { takeFile(store, String(b.name), fromBase64(b.bytes), b.ts); return; }
   if (!AGAIN.has(path)) throw new Error("The other device has an older Mindspeck. Update it first.");
   if (path === "next") { apply(store, b); return; }
   if (path === "act") { seat.look(b.view, b.selected); seat.perform(b.name, b.args, String(b.actor ?? "You").slice(0, 40), false, true); return; }
-  if (path === "setting") { if (SHARED.has(b.key)) store.setSetting(b.key, String(b.value)); return; }
+  if (path === "setting") { if (SHARED.has(b.key)) store.setSetting(b.key, together(String(b.value), b.was, store.setting(b.key, ""))); return; }
   void seat.routes[`POST /api/${path}`](b);
 }

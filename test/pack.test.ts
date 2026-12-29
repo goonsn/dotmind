@@ -50,7 +50,7 @@ test("opening the same file again adds nothing", async () => {
   const { s } = desk(), to = fresh(), file = await pack(s);
   await unpack(to, file);
   const before = ["folders", "threads", "entries", "versions", "notes", "note_versions", "rules"].map((t) => to.all(`SELECT * FROM ${t}`).map((r) => ({ ...r })));
-  assert.deepEqual(await unpack(to, file), { locked: false, kept: 0, notes: 0, updated: 0 });
+  assert.deepEqual(await unpack(to, file), { locked: false, kept: 0, notes: 0, updated: 0, erased: 0, both: 0 });
   assert.deepEqual(["folders", "threads", "entries", "versions", "notes", "note_versions", "rules"].map((t) => to.all(`SELECT * FROM ${t}`).map((r) => ({ ...r }))), before);
   assert.equal((await carry(to, s)).kept, 0);
   assert.deepEqual(titles(s), ["Plan"]);

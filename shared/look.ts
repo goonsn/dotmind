@@ -1,4 +1,4 @@
-import { PALETTES, type PaletteName, blend, luminance } from "./palette.ts";
+import { PALETTES, type PaletteName, blend, contrast, luminance } from "./palette.ts";
 
 /** What the dots are arranged into. */
 export const BODIES = {
@@ -139,3 +139,5 @@ export const drifting = (l: Look) => l.drift && !l.one && (l.palette === "dotmin
 export const ONES: [string, string][] = [["Blue", "#2f8bff"], ["Teal", "#14c8b4"], ["Green", "#3fd45a"], ["Yellow", "#ffd22e"], ["Orange", "#ff8a1f"], ["Red", "#ff4338"], ["Pink", "#ff5fb4"], ["Purple", "#9d6bff"], ["Grey", "#a0a0a0"]];
 /** Black or white, whichever can be read on this background. */
 export const inkOn = (bg: string) => (luminance(bg) > 0.3 ? "#000000" : "#ffffff");
+/** A quieter tone of the text, never so quiet that it is hard to read on this background. */
+export const legible = (bg: string, ink: string, k: number, least: number) => { while (k < 1 && contrast(blend(bg, ink, k), bg) < least) k += 0.04; return blend(bg, ink, Math.min(1, k)); };

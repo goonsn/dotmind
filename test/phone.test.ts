@@ -3,12 +3,18 @@ import { createSocket } from "node:dgram";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { zipSync } from "fflate";
 import { after, test } from "node:test";
 import { air } from "../server/air.ts";
 import { type Wire, greet, nearby } from "../server/link.ts";
 import { record } from "../phone/record.ts";
+import { Copies } from "../server/backup.ts";
+import { core } from "../server/core.ts";
+import { imports, lastImports, takeFile, takeOut, takeSlowly } from "../server/importers.ts";
 import { type Answer, type Knock, Host } from "../server/host.ts";
 import { type Ask, type Mind, apply, nexts, think } from "../server/next.ts";
+import { takeRows } from "../server/rows.ts";
+import type { Shelf } from "../server/replica.ts";
 import { Store } from "../server/store.ts";
 import { keysOf, lock, pairUp, unlock } from "../shared/channel.ts";
 import { LOCAL, isLocal, rename } from "../shared/ids.ts";
@@ -26,9 +32,9 @@ const silent = { open: async () => 1, close() {}, addresses: () => [] };
 function pair(mind?: Mind) {
   const home = mkdtempSync(join(tmpdir(), "dotmind-phone-")), pc = new Store(join(home, "record.db")), at = (port += 10);
   homes.push(home); stores.push(pc);
-  const said: string[] = [];
+  const said: string[] = [], held = keys();
   const phones = new Host({
-    mine: pc, air: air(at), name: "PC", keys: keys(), changed: () => {}, state: () => {}, stop: () => {}, forget: () => {},
+    mine: pc, air: air(at), name: "PC", keys: held, changed: () => {}, state: () => {}, stop: () => {}, forget: () => {},
     about: async () => ({ name: "PC", engine: "claude", claudeModel: "haiku", claude: { in: true, plan: "", known: true }, found: { claude: true, ollama: [] } }),
     chat: async (text, engine, seat, tell) => {
       said.push(`${engine}: ${text}`);
@@ -58,8 +64,15 @@ function pair(mind?: Mind) {
     }),
   };
   const mine = new Store(":memory:"), events: { type: string; data: any }[] = [];
+  /** The computer starts again with another file and the same keys. */
+  const swap = (to: Store) => {
+    stores.push(to); phones.close();
+    const next = new Host({ mine: to, air: air(at), name: "PC", keys: held, changed: () => {}, state: () => {}, stop: () => {}, forget: () => {}, about: async () => ({}), chat: async () => {} });
+    open.push(next);
+    return next.start();
+  };
   const phone = record({ store: mine, wire, air: silent, name: "Test phone", id: "ab".repeat(16), send: (type, data) => { events.push({ type, data }); } });
-  return { pc, phones, wire, mine, phone, events, said, at, home };
+  return { pc, phones, wire, mine, phone, events, said, at, home, swap };
 }
 async function join2(t: ReturnType<typeof pair>, yes = true) {
   await t.phones.pair(true);
@@ -236,7 +249,7 @@ type End = ReturnType<typeof device>;
 /** Any device: it can hold the main copy or follow another. The air between them is a function call. */
 const town = new Map<string, { knock(k: Knock): Promise<Answer>; hear(t: string): string }>();
 let houses = 0;
-function device(name: string) {
+function device(name: string, shelf?: Shelf) {
   const at = `10.0.0.${++houses}`, store = new Store(":memory:"), events: { type: string; data: any }[] = [], w = { off: false };
   const wire: Wire = {
     async post(url, bytes) {
@@ -248,7 +261,7 @@ function device(name: string) {
     find: async (text) => (w.off ? [] : [...town].map(([from, d]) => ({ from, text: d.hear(text) })).filter((x) => x.text)),
   };
   const air = { open: async (knock: any, hear: any) => { town.set(at, { knock, hear }); return 47475; }, close: () => { town.delete(at); }, addresses: () => [at] };
-  const r = record({ store, wire, air, name, id: String(houses).padStart(32, "0"), send: (type, data) => { events.push({ type, data }); } });
+  const r = record({ store, wire, air, name, shelf, id: String(houses).padStart(32, "0"), send: (type, data) => { events.push({ type, data }); } });
   return { ...r, store, events, at, w, name };
 }
 async function connect(main: End, other: End) {
@@ -311,6 +324,43 @@ test("chats that come in on the laptop by themselves reach the main copy, and so
   pc.store.undoLast();
   assert.equal(pc.store.entries([1, 2]).every((e) => pc.store.folders().find((x) => x.id === e.folderId)!.name === "Mindspeck"), true);
   assert.equal(visible(pc.store).length, 2);
+});
+
+test("a file brought in on the laptop is on the main copy's list, and can be taken out from both", async () => {
+  const pc = device("Desk"), lap = device("Laptop"), say = (t: string) => new TextEncoder().encode(t), list = (d: End) => lastImports(d.store).map((i) => [i.name, i.n, i.out]);
+  takeFile(lap.store, "early.md", say("From before they met"));
+  await connect(pc, lap);
+  takeFile(pc.store, "own.md", say("Only here"));
+  const came = await takeSlowly(lap.store, "laptop.zip", zipSync({ "Boat/Hull.md": say("Two coats"), "Garden/Leeks.md": say("Sow in March") }), 1.7e12);
+  assert.equal(came.kept, 2);
+  lap.copy.brought(imports(lap.store).slice(-1));
+  await lap.sync(true);
+  same(pc.store, lap.store);
+  assert.deepEqual(list(pc).map((x) => x[0]).sort(), ["early.md", "laptop.zip", "own.md"]);
+  assert.deepEqual(list(lap), list(pc));
+  await lap.call("POST /api/import/out", lastImports(lap.store).find((i) => i.name === "laptop.zip"));
+  await lap.sync(true);
+  assert.deepEqual(visible(pc.store), ["early\n\nFrom before they met", "own\n\nOnly here"]);
+  same(pc.store, lap.store);
+  assert.deepEqual(list(pc).find((x) => x[0] === "laptop.zip"), ["laptop.zip", 2, true]);
+  takeOut(pc.store, { ...lastImports(pc.store).find((i) => i.name === "laptop.zip")!, back: true });
+  assert.equal(visible(pc.store).length, 4);
+});
+
+test("a program that may not take a change back on the laptop doesn't take it back on the main copy either", async () => {
+  const pc = device("Desk"), lap = device("Laptop");
+  await connect(pc, lap);
+  const here = core({ store: () => lap.store, mine: lap.store, send: () => {}, keep: lap.copy.keep });
+  here.perform("remember", { text: "The boat leaks" }, "You", true);
+  await lap.sync(true);
+  assert.match(here.perform("undo", {}, "Codex").text, /Nothing was taken back/);
+  await lap.sync(true);
+  assert.deepEqual(visible(pc.store), ["The boat leaks"]);
+  same(pc.store, lap.store);
+  here.perform("undo", {}, "You", true);
+  await lap.sync(true);
+  assert.deepEqual(visible(pc.store), []);
+  same(pc.store, lap.store);
 });
 
 test("two phones without a computer, and what one writes reaches the other", async () => {
@@ -384,6 +434,30 @@ test("a join that is cut off halfway loses nothing and is finished later", async
   assert.equal(rows(pc.store, "entries").length, 42);
 });
 
+test("a first sync that is cut off goes on where it stopped, and a sync with nothing new is no change", async () => {
+  const kept = new Map<string, any>(), shelf: Shelf = { put: (l) => { for (const b of l) kept.set(`${b.table}:${b.at}`, b); }, take: () => [...kept.values()], clear: () => kept.clear() };
+  const pc = device("Desk"), phone = device("Phone", shelf);
+  pc.store.tx(() => { for (let i = 0; i < 9000; i++) pc.store.add({ source: "written", speaker: "me", ts: i + 1, text: `Entry ${i} ${"word ".repeat(60)}` }); });
+  await pc.call("POST /api/devices/pair", { on: true });
+  await phone.call("POST /api/main/meet", { host: pc.at });
+  const done = phone.call("POST /api/main/match", { yes: true }), real = town.get(pc.at)!; let n = 0;
+  town.set(pc.at, { ...real, knock: (k) => (k.path.startsWith("/box/") && ++n > 4 ? Promise.reject(new Error("cut")) : real.knock(k)) });
+  await pc.call("POST /api/devices/match", { yes: true });
+  await assert.rejects(done as Promise<unknown>);
+  assert.equal(rows(phone.store, "entries").length, 0);
+  assert.ok(kept.size > 20, `${kept.size} blocks wait`);
+  // One of them changed at home meanwhile, so it has to come again.
+  pc.store.editEntry(3, "Reworded at the desk", "You");
+  let asked = 0; const had = kept.size, take = shelf.take; shelf.take = () => { asked = had; return take(); };
+  town.set(pc.at, real);
+  await phone.sync(true);
+  same(pc.store, phone.store);
+  assert.ok(asked); assert.equal(kept.size, 0);
+  const { rev } = phone.store;
+  await phone.sync(true);
+  assert.equal(phone.store.rev, rev);
+});
+
 test("a phone asks for a connection, and the AI on the computer explains it and looks it up", async () => {
   const seen: string[] = [], mind: Mind = { name: "Claude", web: true, think: async (q) => {
     seen.push(q.prompt);
@@ -419,4 +493,267 @@ test("a phone asks for a connection, and the AI on the computer explains it and 
   assert.equal((await nexts(t.pc)).asked[0].told?.say, "Both follow the wind.");
   t.wire.off = true;
   assert.match((await done({ doing: "tell", key })).error, /can't be reached/);
+});
+
+// ---- nothing gets lost between the two ----
+
+const all = (s: Store) => s.all("SELECT text FROM entries WHERE private = 0 AND text <> '' ORDER BY text").map((r) => r.text as string);
+const names = (s: Store) => s.notes().map((n) => n.title).sort();
+const remember = (t: ReturnType<typeof pair>, text: string) => t.phone.call("POST /api/act", { name: "remember", args: { text } });
+
+test("a phone fills an empty record on the computer again, and never empties itself", async () => {
+  const t = pair();
+  for (let i = 0; i < 300; i++) entry(t.pc, `Entry number ${i}`, `n${i}`);
+  t.pc.saveNote({ title: "Plan", lines: [{ text: "Buy a sail", cites: [3], by: "You" }], by: "You" });
+  await join2(t);
+  await t.phone.call("POST /api/note", { title: "From the phone", lines: [{ text: "Mine", cites: [], by: "You" }], folderId: null });
+  await t.phone.sync(true);
+  await remember(t, "Written while the computer was broken");
+  const empty = new Store(join(t.home, "again.db"));
+  await t.swap(empty);
+  await t.phone.sync(true);
+  for (const s of [t.mine, empty]) { assert.equal(all(s).length, 301); assert.deepEqual(names(s), ["From the phone", "Plan"]); }
+  const plan = empty.note(empty.findNote("Plan")!)!;
+  assert.equal(empty.entry(plan.lines[0].cites[0])!.text, "Entry number 2");
+  await t.phone.sync(true);
+  assert.equal(all(empty).length, 301);
+});
+
+test("an older copy on the computer gets back what the phone still has, and erased words stay erased", async () => {
+  const t = pair(), secret = entry(t.pc, "Words to forget", "s")!.id;
+  entry(t.pc, "Old", "o");
+  await join2(t);
+  t.pc.copyTo(join(t.home, "old.db"));
+  await remember(t, "Written today");
+  await t.phone.call("POST /api/note", { title: "Today", lines: [{ text: "A note of today", cites: [], by: "You" }], folderId: null });
+  await t.phone.sync(true);
+  t.pc.erase(secret);
+  await t.phone.sync(true);
+  const old = new Store(join(t.home, "old.db"));
+  old.setSetting("record", "another");
+  await t.swap(old);
+  await remember(t, "Written after");
+  await t.phone.sync(true);
+  for (const s of [t.mine, old]) { assert.deepEqual(all(s), ["Old", "Written after", "Written today"]); assert.deepEqual(names(s), ["Today"]); }
+});
+
+test("an older copy put back by hand is noticed too, also when only a note or its words are newer", async () => {
+  const t = pair(), line = (text: string) => ({ text, cites: [], by: "You" });
+  const id = t.pc.saveNote({ title: "Plan", lines: [line("One")], by: "You" });
+  await join2(t);
+  t.pc.copyTo(join(t.home, "one.db"));
+  await t.phone.call("POST /api/note", { title: "Today", lines: [line("Two hours of thoughts")], folderId: null });
+  await t.phone.call("POST /api/note", { id: t.mine.findNote("Plan"), title: "Plan", lines: [line("One"), line("Two")], folderId: null });
+  await t.phone.sync(true);
+  assert.equal(t.pc.note(id)!.lines.length, 2);
+  const old = new Store(join(t.home, "one.db"));
+  // It is used for a while before the phone is back, so the numbers of the changes are taken again.
+  for (const n of ["A", "B", "C"]) old.change("You", n, () => old.makeFolder(n));
+  await t.swap(old);
+  await t.phone.sync(true);
+  for (const s of [old, t.mine]) { assert.deepEqual(names(s).sort(), ["Plan", "Today"]); assert.deepEqual(s.note(s.findNote("Plan")!)!.lines.map((l) => l.text), ["One", "Two"]); }
+});
+
+test("what was erased on one device does not come back from another through an older copy", async () => {
+  const t = pair();
+  entry(t.pc, "Old", "o");
+  await join2(t);
+  t.pc.copyTo(join(t.home, "then.db"));
+  entry(t.pc, "Never again", "n");
+  await t.phone.sync(true);
+  await t.phone.call("POST /api/entry", { do: "erase", id: t.mine.get("SELECT id FROM entries WHERE text = 'Never again'")!.id });
+  const old = new Store(join(t.home, "then.db"));
+  await t.swap(old);
+  await t.phone.sync(true);
+  // Another device still has it.
+  const b: any = { entries: [{ ...t.pc.get("SELECT * FROM entries WHERE text = 'Never again'"), id: 2 ** 30 + 5, folder_id: null, thread_id: null }] };
+  takeRows(old, b, "Laptop");
+  assert.deepEqual(all(old), ["Old"]);
+  assert.ok(old.verify().ok);
+});
+
+test("a note written on both while apart keeps both", async () => {
+  const t = pair(), line = (text: string) => ({ text, cites: [], by: "You" });
+  t.pc.saveNote({ title: "Plan", lines: [line("One")], by: "You" });
+  await join2(t);
+  const id = t.mine.findNote("Plan")!;
+  t.wire.off = true;
+  await t.phone.call("POST /api/note", { id, title: "Plan", lines: [line("One"), line("On the phone")], folderId: null });
+  await t.phone.call("POST /api/note", { id, title: "Plan", lines: [line("One"), line("On the phone"), line("And more")], folderId: null });
+  t.pc.saveNote({ id, title: "Plan", lines: [line("At the desk"), line("One")], by: "You" });
+  t.wire.off = false;
+  await t.phone.sync(true);
+  for (const s of [t.pc, t.mine]) assert.deepEqual(s.note(id)!.lines.map((l) => l.text), ["At the desk", "One", "On the phone", "And more"]);
+});
+
+test("a phone put back from an older copy still hands over what is new", async () => {
+  const t = pair();
+  entry(t.pc, "Old", "o");
+  await join2(t);
+  const seq = () => t.mine.get("SELECT value FROM phone_kv WHERE key = 'seq'")!.value, then = seq();
+  await remember(t, "First"); await remember(t, "Second");
+  await t.phone.sync(true);
+  t.mine.run("UPDATE phone_kv SET value = ? WHERE key = 'seq'", then);
+  await remember(t, "Third");
+  await t.phone.sync(true);
+  assert.deepEqual(all(t.pc), ["First", "Old", "Second", "Third"]);
+});
+
+test("joining again after a lost answer doubles nothing", async () => {
+  const t = pair();
+  entry(t.pc, "Old", "o");
+  await join2(t);
+  await remember(t, "Once");
+  t.wire.lose = 9;
+  await t.phone.sync(true).catch(() => {});
+  t.wire.lose = 0;
+  await t.phone.call("POST /api/main/leave", {});
+  t.phones.drop("ab".repeat(16));
+  await join2(t);
+  assert.deepEqual(all(t.pc), ["Old", "Once"]);
+  assert.deepEqual(all(t.mine), ["Old", "Once"]);
+});
+
+test("spaces made on both sides are both kept", async () => {
+  const t = pair();
+  const a = t.pc.makeFolder("A"), b = t.pc.makeFolder("B");
+  t.pc.setSetting("spaces", JSON.stringify({ home: [a] }));
+  await join2(t);
+  t.wire.off = true;
+  await t.phone.call("POST /api/setting", { key: "spaces", value: JSON.stringify({ home: [a], phone: [b] }) });
+  t.pc.setSetting("spaces", JSON.stringify({ home: [a], desk: [b] }));
+  t.wire.off = false;
+  await t.phone.sync(true);
+  assert.deepEqual(JSON.parse(t.pc.setting("spaces", "")), { home: [a], desk: [b], phone: [b] });
+});
+
+test("new things that had to wait are not called up to date", async () => {
+  const t = pair();
+  entry(t.pc, "Old", "o");
+  await join2(t);
+  await t.phone.call("POST /api/view", { view: { screen: "write" } });
+  entry(t.pc, "New", "n");
+  await t.phone.sync();
+  const { main } = await t.phone.call("GET /api/devices", {}) as any;
+  assert.match(main.why, /when you close this note/);
+  await t.phone.call("POST /api/view", { view: { screen: "home" } });
+  for (let i = 0; i < 100 && all(t.mine).length < 2; i++) await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(all(t.mine), ["New", "Old"]);
+});
+
+test("an older phone that joins again is heard from its first change", () => {
+  const { pc, phones } = pair(), live = { seat: core({ store: () => pc, mine: pc, send: () => {} }) }, p = { id: "cd".repeat(16), name: "Old phone" };
+  const take = (seq: number, text: string, acked: number) => (phones as any).take(p, live, { acked, ops: [{ seq, path: "act", body: { name: "remember", args: { text }, actor: "You" }, at: Date.now(), made: [] }] });
+  take(40, "Before", 39); take(41, "Before too", 40);
+  take(1, "After joining again", 0);
+  assert.deepEqual(all(pc), ["After joining again", "Before", "Before too"]);
+});
+
+test("files brought in away from the main copy come out the same there, and so does taking one out", async () => {
+  const pc = device("Desk"), lap = device("Laptop");
+  pc.store.add({ source: "file", sourceId: "todo.md", speaker: "me", ts: 1, text: "todo\n\nVarnish the hull\nBuy new rope" });
+  await connect(pc, lap);
+  lap.w.off = true;
+  const say = (x: unknown) => new TextEncoder().encode(typeof x === "string" ? x : JSON.stringify(x));
+  const file = (name: string, bytes: Uint8Array) => lap.call("POST /api/file", { name, ts: 1.7e12, bytes }) as any;
+  // The same name with other words, a zip with directories, and an export.
+  assert.equal((await file("todo.md", say("Milk\nEggs\nBread\nLeeks"))).kept, 1);
+  assert.equal((await file("n.zip", zipSync({ "N/Boat/Hull.md": say("Two coats."), "N/Garden/Leeks.md": say("Sow in March.") }))).kept, 2);
+  await file("conversations.json", say([{ uuid: "c", name: "Rope", chat_messages: [{ uuid: "m", sender: "human", created_at: "2025-03-03T10:00:00Z", text: "Which rope floats?", content: [] }] }]));
+  await lap.call("POST /api/import/out", (await lap.call("GET /api/imports", {}) as any[])[1]);
+  assert.equal(visible(lap.store).length, 3);
+  lap.w.off = false;
+  await lap.call("POST /api/main/sync", {});
+  for (let i = 0; i < 100 && visible(pc.store).length < 3; i++) await new Promise((r) => setTimeout(r, 50));
+  await lap.call("POST /api/main/sync", {});
+  assert.deepEqual(visible(pc.store), visible(lap.store));
+  assert.ok(visible(pc.store).some((t) => t.includes("Varnish")) && visible(pc.store).some((t) => t.includes("Milk")));
+  same(pc.store, lap.store);
+});
+
+test("a note waits on the phone while the computer's disk is full", async () => {
+  const t = pair(); entry(t.pc, "Old entry", "o"); await join2(t);
+  t.wire.off = true;
+  await t.phone.call("POST /api/note", { title: "Train", lines: [{ text: "My long note, written on the train. ".repeat(3000), cites: [], by: "You" }], folderId: null });
+  t.pc.get(`PRAGMA max_page_count = ${t.pc.get("PRAGMA page_count")!.page_count}`);
+  t.wire.off = false;
+  await assert.rejects(t.phone.sync(true), /disk is full/);
+  assert.equal(t.mine.notes().length, 1); assert.equal(t.pc.notes().length, 0);
+  t.pc.get("PRAGMA max_page_count = 1000000");
+  await t.phone.sync(true);
+  assert.equal(t.mine.notes().length, 1); assert.equal(t.pc.notes().length, 1);
+});
+
+test("going back to a copy on a device that follows never erases something else on the main one", async () => {
+  const t = pair(); entry(t.pc, "Old entry", "o");
+  const h = mkdtempSync(join(tmpdir(), "mindspeck-lap-")); homes.push(h);
+  const copies = new Copies(h), path = join(h, "record.db");
+  const start = () => { const s = new Store(path); Object.assign(t, { mine: s, phone: record({ store: s, wire: t.wire, air: silent, name: "Laptop", id: "ab".repeat(16), send() {} }) }); };
+  start(); await join2(t);
+  const copy = copies.make(t.mine)!.file;
+  const keep = entry(t.pc, "An important thought nobody erased", "k")!.id, gone = entry(t.pc, "A secret", "s")!.id;
+  await t.phone.sync(true);
+  t.pc.erase(gone); await t.phone.sync(true);
+  t.mine.close(); copies.use(copy); start(); stores.push(t.mine);
+  await t.phone.sync(true);
+  assert.equal(t.pc.get("SELECT text FROM entries WHERE id = ?", keep)!.text, "An important thought nobody erased");
+  assert.equal(t.mine.get("SELECT text FROM entries WHERE id = ?", keep)!.text, "An important thought nobody erased");
+  assert.equal(t.pc.get("SELECT text FROM entries WHERE id = ?", gone)!.text, "");
+});
+
+test("a disk that turns out to be full at the very end loses nothing either", async () => {
+  const t = pair(); entry(t.pc, "Old entry", "o"); await join2(t);
+  t.wire.off = true;
+  await t.phone.call("POST /api/note", { title: "Train", lines: [{ text: "Written on the train", cites: [], by: "You" }], folderId: null });
+  const db = (t.pc as any).db, exec = db.exec.bind(db);
+  db.exec = (sql: string) => { if (sql === "COMMIT" && t.pc.notes().length) { exec("ROLLBACK"); throw new Error("database or disk is full"); } return exec(sql); };
+  t.wire.off = false;
+  await assert.rejects(t.phone.sync(true), /disk is full/);
+  assert.equal(t.pc.notes().length, 0);
+  db.exec = exec;
+  await t.phone.sync(true);
+  assert.equal(t.mine.notes().length, 1); assert.equal(t.pc.notes().length, 1);
+});
+
+test("a note's title about a full disk doesn't hold up everything after it", async () => {
+  const t = pair(), say = (title: string, text: string) => t.pc.saveNote({ title, lines: [{ text, cites: [], by: "You" }], folderId: null, by: "You" });
+  say("Fix for database is locked", "Try again later"); const shop = say("Shopping", "Milk"); await join2(t);
+  t.wire.off = true;
+  await t.phone.call("POST /api/act", { name: "edit_note", args: { title: "Shopping", add: [{ text: "Bread" }] }, view: { screen: "brain", filter: {} } });
+  await t.phone.call("POST /api/note", { title: "Later", lines: [{ text: "Written after it", cites: [], by: "You" }], folderId: null });
+  t.pc.dropNote(shop);
+  t.wire.off = false;
+  await t.phone.sync(true).catch(() => {}); await t.phone.sync(true);
+  assert.equal(t.mine.get("SELECT COUNT(*) n FROM phone_ops")!.n, 0);
+  assert.ok(t.pc.notes().some((n) => n.title === "Later"));
+});
+
+test("going back to a copy on a device that follows leaves newer work on the main one alone", async () => {
+  const t = pair(); entry(t.pc, "Old entry", "o");
+  const h = mkdtempSync(join(tmpdir(), "mindspeck-lap-")); homes.push(h);
+  const copies = new Copies(h), path = join(h, "record.db");
+  const start = () => { const s = new Store(path); Object.assign(t, { mine: s, phone: record({ store: s, wire: t.wire, air: silent, name: "Laptop", id: "ab".repeat(16), send() {} }) }); };
+  const secret = entry(t.pc, "The surprise is a red bicycle", "s")!.id, code = entry(t.pc, "The code is 1234", "c")!.id, late = entry(t.pc, "A thought that turns private later", "l")!.id;
+  const chat = t.pc.thread("claude", "chat-1", "Someone else's talk"); const said = t.pc.add({ source: "claude", sourceId: "m1", threadId: chat, speaker: "me", ts: 9, text: "Not my words" })!.id;
+  t.pc.setPrivate(code, true);
+  const own = { text: "Call the baker", cites: [], by: "You" }, note = t.pc.saveNote({ title: "Birthday", lines: [own, { text: "A red bicycle was picked", cites: [secret], by: "Claude" }], folderId: null, by: "You" });
+  start(); await join2(t);
+  const copy = copies.make(t.mine)!.file;
+  t.pc.erase(secret); t.pc.editEntry(code, "The code is 9876", "You"); t.pc.tag([code], "idea"); t.pc.tag([late], "todo"); t.pc.editEntry(late, "A thought, put better", "You");
+  t.pc.saveNote({ id: note, title: "Birthday", lines: [own, { text: "Twelve guests said yes", cites: [], by: "You" }], folderId: null, by: "You" });
+  await t.phone.sync(true);
+  t.wire.off = true; // these two were only said here, and the main copy hears of them after going back
+  await t.phone.call("POST /api/entry", { id: late, do: "private", on: true });
+  await t.phone.call("POST /api/act", { name: "not_mine", args: { id: `e${said}` }, view: { screen: "brain", filter: {} } });
+  t.wire.off = false;
+  t.mine.close(); copies.use(copy); start(); stores.push(t.mine);
+  await t.phone.sync(true); await t.phone.sync(true);
+  for (const s of [t.pc, t.mine]) {
+    assert.deepEqual(s.note(note)!.lines.map((l) => l.text), ["Call the baker", "Twelve guests said yes"]);
+    const row = (id: number) => { const e = s.get("SELECT text, tags, private FROM entries WHERE id = ?", id)!; return [e.text, e.tags, e.private]; };
+    assert.deepEqual(row(code), ["The code is 9876", "idea", 1]);
+    assert.deepEqual(row(late), ["A thought, put better", "todo", 1]);
+    assert.equal(row(secret)[0], "");
+    assert.equal(s.threadRow(chat)!.mine, 0);
+  }
 });

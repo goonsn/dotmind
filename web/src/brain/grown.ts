@@ -1,5 +1,5 @@
 import { ARMS, BONES, BRAIN, BRAIN_AT, BRAIN_SIZE, canalAt, LAYER_PART, LEGS, LEFT_FOOT, LEFT_HAND, PARTS, type Place, RIBS, RIGHT_FOOT, RIGHT_HAND, SKULL, SPINE, toBody, toReal, turnBy, shut, TURNS, TWIST, type Twist, twisted, opened } from "./anatomy.ts";
-import { add, ball, bent, type Body, keepWith, len, lerp, Line, mixV, scatter, soft, sub, trunkOf, type V, Wires } from "./bodies.ts";
+import { add, ball, bent, type Body, folds, keepWith, len, lerp, Line, mixV, scatter, soft, sub, trunkOf, type V, Wires } from "./bodies.ts";
 import { inks, type ScanName, scanOf } from "./scans.ts";
 import { brainCloud, growingBrain, noise, random } from "./shape.ts";
 
@@ -41,6 +41,93 @@ export const grownNeeds = (chats: number, notes: number, whole: boolean): ScanNa
   const { n } = shares(chats, notes, whole); if (!n.some((k, z) => k && z > SPINE)) return ["folds"];
   return ["folds", "skeleton", PARTS[SPINE].model!.file, ...PARTS.flatMap((p, z) => (z > SKULL && n[z] ? [p.model!.file] : []))];
 };
+
+// ---- who lies where in the whole body ----
+
+/** The entries of a record, by number. `order` is how they fill a part, and 0 as a folder is none. */
+export interface Crowd { folder: ArrayLike<number>; ts: ArrayLike<number>; talk: (e: number) => boolean; order: number[] }
+/** What the head has room for: how many it should get, how many places its outline and stem have, and how many entries fit once so many have no project and so many extra ones go into the stem. */
+export interface Head { want: number; line: number; seats: (bare: number, others: number, extra: number) => number }
+/** Whether a project fills more of a part than any other. */
+export function leads(list: number[], folder: ArrayLike<number>, id: number) { const many = new Map<number, number>(); for (const e of list) many.set(folder[e], (many.get(folder[e]) ?? 0) + 1); const own = many.get(id) ?? 0; return own > 0 && [...many.values()].every((n) => n <= own); }
+/** So much of an organ is its own project. The rest comes from the others, so it looks alive. */
+const OWN = 0.8;
+/** Which entries lie in which part. The head and the spine show some of every project, each organ is mostly the project that lives there, and everything else lies along the bones, project by project. */
+export function settle({ folder, ts, talk, order }: Crowd, room: number[], tenants: Record<string, number>, mixed: boolean, head: Head): { who: number[][]; bare: number[] } {
+  const count = order.length, some = (list: number[], many: number) => { const step = Math.max(1, list.length / Math.max(1, many)); return Array.from({ length: Math.min(many, list.length) }, (_, i) => list[Math.floor(i * step)]); };
+  const who: number[][] = PARTS.map(() => []), loose = order.filter((e) => !folder[e]).sort((a, b) => a - b).sort((a, b) => (talk(b) ? 1 : 0) - (talk(a) ? 1 : 0)), kept = new Set<number>();
+  // A small project with an organ keeps half of itself for it, the newest, before the head and the spine take theirs.
+  for (const id of new Set(Object.values(tenants))) { const all = order.filter((e) => folder[e] === id), need = PARTS.reduce((s, p, z) => s + (tenants[p.key] === id ? room[z] : 0), 0); if (all.length < need * 2) for (const e of all.sort((a, b) => ts[b] - ts[a] || b - a).slice(0, Math.ceil(all.length / 2))) kept.add(e); }
+  const sorted = order.filter((e) => folder[e] && talk(e) && !kept.has(e));
+  // What has no project yet goes to the head first, as many as its outline and its stem have room for, or more when there is little else.
+  const bare = loose.slice(0, Math.min(head.want, Math.max(head.want >> 1 < head.line ? head.want >> 1 : head.line, head.want - sorted.length))), others = Math.min(sorted.length, Math.max(0, Math.min(head.want, head.seats(bare.length, sorted.length, 0)) - bare.length));
+  who[BRAIN] = [...bare, ...some(sorted, others)];
+  const gone = new Set(who[BRAIN]), back = some(order.filter((e) => !talk(e) && !gone.has(e) && !kept.has(e)).sort((a, b) => (folder[a] ? 1 : 0) - (folder[b] ? 1 : 0)), Math.min(room[SPINE], Math.floor(count * 0.16)));
+  who[SPINE] = back; for (const e of back) gone.add(e);
+
+  const rest = order.filter((e) => !gone.has(e)), organs = [...PARTS.keys()].filter((z) => z > SKULL), bones = [...PARTS.keys()].filter((z) => z > SPINE && z <= SKULL);
+  const full = Math.min(1, rest.length / Math.max(1, [...organs, ...bones].reduce((s, z) => s + room[z], 0))), size = new Map<number, number>(), of = new Map<number, number[]>();
+  for (const e of order) size.set(folder[e], (size.get(folder[e]) ?? 0) + 1);
+  for (const e of rest) { const l = of.get(folder[e]); if (l) l.push(e); else of.set(folder[e], [e]); }
+  const lives = organs.map((z) => ({ z, id: tenants[PARTS[z].key] ?? -1, want: Math.round(room[z] * full), own: 0 })), used = new Set<number>(), homed = new Set(lives.map((o) => o.id));
+  for (const o of lives) o.own = o.id < 0 ? 0 : Math.ceil(o.want * (mixed && size.size > (size.has(0) ? 2 : 1) ? OWN : 1));
+  // The newest of a project lie in its organ. With several organs each gets its part.
+  for (const id of homed) {
+    const mine = lives.filter((o) => o.id === id), list = [...(of.get(id) ?? [])].sort((a, b) => ts[b] - ts[a] || b - a), sum = mine.reduce((s, o) => s + o.own, 0), few = Math.min(1, list.length / Math.max(1, sum)); let at = 0;
+    for (const o of mine) { who[o.z] = list.slice(at, Math.min(list.length, at + Math.round(o.own * few))); at += who[o.z].length; for (const e of who[o.z]) used.add(e); }
+  }
+  // A steady pick of the small projects goes in between, and where there are none, of the others.
+  const turn = new Map([...of.keys()].sort((a, b) => (homed.has(a) ? 1 : a ? 0 : 2) - (homed.has(b) ? 1 : b ? 0 : 2) || size.get(b)! - size.get(a)! || a - b).map((id, i) => [id, i])), rank = new Int32Array(count), when = new Int32Array(count); order.forEach((e, i) => { rank[e] = turn.get(folder[e]) ?? 0; when[e] = i; });
+  const left = rest.filter((e) => !used.has(e)).sort((a, b) => rank[a] - rank[b] || when[a] - when[b]);
+  const small = left.filter((e) => !homed.has(folder[e]) && folder[e]), big = left.filter((e) => homed.has(folder[e])), need = lives.map((o) => (o.id < 0 ? o.want : Math.min(o.want - o.own, Math.ceil(who[o.z].length * (1 / OWN - 1))))), all = need.reduce((a, b) => a + b, 0);
+  const take = (list: number[], many: number[]) => {
+    const sum = many.reduce((a, b) => a + b, 0), pick = some(list, sum), open = lives.map((_, i) => many[i]);
+    // Dealt round like cards, so every organ gets some of each.
+    let i = 0; for (const e of pick) { for (let k = 0; k < lives.length && !(open[i] > 0 && lives[i].id !== folder[e]); k++) i = (i + 1) % lives.length; if (open[i] > 0 && lives[i].id !== folder[e]) { who[lives[i].z].push(e); used.add(e); open[i]--; } i = (i + 1) % lives.length; }
+    return open;
+  };
+  if (all) { let open = need; for (const list of homed.has(-1) ? [left] : [small, big]) open = take(list, open); }
+  // The bones, all filled to the same degree, with a stretch of one project after the other and a few of them on every bone. What they have no room for goes wherever there is some.
+  const last = left.filter((e) => !used.has(e)).sort((a, b) => (folder[a] ? 0 : 1) - (folder[b] ? 0 : 1)), space = bones.reduce((s, z) => s + room[z], 0), fits = Math.min(last.length, space);
+  if (mixed) {
+    const runs = new Map<number, number[]>(), long = Math.max(8, fits / (bones.length * 4)), row: { at: number; list: number[] }[] = []; for (const e of last) { const l = runs.get(folder[e]); if (l) l.push(e); else runs.set(folder[e], [e]); }
+    let k = 0; for (const [id, l] of runs) { const many = Math.max(1, Math.round(l.length / long)), shift = (++k * 0.618) % 1; for (let i = 0; i < many; i++) row.push({ at: id ? (i + shift) / many : 2, list: l.slice(Math.round((i * l.length) / many), Math.round(((i + 1) * l.length) / many)) }); }
+    last.splice(0, last.length, ...row.sort((a, b) => a.at - b.at).flatMap((r) => r.list));
+  }
+  let done = 0, sum = 0; for (const z of bones) { sum += room[z]; const till = Math.round((fits * sum) / space); who[z] = last.slice(done, till); done = till; }
+  const over = last.slice(done), free = organs.map((z) => room[z] - who[z].length), more = Math.min(1, over.length / Math.max(1, free.reduce((a, b) => a + b, 0)));
+  organs.forEach((z, i) => { who[z].push(...over.splice(0, Math.min(free[i], Math.ceil(free[i] * more)))); });
+  who[SPINE].push(...over.splice(0, room[SPINE] - who[SPINE].length));
+  if (over.length) { who[BRAIN].push(...over); bare.push(...over.filter((e) => !folder[e])); head.seats(bare.length, who[BRAIN].length - bare.length, over.length); }
+  for (const list of who) list.sort((a, b) => when[a] - when[b]);
+  return { who, bare };
+}
+
+/** Where everyone lay a moment ago. */
+export interface Seats { body: Body; key: string; ids: number[]; folder: number[]; of: ArrayLike<number>; labels: string[]; place: Int32Array; own: Int16Array; edge: number }
+/** The same places for everyone who was there, so one more entry finds itself a seat and moves nobody. Null when too much is different for that. */
+export function stay(was: Seats | null, now: Pick<Seats, "body" | "key" | "ids" | "folder" | "of" | "labels">, tenants: Record<string, number>, stem?: Set<number>, part?: (e: number) => number): Pick<Seats, "place" | "own" | "edge"> | null {
+  if (!was || was.body !== now.body || was.key !== now.key) return null;
+  const { ids, folder, of, body } = now, slot = new Map(now.labels.map((l, i) => [l, i])), turn = was.labels.map((l) => slot.get(l) ?? -1); if (turn.includes(-1)) return null;
+  const at = new Map(was.ids.map((id, i) => [id, i])), place = new Int32Array(ids.length).fill(-1), lone: number[] = [], many = Math.max(24, ids.length * 0.004), taken = new Uint8Array(body.n);
+  ids.forEach((id, e) => { const i = at.get(id); if (i !== undefined && was.folder[i] === folder[e] && turn[was.of[i]] === of[e] && was.place[i] >= 0) { place[e] = was.place[i]; taken[place[e]] = 1; } else lone.push(e); });
+  if (lone.length > many || was.ids.length - (ids.length - lone.length) > many) return null;
+  const own = was.own.map((g) => turn[g]), free: number[] = []; for (let w = 0; w < body.n; w++) if (!taken[w]) free.push(w);
+  for (const e of lone) {
+    // Into the organ of its project if there is a place, else next to one of its own. In any other shape into the patch of its project, and the stem is for what has none. A body that still grows says which `part` takes it.
+    const home = (w: number) => (!body.zone ? (folder[e] || !stem?.size ? own[w] === of[e] && !stem?.has(w) : stem.has(w)) : part ? body.zone[w] === part(e) : folder[e] ? body.zone![w] > SPINE && tenants[PARTS[body.zone![w]].key] === folder[e] : body.zone![w] === BRAIN), near = free.filter(home), kin: number[] = []; let best = -1, low = Infinity;
+    if (!near.length) for (let i = ids.length - 1; i >= 0 && kin.length < 60; i--) if (folder[i] === folder[e] && place[i] >= 0 && i !== e) kin.push(place[i]);
+    for (const w of near.length ? near : free) {
+      let d = kin.length ? Infinity : 0; for (const k of kin) d = Math.min(d, (body.pos[w * 3] - body.pos[k * 3]) ** 2 + (body.pos[w * 3 + 1] - body.pos[k * 3 + 1]) ** 2 + (body.pos[w * 3 + 2] - body.pos[k * 3 + 2]) ** 2);
+      // Not in somebody else's organ or the stem, as long as there is room on the bones.
+      d += near.length ? (own[w] === of[e] ? 0 : 1) : !body.zone ? (stem?.has(w) ? 9 : 0) : body.zone[w] === BRAIN ? 60 : tenants[PARTS[body.zone[w]].key] ? 30 : 0;
+      if (d < low) { low = d; best = w; }
+    }
+    if (best < 0) return null;
+    place[e] = best; own[best] = of[e]; free.splice(free.indexOf(best), 1);
+  }
+  return { place, own, edge: was.edge };
+}
 
 // ---- specks, ready to be put in ----
 
@@ -98,7 +185,7 @@ const FEW = Math.min(8000, PHONE_SPECKS / 12);
 function layOrgan(z: number): Specks {
   const known = organs.get(z); if (known) return known;
   const m = PARTS[z].model!, s = scanOf(m.file); if (!s) throw new Error(`${m.file} isn't here yet`);
-  const { room, tint, bright } = inks(m.file), rnd = random(40 + z), pick: number[] = [], thin = m.file === "thyroid", few = z === SPINE ? FEW * 2 : FEW;
+  const { room, tint, bright } = inks(m.file), rnd = random(40 + z), pick: number[] = [], thin = m.file === "thyroid", few = z === SPINE ? FEW * (PHONE_SPECKS < 1e6 ? 2 : 3) : FEW;
   for (let tries = 0; pick.length < few && tries < few * 40; tries++) { const i = Math.floor(rnd() * s.n); if (!thin || s.layer[i] === 0) pick.push(i); }
   const o = blank(pick.length); let top = -Infinity, low = Infinity;
   pick.forEach((i, j) => {
@@ -154,7 +241,7 @@ export function grownBody(chats: number, notes: number, whole = false): Body {
   const canal = [1440, 1400, 1346, 1300, 1247, 1190, 1133, 1060, 964, 900, 850].map((y) => toBody([0, y, canalAt(y)]));
   const mid = new Line(bent([[0, 0.92, -0.01], [0, 0.72, -0.026], ...canal], 120), 0, 0, START);
   const slim = lerp(0.72, 1, (size - 0.6) / 0.46) * lerp(0.62, 1, Math.min(1, inCord / 300)) * (inBack ? 0.5 : 1);
-  const wide = (t: number) => slim * (0.05 + 0.016 * full) * (1 - 0.35 * t) * Math.min(1, Math.max(0, (long - t) / 0.09) + 0.22) + slim * 0.022 * Math.exp(-((t / 0.11) ** 2));
+  const wide = (t: number) => slim * (0.05 + 0.016 * full) * (1 - 0.35 * t) * Math.min(1, soft((long - t) / Math.min(0.2, long * 0.55)) + 0.1) + slim * 0.022 * Math.exp(-((t / 0.11) ** 2));
   const pos = new Float32Array(n * 3), lay = new Float32Array(n * 3), lie = new Float32Array(n * 4), shade = new Float32Array(n).fill(1), zone = new Uint8Array(n), far = new Float32Array(n);
   let i = 0;
   const put = (p: V, z: number, d: number) => { pos.set(p, i * 3); lay.set(p, i * 3); zone[i] = z; far[i++] = d; };
@@ -214,9 +301,8 @@ export function grownBody(chats: number, notes: number, whole = false): Body {
   for (let k = 0; k < 9; k++) { const a = k * 2.4, pts: V[] = []; for (let j = 0; j <= 20; j++) { const t = (j / 20) * long, s = mid.at(t), R = wide(t) * (k % 3 ? 0.85 : 0.4), b = a + 0.5 * noise(t * 5, k * 7, 0); pts.push([s.p[0] + R * Math.cos(b), s.p[1], s.p[2] + R * Math.sin(b) * 0.9]); } w.run(pts, 0.005, 0.003, START, 0.02); }
 
   // A handful of chats can't draw a brain. Until there are enough, its folds lie there faintly, and they fade as it fills.
-  const faint = whole ? 0 : 1 - soft((inBrain - 150) / 1350), ghost: number[] = [], all0 = faint > 0 ? brainCloud(FULL.brain) : null;
-  if (all0) for (let k = 0; k < all0.n; k++) if (Math.abs(all0.shade[k] - 0.3) > 1e-3) ghost.push(k);
-  const still = built.reduce((s, b) => s + b.keep.length, 0), total = still + ghost.length, dust = { still, n: total, pos: new Float32Array(total * 3), speck: new Float32Array(total * 3), face: new Float32Array(total * 3), kind: new Float32Array(total), zone: new Uint8Array(total) };
+  const lines = whole || inBrain < 1500 ? folds(inBrain) : [];
+  const still = built.reduce((s, b) => s + b.keep.length, 0), total = still + lines.length, dust = { still, n: total, pos: new Float32Array(total * 3), speck: new Float32Array(total * 3), face: new Float32Array(total * 3), kind: new Float32Array(total), zone: new Uint8Array(total) };
   const core: number[] = [], bent0 = new Uint8Array(total), bent1: number[] = [], cores: { zone: number; from: number; to: number }[] = [];
   let j = 0;
   // Once there are organs, the ribs become a cage you can look into.
@@ -227,9 +313,9 @@ export function grownBody(chats: number, notes: number, whole = false): Body {
     const start = core.length / 3; if (thin === 1) for (let t = 0; t < s.coreOrder.length; t++) if (s.coreOrder[t] <= till) { for (let k = 0; k < 9; k++) core.push(s.core[t * 9 + k]); const on = s.coreTurns[t] ?? 0; bent1.push(on, on, on); }
     cores.push({ zone: z, from: start, to: core.length / 3 });
   }
-  for (const k of ghost) {
-    const x = all0!.pos[k * 3], y = all0!.pos[k * 3 + 1], z = all0!.pos[k * 3 + 2], p: V = [z * K * 1.08, y * K * 1.05 + HEAD[1], x * K * 1.04 + HEAD[2] - 0.03 * K], far = Math.hypot(x, y, z) || 1;
-    dust.pos.set(p, j * 3); dust.face.set([z / far, y / far, x / far], j * 3); dust.speck.set([len(sub(p, crown)) * 0.8, 0.3, faint * (0.025 + 0.11 * all0!.shade[k] ** 2)], j * 3); dust.kind[j] = 2; dust.zone[j++] = BRAIN;
+  for (const [x, y, z, light] of lines) {
+    const p: V = [z * K * 1.08, y * K * 1.05 + HEAD[1], x * K * 1.04 + HEAD[2] - 0.03 * K], far = Math.hypot(x, y, z) || 1;
+    dust.pos.set(p, j * 3); dust.face.set([z / far, y / far, x / far], j * 3); dust.speck.set([len(sub(p, crown)) * 0.8, 0.3, whole ? Math.max(0.055, light) : light], j * 3); dust.kind[j] = 2; dust.zone[j++] = BRAIN;
   }
 
   // Everything is measured from its own middle, so it stays in frame from every side.
@@ -250,7 +336,7 @@ export function grownBody(chats: number, notes: number, whole = false): Body {
   }
   const turned = new Set(turning), crowd = Math.max(inBrain, inCord * 0.8, Math.min(inBack, 14000) * 0.5, 400);
   let reach = 0; for (const d of far) reach = Math.max(reach, d); for (let k = 0; k < fibres.n; k++) reach = Math.max(reach, fibres.m[k * 4 + 1]);
-  const body: Body = { n, pos, shade, gap: Math.min(whole ? 0.021 : 0.03 * (high - low), (2.75 / Math.sqrt(crowd)) * 0.37 * 1.5), along: far, reach, strands: fibres, dust, core: hull.length ? hull : undefined, cores, trunk, lay, lie, mirror: 0, tall: high - low, wide: round * 2, deep: round, zone, turns: { at: Uint8Array.from({ length: n }, (_, k) => (turned.has(k) ? 1 : 0)), dust: bent0, core: Uint8Array.from(bent1) }, parts, heart, rim: top.rim, stalk: inStem ? [top.n, inBrain] : undefined };
+  const body: Body = { n, pos, shade, gap: Math.min(whole ? 0.021 : 0.014 * (high - low), (2.75 / Math.sqrt(crowd)) * 0.37 * 1.5), along: far, reach, strands: fibres, dust, core: hull.length ? hull : undefined, cores, trunk, lay, lie, mirror: 0, tall: high - low, wide: round * 2, deep: round, zone, turns: { at: Uint8Array.from({ length: n }, (_, k) => (turned.has(k) ? 1 : 0)), dust: bent0, core: Uint8Array.from(bent1) }, parts, heart, rim: top.rim, stalk: inStem ? [top.n, inBrain] : undefined };
   store(key, body);
   return body;
 }

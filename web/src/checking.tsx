@@ -3,8 +3,8 @@ import type { Check } from "../../shared/types.ts";
 import { rows } from "../../shared/diff.ts";
 import { Changes, Line } from "./reviewing.tsx";
 import { calm } from "./flight.ts";
-import { api, count, fail, get, set, tintOf, toast, useApp } from "./store.ts";
-import { Dot, forgetPeeks } from "./ui.tsx";
+import { api, count, fail, get, set, tintOf, toast, useApp, writing } from "./store.ts";
+import { Dot, forgetPeeks, useEarly, useFocusBack } from "./ui.tsx";
 
 const FEW = 3;
 /** The first few lines that are new or different, to see at a glance what a note gets. */
@@ -41,16 +41,19 @@ export function Checking() {
     on = requestAnimationFrame(step);
     return () => cancelAnimationFrame(on);
   }, [wrong]);
-  useEffect(() => { if (all && !wrong) yes.current?.focus({ preventScroll: true }); }, [all, wrong]);
+  const early = useEarly(all), { record } = get().server!;
+  useFocusBack();
+  useEffect(() => { if (all && !wrong && !writing()) yes.current?.focus({ preventScroll: true }); }, [all, wrong]);
 
   const leave = (then?: () => void) => { setGone(true); setTimeout(() => { set({ checks: get().checks && { ...get().checks!, open: false } }); then?.(); }, still ? 0 : 420); };
   const done = async () => {
+    if (early()) return;
     setBusy(true);
     try {
       const r = await api<{ ids: number[]; updated: number; held: number; missed: string[] }>("checks", { items: kept });
       forgetPeeks();
       const said = [r.updated && `${count(r.updated, "note", "notes")} updated`, r.held && `${r.held} still ${r.held === 1 ? "holds" : "hold"}`].filter(Boolean).join(", ") || "Your notes stayed as they were";
-      leave(() => { set({ checks: null }); toast(r.missed.length ? `${said}. ${r.missed.join(", ")} changed in the meantime, so check again.` : said, r.ids.length ? () => { void api("review", { ids: r.ids, undo: kept.map((k) => `note:${k.id}`) }).then(forgetPeeks, fail); } : undefined); });
+      leave(() => { set({ checks: null }); toast(r.missed.length ? `${said}. ${r.missed.join(", ")} changed in the meantime, so check again.` : said, r.ids.length ? () => { void api("review", { ids: r.ids, undo: kept.map((k) => `note:${k.id}`), record }).then(forgetPeeks, fail); } : undefined); });
     } catch (e) { fail(e); setBusy(false); }
   };
   return (

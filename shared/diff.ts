@@ -38,6 +38,21 @@ export function words(was: string, now: string): { was: Part[]; now: Part[]; ali
   return { was: mark(a, new Set(both.map((p) => p[0]))), now: mark(b, new Set(both.map((p) => p[1]))), alike: (2 * shared) / Math.max(1, real(a) + real(b)) };
 }
 
+/** Two edits of the same lines put together. What only one side took out goes, and what either side wrote stays. */
+export function merge<T>(base: T[], mine: T[], theirs: T[], of: (x: T) => string): T[] {
+  const same = (x: T, y: T) => of(x) === of(y), a = new Map(common(base, mine, same)), b = new Map(common(base, theirs, same)), out: T[] = [];
+  let i = 0, m = 0, t = 0;
+  for (const x of [...base.keys()].filter((k) => a.has(k) && b.has(k)).concat(base.length)) {
+    const my = mine.slice(m, a.get(x) ?? mine.length), their = theirs.slice(t, b.get(x) ?? theirs.length), was = new Set(base.slice(i, x).map(of));
+    const had = new Set(my.map(of)), has = new Set(their.map(of));
+    // A line from before stays only when both still have it, and one that both wrote comes once.
+    out.push(...their.filter((l) => !was.has(of(l)) || had.has(of(l))), ...my.filter((l) => !was.has(of(l)) && !has.has(of(l))));
+    if (x < base.length) out.push(theirs[b.get(x)!]);
+    i = x + 1; m = (a.get(x) ?? 0) + 1; t = (b.get(x) ?? 0) + 1;
+  }
+  return out;
+}
+
 export type Row = { is: "same" | "added"; now: string } | { is: "cut"; was: string } | { is: "reworded"; was: string; now: string };
 export function rows(before: string[], after: string[]): Row[] {
   const out: Row[] = [];

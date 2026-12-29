@@ -1,7 +1,9 @@
 /** Rows that changed outside the shared routes, such as chats that were brought in, on their way to the device with the main copy. */
 import { createHash } from "node:crypto";
+import { guessSpaces, type SpaceMap } from "../shared/spaces.ts";
 import type { NoteLine } from "../shared/types.ts";
 import { isLocal, rename } from "../shared/ids.ts";
+import { type Import, alsoImports } from "./importers.ts";
 import type { Store } from "./store.ts";
 
 type Row = Record<string, any>;
@@ -12,11 +14,18 @@ export interface Batch {
   change?: { id: number; actor: string; summary: string };
   gone?: number[];
   groups?: Record<string, string>;
+  spaces?: SpaceMap;
+  imports?: Import[];
 }
+/** A file that was opened by hand may be anybody's, so it never takes anything away here. Counts what it would have. */
+export interface ByHand { erased: number; both: number }
 
 const many = (store: Store, table: string, ids: number[]) => ids.map((id) => store.get(`SELECT * FROM ${table} WHERE id = ?`, id)).filter((r): r is Row => !!r).map((r) => ({ ...r }));
 /** Everything an entry said before, oldest first. */
 const past = (store: Store, id: number) => store.all("SELECT text, editor, at FROM versions WHERE entry_id = ? AND text IS NOT NULL ORDER BY n", id).map((v) => [v.text, v.editor, v.at]);
+/** What a forgotten entry once said, as sums. By these it is known on another device. */
+const sums = (store: Store, id: number) => store.all("SELECT body_hash h FROM versions WHERE entry_id = ?", id).map((v) => v.h as string);
+const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 
 /** What a note said before, oldest first and with what it says now at the end. */
 const drafts = (store: Store, id: number) => store.all("SELECT title, lines, by, at FROM (SELECT * FROM note_versions WHERE note_id = ? ORDER BY id DESC LIMIT 40) ORDER BY id", id).map((r) => ({ ...r }));
@@ -27,7 +36,7 @@ export function gather(store: Store, touched: [string, number][]): Batch[] {
   const left = new Set(touched.map(([t, id]) => `${t}:${id}`)), out: Batch[] = [], first = new Map<string, Row>();
   const batch = (keys: string[], change?: Row) => {
     const ids = (t: string) => keys.filter((k) => k.startsWith(`${t}:`)).map((k) => +k.slice(t.length + 1)).sort((a, b) => a - b), threads = ids("threads");
-    const b = { folders: many(store, "folders", ids("folders")), threads: many(store, "threads", threads), notes: many(store, "notes", ids("notes")), entries: many(store, "entries", ids("entries")), gone: threads.filter((t) => !store.threadRow(t)) };
+    const b = { folders: many(store, "folders", ids("folders")), threads: many(store, "threads", threads), notes: many(store, "notes", ids("notes")), entries: many(store, "entries", ids("entries")).map((e) => (e.text ? e : { ...e, sums: sums(store, e.id) })), gone: threads.filter((t) => !store.threadRow(t)) };
     // Taking the change back must lead to what was there before it.
     if (!change) for (const t of ["folders", "threads", "entries", "notes"] as const) b[t] = b[t].map((r) => ({ ...r, ...first.get(`${t}:${r.id}`) }));
     if (Object.values(b).some((l) => l.length)) out.push({ ...b, ...(change && { change: { id: change.id, actor: change.actor, summary: change.summary } }) });
@@ -49,16 +58,17 @@ export function gather(store: Store, touched: [string, number][]): Batch[] {
 
 /** A whole record in pieces, for a device that had notes of its own before it joined. */
 export function* everything(store: Store): Generator<Batch> {
-  let groups: Record<string, string> = {};
+  let groups: Record<string, string> = {}, spaces: SpaceMap | undefined;
   try { groups = JSON.parse(store.setting("groups", "{}")); } catch { /* none were made */ }
+  try { spaces = JSON.parse(store.setting("spaces", "")); } catch { /* none were made */ }
   const folders = many(store, "folders", store.all("SELECT id FROM folders ORDER BY id").map((r) => r.id));
-  if (folders.length) yield { folders, groups };
+  if (folders.length) yield { folders, groups, ...(spaces && { spaces }) };
   const threads = store.all("SELECT * FROM threads ORDER BY id").map((r) => ({ ...r }));
   for (let i = 0; i < threads.length; i += 1000) yield { threads: threads.slice(i, i + 1000) };
   let entries: Row[] = [], size = 0;
   for (const { id } of store.all("SELECT id FROM entries ORDER BY id")) {
     const e: Row = { ...store.get("SELECT * FROM entries WHERE id = ?", id)! };
-    if (e.version > 1) e.past = past(store, id);
+    if (!e.text) e.sums = sums(store, id); else if (e.version > 1) e.past = past(store, id);
     entries.push(e); size += e.text.length + 200;
     if (size > 900_000) { yield { entries }; entries = []; size = 0; }
   }
@@ -89,23 +99,27 @@ export function renumber(store: Store, maps: Record<string, Map<number, number>>
     }
     for (const r of store.all("SELECT id, value FROM rules WHERE kind = 'folder'")) store.run("UPDATE rules SET value = ? WHERE id = ?", String(to("folders", +r.value)), r.id);
     try { const g = JSON.parse(store.setting("groups", "")); store.setSetting("groups", JSON.stringify(Object.fromEntries(Object.entries(g).map(([k, v]) => [/^\d+$/.test(k) ? to("folders", +k) : k, v])))); } catch { /* none were made */ }
-    for (const [a, b] of maps.entries ?? []) {
-      store.run("DELETE FROM entries_fts WHERE rowid = ?", a);
-      const text = store.get("SELECT text FROM entries WHERE id = ?", a)?.text;
-      if (text) store.run("INSERT INTO entries_fts(rowid, text) VALUES(?,?)", b, text);
-    }
+    try { const h = JSON.parse(store.setting("homes", "")); store.setSetting("homes", JSON.stringify(Object.fromEntries(Object.entries(h).map(([k, v]) => [to("folders", +k), v])))); } catch { /* not dealt yet */ }
+    const index = () => {
+      for (const [a, b] of maps.entries) {
+        store.run("DELETE FROM entries_fts WHERE rowid = ?", a);
+        const text = store.get("SELECT text FROM entries WHERE id = ?", a)?.text;
+        if (text) store.run("INSERT INTO entries_fts(rowid, text) VALUES(?,?)", b, text);
+      }
+    };
+    if (maps.entries?.size > 200) store.reindex(index); else if (maps.entries) index();
     for (const [t, m] of Object.entries(maps)) for (const [a, b] of m) store.run(`UPDATE ${t} SET id = ? WHERE id = ?`, b, a);
     if (maps.entries?.size) store.reseal(0);
   });
 }
 
 /** Puts them into this record, through the same doors as anything else. Gives back what each new row is called here. */
-export function takeRows(store: Store, b: Batch, from: string, map = new Map<number, number>()): Pairs {
+export function takeRows(store: Store, b: Batch, from: string, map = new Map<number, number>(), hand?: ByHand): Pairs {
   const is = (id: any): number | null => (id == null ? null : isLocal(id) ? map.get(id) ?? null : id);
   const put = () => {
     for (const f of b.folders ?? []) {
       if (isLocal(f.id)) {
-        const there = store.get("SELECT id FROM folders WHERE lower(name) = lower(?)", f.name), id = store.makeFolder(f.name, f.by ?? "you");
+        const there = store.folderNamed(f.name), id = store.makeFolder(f.name, f.by ?? "you");
         map.set(f.id, id);
         if (!there) store.recolorFolder(id, f.color);
       } else {
@@ -139,37 +153,72 @@ export function takeRows(store: Store, b: Batch, from: string, map = new Map<num
       }
     }
     for (const e of b.entries ?? []) takeEntry(e);
+    // An older version may still call a chat by words that were hidden there.
+    for (const e of b.entries ?? []) if (e.private && e.text && is(e.id)) store.hushTitle(is(e.id)!);
     for (const n of b.notes ?? []) takeNote(n);
     for (const r of b.rules ?? []) {
       const value = r.kind === "folder" ? String(is(+r.value) ?? "") : r.value;
       if (value && !store.rules().some((x) => x.kind === r.kind && x.value === value)) store.addRule(r.kind, value);
     }
+    if (b.imports) alsoImports(store, b.imports);
     if (b.groups) {
       let own: Record<string, string> = {};
       try { own = JSON.parse(store.setting("groups", "{}")); } catch { /* start afresh */ }
       const more = Object.entries(b.groups).map(([k, v]) => [/^\d+$/.test(k) ? String(is(+k) ?? "") : k, v]).filter(([k]) => k && !(k in own));
       if (more.length) store.setSetting("groups", JSON.stringify({ ...own, ...Object.fromEntries(more) }));
     }
+    if (b.spaces) {
+      let own: SpaceMap;
+      try { own = JSON.parse(store.setting("spaces", "")); } catch { own = guessSpaces(store.folders()); }
+      for (const [k, list] of Object.entries(b.spaces)) if (Array.isArray(list)) own[k] = [...new Set([...(own[k] ?? []), ...list.flatMap((id) => is(id) ?? [])])];
+      store.setSetting("spaces", JSON.stringify(own));
+    }
     for (const id of b.gone ?? []) if (!isLocal(id) && !store.get("SELECT 1 FROM entries WHERE thread_id = ? LIMIT 1", id)) store.run("DELETE FROM threads WHERE id = ?", id);
   };
 
+  /** Whether an entry here ever said one of these. */
+  const said = (id: number, any: Set<string>) => sums(store, id).some((h) => any.has(h));
+  const every = (e: Row) => new Set<string>([...(e.sums ?? []), ...(e.past ?? []).map((p: [string]) => sha(p[0])), ...(e.text ? [sha(e.text)] : [])]);
   /** One without a number of its own is known by its time and by anything it ever said, also when that was forgotten here. */
   function twin(e: Row) {
-    const same = store.get("SELECT * FROM entries WHERE ts = ? AND source = ? AND source_id IS NULL AND text = ?", e.ts, e.source, e.text);
+    const same = e.text && store.get("SELECT * FROM entries WHERE ts = ? AND source = ? AND source_id IS NULL AND text = ?", e.ts, e.source, e.text);
     if (same) return same;
-    const said = new Set((e.past?.length ? e.past.map((p: [string]) => p[0]) : [e.text]).map((t: string) => createHash("sha256").update(t).digest("hex")));
-    return store.all("SELECT * FROM entries WHERE ts = ? AND source = ? AND source_id IS NULL", e.ts, e.source).find((x) => store.all("SELECT body_hash h FROM versions WHERE entry_id = ?", x.id).some((v) => said.has(v.h)));
+    const any = every(e);
+    return store.all("SELECT * FROM entries WHERE ts = ? AND source = ? AND source_id IS NULL", e.ts, e.source).find((x) => said(x.id, any));
+  }
+  /** Two files can have the same name and nothing else in common, so there the words must have been the same once. */
+  function find(e: Row) {
+    if (!e.source_id) return twin(e);
+    const by = (id: string) => store.get("SELECT * FROM entries WHERE source = ? AND source_id = ?", e.source, id), there = by(e.source_id);
+    if (!there || !["file", "folder"].includes(e.source) || said(there.id, every(e))) return there;
+    if (!e.text) return;
+    e.source_id = `${e.source_id}#~${sha(e.past?.[0]?.[0] ?? e.text).slice(0, 10)}`;
+    return by(e.source_id);
+  }
+  /** Both were reworded on their own: the last wording counts, and the other one stays in the history. */
+  function reworded(e: Row, now: Row) {
+    if (now.text === e.text || said(now.id, new Set([sha(e.text)]))) return;
+    const ours = e.past?.some((p: [string]) => p[0] === now.text), at = (e.past?.at(-1)?.[2] ?? e.added) as number;
+    if (!ours && hand) hand.both++;
+    store.editEntry(now.id, e.text, e.author);
+    if (!ours && at < store.get("SELECT MAX(at) n FROM versions WHERE entry_id = ? AND text = ?", now.id, now.text)!.n) store.editEntry(now.id, now.text, now.author);
   }
   function takeEntry(e: Row) {
     const folder = is(e.folder_id), tags = String(e.tags || "").split(",").filter(Boolean);
-    const now = isLocal(e.id) ? (e.source_id ? store.get("SELECT * FROM entries WHERE source = ? AND source_id = ?", e.source, e.source_id) : twin(e)) : store.get("SELECT * FROM entries WHERE id = ?", e.id);
+    const now = isLocal(e.id) ? find(e) : store.get("SELECT * FROM entries WHERE id = ?", e.id);
     if (now) {
       map.set(e.id, now.id);
       // Forgotten or private on one of them means so on both.
-      if (!e.text) { if (now.text) store.erase(now.id); return; }
+      if (!e.text) {
+        if (!now.text) return;
+        // A number alone is not enough: a restored copy may have given it to something else.
+        if (hand) hand.erased++; else if (e.sums?.length ? said(now.id, new Set(e.sums)) : !isLocal(e.id) || (!e.sums && e.source !== "file")) store.erase(now.id);
+        return;
+      }
       if (!now.text) return;
-      if (now.text !== e.text && (!isLocal(e.id) || e.version > now.version)) store.editEntry(now.id, e.text, e.author);
-      if (e.private && !now.private) store.setPrivate(now.id, true);
+      if (now.private === 2 && isLocal(e.id) && !e.private) store.setPrivate(now.id, false);
+      if (isLocal(e.id)) reworded(e, now); else if (now.text !== e.text) store.editEntry(now.id, e.text, e.author);
+      if (e.private === 1 && !now.private) store.setPrivate(now.id, true);
       if (isLocal(e.id)) return;
       if (!e.private && now.private) store.setPrivate(now.id, false);
       if (now.folder_id !== folder) store.file([now.id], folder);
@@ -179,13 +228,14 @@ export function takeRows(store: Store, b: Batch, from: string, map = new Map<num
       }
       return;
     }
-    if (!e.text || !isLocal(e.id)) return;
+    if (!isLocal(e.id)) return;
+    if (!e.text) { const id = hand ? null : store.bury(e, e.sums ?? []); if (id) map.set(e.id, id); return; }
     const was: [string, string, number][] = e.past?.length ? e.past : [[e.text, e.author, e.added]];
     const r = store.add({ source: e.source, sourceId: e.source_id ?? undefined, threadId: is(e.thread_id), kind: e.kind, speaker: e.speaker, author: e.author, ts: e.ts, text: was[0][0], folderId: folder, tags, kept: true });
     if (!r) return;
     map.set(e.id, r.id);
     for (const [text, by] of was.slice(1)) store.editEntry(r.id, text, by);
-    if (e.private) store.setPrivate(r.id, true);
+    if (e.private) store.run("UPDATE entries SET private = ? WHERE id = ?", e.private === 2 ? 2 : 1, r.id);
     store.run("UPDATE entries SET added = ? WHERE id = ?", e.added, r.id);
   }
   function takeNote(n: Row) {
@@ -199,6 +249,8 @@ export function takeRows(store: Store, b: Batch, from: string, map = new Map<num
       return;
     }
     if (n.gone) return;
+    // Removed here after it had said this, so it stays removed. A file you open yourself may bring it back.
+    if (!hand) for (const x of store.all("SELECT id FROM notes WHERE gone = 1 AND created = ?", n.created)) if (store.all("SELECT lines FROM note_versions WHERE note_id = ?", x.id).some((v) => flat(v.lines) === flat(n.lines))) { map.set(n.id, x.id); return; }
     const past = (n.past ?? []).map((p: Row) => ({ ...p, lines: rename(p.lines, (id) => map.get(id)) })) as Row[], text = flat(n.lines), other = `${n.title.slice(0, 90)} (${from})`, low = (t: string) => t.toLowerCase();
     const there = store.all("SELECT * FROM notes WHERE gone = 0 AND (created = ? OR lower(title) IN (lower(?), lower(?)))", n.created, n.title, other), titled = there.filter((x) => low(x.title) === low(n.title));
     // The same note, carried over before: the newer one is kept, and what it said earlier stays in its history.

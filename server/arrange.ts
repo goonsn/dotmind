@@ -19,7 +19,8 @@ const marks = (store: Store): Marks => JSON.parse(store.setting("organised", "{}
 
 /** Projects whose chats have no notes yet, or have moved on a good deal since. */
 export function toWrite(store: Store) {
-  const m = marks(store);
+  // Once its notes are gone, taken back for example, a project can have new ones.
+  const all = marks(store), has = new Set(store.all("SELECT DISTINCT folder_id f FROM notes WHERE gone = 0").map((n) => n.f)), m = Object.fromEntries(Object.entries(all).filter(([id]) => has.has(+id)));
   return store.folderChats().filter((f) => (m[f.id] ? store.chatsSince(f.id, m[f.id]) >= MORE : f.mine >= WAIT));
 }
 
@@ -86,7 +87,7 @@ async function sortChats(store: Store, o: Options, put: Put, r: Arranged): Promi
   });
   if (!place.size) return fault;
   const made = new Set<string>();
-  const { changeId } = store.change(o.actor, () => `Sorted ${plural(r.sorted, "chat")}${made.size ? ` and made ${plural(made.size, "folder")}` : ""}`, () => {
+  const { changeId } = store.change(o.actor, () => `Sorted ${plural(r.sorted, "chat")}${made.size ? ` and made ${plural(made.size, "project")}` : ""}`, () => {
     for (const [thread, folder] of place) {
       const now = store.threadRow(thread);
       // Someone filed it by hand in the meantime, and that counts for more.
@@ -131,7 +132,7 @@ async function writeNotes(store: Store, o: Options, put: Put, r: Arranged): Prom
   o.onStep({ stage: "notes", done: 0, total: jobs.length });
   const fault = await inTurn(jobs, o.stopped, async (f) => {
     const d = digest(store, f.id), upTo = Math.max(0, ...d.ids);
-    const old = before.filter((n) => n.folderId === f.id && n.by === o.actor && n.title !== START).map((n) => `# ${n.title}\n${store.note(n.id)!.lines.map((l) => `${l.text}${l.cites.length ? ` (${l.cites.join(", ")})` : ""}`).join("\n")}`);
+    const old = before.filter((n) => n.folderId === f.id && n.by === o.actor && n.title !== START).map((n) => `# ${n.title}\n${store.open(store.note(n.id)!.lines).map((l) => `${l.text}${l.cites.length ? ` (${l.cites.join(", ")})` : ""}`).join("\n")}`);
     const got = await put(
       `Project: ${f.name}\n\n${old.length ? `Your notes so far. Keep what still holds, with its entry numbers, and use the same titles:\n${line(old.join("\n\n"), 14000)}\n\n` : ""}Chats${d.shown < d.of ? ` (the newest ${d.shown} of ${d.of})` : ""}. Each line starts with its entry number:\n\n${d.text}\n\nNotes about other projects you can link to: ${all.filter((n) => n !== f.name).map((n) => `[[${n}]]`).join(", ") || "none"}.\n\nWrite this project's notes the way a careful person keeps an Obsidian vault. The first note is titled exactly "${f.name}": two or three sentences on what it is and where it stands now, then "# Decisions", "# How it works" and "# Still open", each only if the chats have something for it, with one point per line starting "- ". Give a subject its own note when there is enough to say about it, at most four, under a specific title, and link to it from the first note as [[Title]]. Link another project only where the chats show a real connection. One fact per line, in plain words, addressed to the person as "you". When chats disagree, the newest wins. Every line that states something lists the entry numbers it came from. Write only what the chats say: no advice, no praise, no guesses, and never a password or key.`,
       { type: "object", properties: { notes: { type: "array", items: { type: "object", properties: { title: { type: "string" }, lines: { type: "array", items: { type: "object", properties: { text: { type: "string" }, entries: { type: "array", items: { type: "integer" } } }, required: ["text", "entries"] } } }, required: ["title", "lines"] } } }, required: ["notes"] },
@@ -145,23 +146,25 @@ async function writeNotes(store: Store, o: Options, put: Put, r: Arranged): Prom
   });
   if (!written.length) return fault;
 
-  const { changeId } = store.change(o.actor, () => `Wrote ${plural(r.notes, "note")} from your Claude chats`, () => {
+  const { changeId } = store.change(o.actor, () => `Wrote ${plural(r.notes, "note")} from your chats`, () => {
     const titled = new Map(store.notes().map((n) => [n.title.toLowerCase(), n]));
     const titles = new Set([...titled.keys(), ...written.flatMap((w) => w.notes.map((n) => n.title.toLowerCase()))]);
     // A link that leads nowhere is only a word.
     const tidy = (text: string) => text.replace(/\[\[([^\]]+)\]\]/g, (whole, t: string) => (titles.has(t.trim().toLowerCase()) ? whole : t));
+    // Lines about hidden entries were not shown to it, so they are kept.
+    const hidden = (id?: number) => { const all = id ? store.note(id)!.lines : [], seen = new Set(store.open(all)); return all.filter((l) => !seen.has(l)); };
     for (const w of written) for (const n of w.notes) {
       const was = titled.get(n.title.toLowerCase());
       if (was && (was.by !== o.actor || theirs(was.id) || (was.folderId !== w.folder && was.folderId !== null))) continue;
-      store.saveNote({ id: was?.id, title: n.title, folderId: w.folder, by: o.actor, lines: n.lines.map((l) => ({ ...l, text: tidy(l.text) })) });
+      store.saveNote({ id: was?.id, title: n.title, folderId: w.folder, by: o.actor, lines: [...n.lines.map((l) => ({ ...l, text: tidy(l.text) })), ...hidden(was?.id)] });
       r.notes++;
     }
     const now = store.notes(), home = now.find((n) => n.title === START);
     if (!home || (home.by === o.actor && !theirs(home.id))) {
       const mains = store.folders().flatMap((f) => { const n = now.find((x) => x.title.toLowerCase() === f.name.toLowerCase()); return n ? [n] : []; });
-      const first = (id: number) => { const l = store.note(id)!.lines.find((x) => !/^[#-]/.test(x.text)); return l ? { text: `: ${l.text.split(/(?<=[.!?])\s/)[0]}`, cites: l.cites } : { text: "", cites: [] }; };
+      const first = (id: number) => { const l = store.open(store.note(id)!.lines).find((x) => !/^[#-]/.test(x.text)); return l ? { text: `: ${l.text.split(/(?<=[.!?])\s/)[0]}`, cites: l.cites } : { text: "", cites: [] }; };
       r.start = store.saveNote({ id: home?.id, title: START, folderId: null, by: o.actor, lines: [
-        { text: "Every project your Claude chats are about. Open one to read on.", cites: [], by: o.actor },
+        { text: "Every project your chats are about. Open one to read on.", cites: [], by: o.actor },
         ...mains.map((n) => { const l = first(n.id); return { text: `- [[${n.title}]]${l.text}`, cites: l.cites, by: o.actor }; }),
       ] });
     }
