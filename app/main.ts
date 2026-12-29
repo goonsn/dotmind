@@ -326,10 +326,10 @@ else {
     protocol.handle("dotmind", relay);
     powerMonitor.on("shutdown", () => { shutdown = true; });
     powerMonitor.on("resume", () => void check(false));
-    // The window only ever saves a video or all your notes, and you choose where.
+    // The window only ever saves a video, a picture or all your notes, and you choose where.
     session.defaultSession.on("will-download", (_e, item) => {
-      const name = item.getFilename(), notes = name.endsWith(".mindspeck");
-      item.setSaveDialogOptions({ title: notes ? "Save all your notes" : "Save your video", defaultPath: join(app.getPath(notes ? "downloads" : "videos"), name), ...(notes && { filters: [{ name: "Mindspeck", extensions: ["mindspeck"] }] }) });
+      const name = item.getFilename(), notes = name.endsWith(".mindspeck"), png = name.endsWith(".png");
+      item.setSaveDialogOptions({ title: notes ? "Save all your notes" : png ? "Save your picture" : "Save your video", defaultPath: join(app.getPath(notes ? "downloads" : png ? "pictures" : "videos"), name), ...(png && { filters: [{ name: "Picture", extensions: ["png"] }] }), ...(notes && { filters: [{ name: "Mindspeck", extensions: ["mindspeck"] }] }) });
       // From its folder it is one drag to wherever it should go.
       if (notes) item.once("done", (_d, how) => { if (how === "completed") shell.showItemInFolder(item.getSavePath()); });
     });

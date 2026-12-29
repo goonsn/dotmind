@@ -1,10 +1,17 @@
-import { type ReactNode, useEffect, useMemo, useRef } from "react";
+import { type ReactNode, memo, useEffect, useMemo, useRef } from "react";
 import { PHONE } from "./device.ts";
 import { film, leavePast, pace, play, studio } from "./past.ts";
 import { PeriodStrip } from "./strip.tsx";
-import { count, matcher, useApp } from "./store.ts";
+import { count, matcher, playYear, useApp } from "./store.ts";
 import { filterName } from "./stage.tsx";
 import { Together } from "./ui.tsx";
+import { FEW, inside, season, yearOf } from "./year.ts";
+
+/** Around New Year the year can be watched as a short film. */
+const YourYear = memo(function YourYear() {
+  const brain = useApp((a) => a.brain), y = season(Date.now()), of = y ? yearOf(y) : null, enough = useMemo(() => !!of && !!brain && inside(brain, of) >= FEW, [brain, y]);
+  return of && enough ? <button className="line your-year" onClick={() => playYear(of)}>Your {of.label}</button> : null;
+});
 
 /** The weeks at the bottom, and the button that plays them. */
 export function TimeMachine() {
@@ -22,6 +29,7 @@ export function TimeMachine() {
       <button className="play" aria-label={playing ? "Pause" : "Play your brain from the start"} title={playing ? "Pause" : "Time machine: watch your brain grow"} onClick={play}>
         <svg width="10" height="10" viewBox="0 0 14 14" fill="currentColor">{playing ? <path d="M2.5 1.5h3v11h-3zM8.5 1.5h3v11h-3z" /> : <path d="M3 1.2v11.6L12.4 7z" />}</svg>
       </button>
+      {!past && <YourYear />}
       <PeriodStrip />
     </>
   );

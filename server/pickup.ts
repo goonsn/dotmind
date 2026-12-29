@@ -32,9 +32,9 @@ export function cutAt(t: string, max: number): string {
 }
 
 /** What stands in a message as its writer's own: no code, no quotes, no file that was put with it. */
-const own = (t: string) => t.replace(/^[ \t]*(```|~~~)[\s\S]*?(?:^[ \t]*\1|$(?![\s\S]))/gm, "").replace(/\n\n\[[^\]\n]+\.\w{1,8}\]\n[\s\S]*$/, "").replace(/^[ \t]*>.*$/gm, "");
+export const own = (t: string) => t.replace(/^[ \t]*(```|~~~)[\s\S]*?(?:^[ \t]*\1|$(?![\s\S]))/gm, "").replace(/\n\n\[[^\]\n]+\.\w{1,8}\]\n[\s\S]*$/, "").replace(/^[ \t]*>.*$/gm, "");
 // Pasted logs come through here, so nothing may look at the same run of signs twice.
-const sentences = (t: string) => own(t).split("\n").flatMap((l) => flat(l.replace(/^\s*(?:[-*•]|\d{1,3}[.)]|#{1,6})\s+/, "")).split(/(?<=[.!?]["”’)]*) /)).filter(Boolean);
+export const sentences = (t: string) => own(t).split("\n").flatMap((l) => flat(l.replace(/^\s*(?:[-*•]|\d{1,3}[.)]|#{1,6})\s+/, "")).split(/(?<=[.!?]["”’)]*) /)).filter(Boolean);
 const asks = (s: string) => /\?["”’)*]*$/.test(s);
 
 const DECIDED = /\bI(?:['’]ve| have)? decided\b|\bdecided:|\bwe(?:['’]ll| will)? go with\b|\bI(?:['’]ll| will) go with\b|\bgoing with\b|\bsettled on\b|\bfrom now on\b/i;
@@ -88,7 +88,7 @@ export function asked(t: string): string | null {
   return s && asks(s) && words(s).length > 2 ? firstSentence(s, 240) : null;
 }
 /** What is still to be ticked off. */
-export const boxes = (t: string) => own(t).split("\n").flatMap((l) => { const m = l.match(/^\s*(?:[-*]|\d{1,3}[.)])\s+\[ \]\s+(\S.*)$/); return m ? [firstSentence(m[1], 240)] : []; });
+export const boxes = (t: string) => own(t).split("\n").flatMap((l) => { const m = l.match(/^\s*(?:[-*•]|\d{1,3}[.)])\s+\[ \]\s+(\S.*)$/); return m ? [firstSentence(m[1], 240)] : []; });
 
 const ID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 /** The way back into the conversation, where its number is one that leads there. */
@@ -98,9 +98,9 @@ export function wayBack(source: string, id: unknown): Pickup["back"] {
 }
 
 // Only what the person wrote: not a file, not what an assistant kept in their name, and not what one reworded.
-const MINE = `e.speaker = 'me' AND e.author NOT LIKE 'You, through%' AND (e.version = 1 OR lower((SELECT editor FROM versions v WHERE v.entry_id = e.id ORDER BY v.n DESC LIMIT 1)) IN ('you', 'undo'))`;
+export const MINE = `e.speaker = 'me' AND e.author NOT LIKE 'You, through%' AND (e.version = 1 OR lower((SELECT editor FROM versions v WHERE v.entry_id = e.id ORDER BY v.n DESC LIMIT 1)) IN ('you', 'undo'))`;
 const OPEN = `e.private = 0 AND e.text <> '' AND (e.thread_id IS NULL OR t.mine = 1)`;
-const ids = (store: Store, where: string, n: number, ...args: (number | string)[]) => store.all(`SELECT e.id FROM entries e LEFT JOIN threads t ON t.id = e.thread_id WHERE ${OPEN} AND ${where} ORDER BY e.ts DESC, e.id DESC LIMIT ${n}`, ...args).map((r) => r.id as number);
+export const ids = (store: Store, where: string, n: number, ...args: (number | string)[]) => store.all(`SELECT e.id FROM entries e LEFT JOIN threads t ON t.id = e.thread_id WHERE ${OPEN} AND ${where} ORDER BY e.ts DESC, e.id DESC LIMIT ${n}`, ...args).map((r) => r.id as number);
 
 /** The project you wrote in last. */
 export function lately(store: Store): number | null {

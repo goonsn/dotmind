@@ -43,7 +43,7 @@ export function understand(input: string, c: Ctx, pending?: Reply["then"]): Repl
   if (input.length > 1500) return pasted(input.trim(), c);
   const plain = (s: string) => s.toLowerCase().replace(/[’‘]/g, "'").replace(/[.!\s]+$/, "").replace(/,? (?:please|for me)$/, "");
   const heard = plain(input.trim());
-  const text = input.trim().replace(/^(?:(?:please|hey|hi|ok(?:ay)?|now|so|and|can you|could you|would you|will you|i want you to|i'd like you to|i would like you to|then|also|no,? i mean[t]?|i mean[t]?)\b[, ]*)+(?=\S)/i, "").replace(/^(show (?:me )?)my (week|month|year)(?=[.!]*$)/i, "$1this $2");
+  const text = input.trim().replace(/^(?:(?:please|hey|hi|ok(?:ay)?|now|so|and|can you|could you|would you|will you|i want you to|i'd like you to|i would like you to|then|also|no,? i mean[t]?|i mean[t]?)\b[, ]*)+(?=\S)/i, "").replace(/^(show (?:me )?)my (week|month)(?=[.!]*$)/i, "$1this $2");
   const low = plain(text), asks = /\?\s*$/.test(text), polite = /^(?:can|could|would|will) you\b/.test(heard);
   const one = (call: string, args: any, say: Step["say"] = same): Reply => ({ steps: [{ call, args, say }] });
   const ask = (said: string, then?: Reply["then"]): Reply => ({ steps: [], ask: said, ...(then && { then }) });
@@ -133,6 +133,7 @@ export function understand(input: string, c: Ctx, pending?: Reply["then"]): Repl
     if (m[2] && !f) return missing(m[2]);
     return one("where_was_i", f ? { folder: f.name } : {}, (r) => (r.text.startsWith("The person has") ? r.text.replace("The person has written nothing in", "You have written nothing in") : "It is open, in your own words."));
   }
+  if ((m = low.match(/^(?:(?:what(?:'s| is) (?:still |left )?open|what(?:'s| is| are) (?:my|the) (?:loose ends|open ends)|(?:show (?:me )?)?(?:my |the |all )*loose ends|what (?:do i |have i got |is )?(?:still |left )+(?:have )?to do|what did i mean to do)(?: (?:in|with|for|on) (.+?))?)[?.]?$/)) && (!m[1] || exact(m[1]) || partly(m[1]))) return one("loose_ends", m[1] ? { folder: (exact(m[1]) ?? partly(m[1]))!.name } : {});
   if (/^(?:so )?what(?:'s| is)?(?: should i (?:do|work on))? next\??$|^what should (?:i|we) (?:do|work on)(?: today| now| next| this week)?\??$/.test(low)) return one("open_view", { view: "next" }, () => "What's next is open.");
   if ((m = text.match(/^rename (?:the |my )?(folder |project |note )?(.+?) (?:to|as|into) (.+)$/i))) {
     const kind = (m[1] ?? "").trim().toLowerCase(), old = clean(m[2]), name = clean(m[3]), note = kind === "folder" || kind === "project" ? undefined : noteCalled(old), f = kind === "note" ? undefined : exact(old) ?? (note ? undefined : near(old));
@@ -268,6 +269,11 @@ export function understand(input: string, c: Ctx, pending?: Reply["then"]): Repl
 
   // ---- the views ----
 
+  // "Show me my 2026" is the film of that year. With anything else in it, it is a search.
+  if ((m = low.match(/^(?:(?:show|play|watch)(?: me)? )?my ((?:last |this |past )?.+?)(?: in dots)?$/)) && !exact(m[1])) {
+    const now = new Date(), said = m[1] === "year" ? String(now.getFullYear() - (now.getMonth() ? 0 : 1)) : m[1], p = findPeriod(said);
+    if (p && p.match.trim() === said && p.period.to - p.period.from > 6 * 86400000) return one("show_year", { period: said }, (r) => (r.text.startsWith("There is nothing") ? r.text : `Here is ${p.period.label}.`));
+  }
   const period = findPeriod(text);
   if ((m = low.match(/^(?:(?:show|open|read)(?: me)? )?(?:the |my |all )*(.+?) notes?$/)) && !noteCalled(m[1]) && exact(m[1])) return one("open_view", { view: "notes", folder: exact(m[1])!.name }, () => `Your notes are open on ${exact(m![1])!.name}.`);
   if ((m = low.match(/^(?:make|draw|build|create|give) (?:me )?(?:the |my |an? )?timeline\b(.*)$/)) || (m = low.match(/^(?:the |my |an? )?timeline( (?:of|for|on|in|from|since|last|this)\b.*)$/))) return understand(`show the timeline${m[1]}`, c);

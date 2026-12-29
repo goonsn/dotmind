@@ -38,7 +38,7 @@ export interface Arrangement {
   w: number; h: number;
   ask: string; answer: string;
 }
-export interface Room { w: number; h: number; /** Size of one pixel. */ px: number; /** What the grain of a chart is measured in, when that is finer than a pixel. */ grit?: number }
+export interface Room { w: number; h: number; /** Size of one pixel. */ px: number; /** What the grain of a chart is measured in, when that is finer than a pixel. */ grit?: number; /** Nobody will read the names, so they need no room. */ bare?: boolean }
 
 const TIME = new Set<Dim>(["year", "month", "week", "day"]);
 const TAU = Math.PI * 2;
@@ -584,7 +584,7 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
   /** How long a name may get, so that the picture keeps its room. */
   const most = s.kind === "chord" || s.kind === "wheel" ? Math.max(tight && s.kind === "chord" ? 116 : 124, (0.16 * W) / px) : ((tight ? 0.34 : 0.24) * W) / px;
   const name = (g: Group, room = most) => { const n = s.counts ? `, ${num(g.ids.length)}` : ""; return fitted(g.label, Math.max(24, room - textWidth(n))) + n; };
-  const longest = (list: Group[]) => (Math.max(...list.map((g) => textWidth(name(g)))) + 14) * px;
+  const longest = (list: Group[]) => room.bare ? 0 : (Math.max(...list.map((g) => textWidth(name(g)))) + 14) * px;
   const topOf = (list: Group[]) => list.reduce((m, g) => (g.ids.length > m.ids.length ? g : m), list[0]);
   /** cells[a][b] */
   const cross = () => { const c = A.map(() => B.map(() => [] as number[])); for (const i of all) if (inA[i] >= 0 && inB[i] >= 0) c[inA[i]][inB[i]].push(i); return c; };
@@ -849,7 +849,7 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
     // ---- answers ----
     case "stream": {
       // Bands hang from a straight line, like cloth: the longer they hang, the more there was.
-      const c = cross(), foot = 30 * px, n = A.length, top = T - 6 * px, tail = 22 * px, w = W - longest(B) - tail, X = (k: number) => L + ((k + 0.5) / n) * w, wide = Math.max(0.7, n / 26), named: { g: Group; y: number }[] = [];
+      const c = cross(), foot = 30 * px, n = A.length, top = T - 6 * px, tail = room.bare ? 0 : 22 * px, w = W - longest(B) - tail, X = (k: number) => L + ((k + 0.5) / n) * w, wide = Math.max(0.7, n / 26), named: { g: Group; y: number }[] = [];
       const row = B.map((_, k) => c.map((r) => r[k].length)), f = (k: number, t: number) => flowing(row[k], t * n - 0.5, wide), all = (t: number) => sum(B.map((_, k) => f(k, t)));
       const peak = Math.max(...Array.from({ length: 200 }, (_, i) => all(i / 199))), h = (H - foot - 20 * px) / peak;
       const under = (k: number) => (t: number) => { let y = top; for (let j = 0; j < k; j++) y -= f(j, t) * h; return y; };
@@ -862,7 +862,7 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
       });
       // The names stand at the end of their bands, moved just far enough apart to be read.
       const at = spread(named.map((o) => o.y), 25 * px, -H / 2 + foot, T - 6 * px);
-      named.forEach(({ g, y }, k) => { const x = L + w; b.path([[x + 2 * px, y], [x + 7 * px, y], [x + tail - 6 * px, at[k]], [x + tail - 2 * px, at[k]]], 0.6, g.color ?? "ink"); b.label(name(g), x + tail + 2 * px, at[k], 1, { rank: 100 + g.ids.length, ids: g.ids, ink: g.color }); });
+      named.forEach(({ g, y }, k) => { const x = L + w; if (!room.bare) b.path([[x + 2 * px, y], [x + 7 * px, y], [x + tail - 6 * px, at[k]], [x + tail - 2 * px, at[k]]], 0.6, g.color ?? "ink"); b.label(name(g), x + tail + 2 * px, at[k], 1, { rank: 100 + g.ids.length, ids: g.ids, ink: g.color }); });
       b.line(L, top, L + w, top, 1); b.line(L, top + 0.8 * px, L + w, top + 0.8 * px, 1);
       return done();
     }

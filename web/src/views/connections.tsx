@@ -10,7 +10,7 @@ import { usePaste } from "../intro.tsx";
 import { AutoSave } from "./auto-save.tsx";
 
 interface Req { id: number; at: number; agent: string; tool: string; detail: string; entries: number }
-const DID: Record<string, string> = { look_around: "looked around", search: "searched", first_mention: "looked for a first mention", read_entry: "read an entry", timeline: "read a stretch of time", organise: "organised your chats", read_note: "read a note", stale_notes: "checked the notes", unsorted: "read unsorted entries", show: "lit entries", table: "made a table", open_view: "opened a view", save_chat: "saved a chat", remember: "kept something", correct_entry: "corrected an entry", write_note: "wrote a note", review_note: "reviewed a note", where_was_i: "looked where you were" };
+const DID: Record<string, string> = { look_around: "looked around", search: "searched", first_mention: "looked for a first mention", read_entry: "read an entry", timeline: "read a stretch of time", organise: "organised your chats", read_note: "read a note", stale_notes: "checked the notes", unsorted: "read unsorted entries", show: "lit entries", table: "made a table", open_view: "opened a view", save_chat: "saved a chat", remember: "kept something", correct_entry: "corrected an entry", write_note: "wrote a note", review_note: "reviewed a note", where_was_i: "looked where you were", loose_ends: "looked at your loose ends", loose_end: "changed a loose end" };
 /** What was done, in the words the window showed for it. Lines from before that was kept have only the name of it. */
 const did = (r: Req) => {
   if (r.detail.startsWith("refused")) return "was refused, because reading is off";

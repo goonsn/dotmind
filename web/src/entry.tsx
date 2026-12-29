@@ -1,6 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type Entry, api, clock, copy, day, fail, folderOf, go, isGone, tintOf, num, open, run, useApp } from "./store.ts";
 import { drop, keep, kept } from "./drafts.ts";
+import { Beside, steps, useBeside } from "./beside.tsx";
+import { Drop } from "./controls.tsx";
+import { tick } from "./ends.tsx";
+import { useSheet } from "./pull.ts";
 import { useSought } from "./marks.tsx";
 import { readTalk } from "./talk.tsx";
 import { Words } from "./words.tsx";
@@ -8,8 +12,12 @@ import { Dot, EntryRow, Select, forgetPeeks, fromOf, useFocusIn, whoOf, Together
 
 interface Full { entry: Entry; history: { n: number; text: string | null; editor: string; at: number; hash: string }[]; thread: Entry[]; threadSize: number; near: Entry[] | null }
 
+/** The words of the next one, there before it is opened. */
+let ready: Full | null = null, coming: { id: number; done: Promise<void> } | null = null;
+const ahead = (id: number) => (coming?.id === id ? coming : (coming = { id, done: api<Full>(`entry?id=${id}`).then((x) => { ready = x; setTimeout(() => { if (ready === x) ready = coming = null; }, 3000); }, () => { if (coming?.id === id) coming = null; }) })).done;
+
 export function EntryPanel({ id }: { id: number }) {
-  const [d, setD] = useState<Full | null>(null);
+  const [had, setD] = useState<Full | null>(null), d = had?.entry.id !== id && ready?.entry.id === id ? ready : had;
   const [wrong, setWrong] = useState<"" | "gone" | "late">(""), [again, setAgain] = useState(0), box = useRef<HTMLDivElement>(null);
   const [tab, setTab] = useState<"near" | "thread" | "history">("near");
   // A correction waits on this device like the draft of a note, until it is saved or cancelled.
@@ -20,7 +28,14 @@ export function EntryPanel({ id }: { id: number }) {
   const undone = useApp((a) => a.server!.changes.filter((c) => c.undone).length);
   const shown = useApp((a) => a.server!.stamp), back = useApp((a) => a.back), from = useApp((a) => !!a.view.pickup);
   const at0 = d?.entry.id === id ? d.entry.ts : 0;
-  useEffect(() => { setEdit(null); setErase(false); setWrong(""); }, [id]);
+  useLayoutEffect(() => { setEdit(null); setErase(false); setWrong(""); setFiled(null); }, [id]);
+  // Another project for one entry of a conversation: the rest can follow it.
+  const [filed, setFiled] = useState<{ to: string; open: boolean } | null>(null), late = useRef(0);
+  const file = (to: string) => void run("file_entries", { ids: [`e${id}`], folder: to }).then((r) => {
+    clearTimeout(late.current);
+    if (!r || !d?.entry.threadId || d.threadSize < 2) return;
+    setFiled({ to, open: true }); late.current = window.setTimeout(() => setFiled((f) => f && { ...f, open: false }), 8000);
+  });
   // After going back to a copy the number may belong to another entry. Then the correction waits as a note of its own.
   useEffect(() => {
     const draft = at0 ? kept(key) : undefined;
@@ -35,8 +50,13 @@ export function EntryPanel({ id }: { id: number }) {
   const panel = useRef<HTMLElement>(null);
   useSought(box, d?.entry.id === id && edit === null);
   useFocusIn(panel, d?.entry.id === id);
+  const { trail, step } = useBeside(id, tab === "thread" && !!d?.entry.threadId, edit === null, box, ahead);
+  useSheet(panel, () => go({ entry: undefined, pickup: undefined }));
   useEffect(() => {
     let live = true;
+    const has = ready?.entry.id === id ? ready : null;
+    ready = coming = null;
+    if (has) { setD(has); forgetPeeks(); return; }
     api<Full>(`entry?id=${id}`).then((x) => { if (live) { setD(x); setWrong(""); forgetPeeks(); } }).catch((e) => live && setWrong(isGone(e) ? "gone" : "late"));
     return () => { live = false; };
   }, [id, changes, undone, shown, back, again]); // an erase is no change in the list, the brain has one dot less
@@ -45,8 +65,8 @@ export function EntryPanel({ id }: { id: number }) {
   useEffect(() => {
     if (!waits) return;
     let live = true;
-    api<Entry[] | null>(`near?id=${id}`).then((near) => live && setD((x) => (x?.entry.id === id ? { ...x, near: near ?? [] } : x))).catch(() => {});
-    return () => { live = false; };
+    const t = setTimeout(() => void api<Entry[] | null>(`near?id=${id}`).then((near) => live && setD((x) => (x?.entry.id === id ? { ...x, near: near ?? [] } : x))).catch(() => {}), steps.wait());
+    return () => { live = false; clearTimeout(t); };
   }, [id, waits]);
   if (wrong && (wrong === "gone" || d?.entry.id !== id)) return <aside className="panel" ref={panel} tabIndex={-1} aria-label="Entry"><header><button className="quiet" onClick={() => open(undefined)}>Close</button></header><p className="soft">{wrong === "gone" ? "This entry is no longer in the record." : <>Couldn't open this entry. <button className="link" onClick={() => setAgain((n) => n + 1)}>Try again</button></>}</p></aside>;
   if (!d || (d.entry.id !== id)) return <aside className="panel" ref={panel} tabIndex={-1} aria-label="Entry" aria-busy="true" />;
@@ -60,11 +80,12 @@ export function EntryPanel({ id }: { id: number }) {
       {from && <button className="quiet to-pickup" onClick={() => open(undefined)}><svg width="8" height="13" viewBox="0 0 8 13" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M7 1L1.5 6.5 7 12" /></svg>Back to Where was I</button>}
       <header>
         <span className="who"><Dot color={tintOf(e.folderId)} size={9} /> <span><b>{whoOf(e)}</b>{fromOf(e)}</span></span>
+        <Beside trail={trail} step={step} />
         <button className="quiet icon" aria-label="Close" onClick={() => go({ entry: undefined, pickup: undefined })}><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" strokeWidth="1.4" /></svg></button>
       </header>
       <div className="panel-body" ref={box}>
         <p className="when">{day(e.ts)}, {clock(e.ts)}{e.threadTitle ? ` · ${e.threadTitle}` : ""}</p>
-        {edit === null ? <div className={`words ${e.speaker}`} dir="auto"><Words text={e.text} /></div> : (
+        {edit === null ? <div className={`words ${e.speaker}`} dir="auto"><Words text={e.text} tick={e.speaker === "me" ? (line, on, nth) => void tick({ id, line, nth }, on) : undefined} /></div> : (
           <div className="edit">
             <textarea autoFocus={edit === e.text} dir="auto" aria-label="The words of this entry" value={edit} onKeyDown={(x) => { if (x.key === "Escape") { x.stopPropagation(); if (edit === e.text) leave(); else x.currentTarget.blur(); } }} onChange={(x) => { const text = x.target.value; setEdit(text); if (text === e.text) drop(key); else keep(key, { text, made: e.ts }); }} rows={Math.min(14, 3 + edit.length / 44)} />
             <div className="row"><button className="solid" onClick={() => void api("entry", { id, do: "edit", text: edit }).then(() => { forgetPeeks(); leave(); }).catch(fail)}>Save</button><button className="quiet" onClick={leave}>Cancel</button></div>
@@ -76,17 +97,19 @@ export function EntryPanel({ id }: { id: number }) {
 
         <div className="does">
           <label className="move">Project
-            <Select key={id} value={e.folderId ?? 0} onPick={(v) => void run("file_entries", { ids: [`e${id}`], folder: folders.find((o) => o.id === +v)?.name ?? "Unsorted" })}>
+            <Select key={id} value={e.folderId ?? 0} onPick={(v) => file(folders.find((o) => o.id === +v)?.name ?? "Unsorted")}>
               <option value={0}>Unsorted</option>
               {folders.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
             </Select>
           </label>
+          {e.threadId && d.threadSize > 1 && <div className="moved"><Drop open={!!filed?.open}>{filed && <p>Moved to {filed.to}. <button className="link" onClick={() => { setFiled({ ...filed, open: false }); void run("file_entries", { ids: [`e${id}`], folder: filed.to, conversations: true }); }}>Move the whole conversation ({num(d.threadSize)})</button></p>}</Drop></div>}
+          {!e.private && !/^\s*(?:[-*•]|\d+[.)])\s+\[ \]\s/m.test(e.text) && (e.tags.includes("loose end") ? <button className="line" onClick={() => void tick({ id }, true)}>Done</button> : <button className="line" onClick={() => void tick({ id }, false)}>Add to loose ends</button>)}
           <button className="line" onClick={() => setEdit((x) => x ?? e.text)}>Correct</button>
           <button className="line" onClick={() => void copy(e.text, "Entry")}>Copy</button>
           <button className="line" onClick={() => void act({ do: "private", on: !e.private })}>{e.private ? "Make readable" : "Make private"}</button>
           {e.threadId && <button className="line" onClick={() => void run("not_mine", { id: `e${id}` }).then(() => open(undefined))}>Not mine</button>}
           {!erase ? <button className="line" onClick={() => setErase(true)}>Erase</button> : (
-            <div className="sure"><p>Erase these words for good? This can't be undone.</p><div className="row"><button className="danger" onClick={() => void act({ do: "erase" }).then(() => { drop(key); open(undefined); })}>Erase</button><button className="quiet" onClick={() => setErase(false)}>Keep</button></div></div>
+            <div className="sure"><p>Erase these words for good? This can't be undone.</p><div className="row"><button className="danger" onClick={() => void act({ do: "erase" }).then(() => { drop(key); if (steps.to !== id || !(step(1) || step(-1))) open(undefined); })}>Erase</button><button className="quiet" onClick={() => setErase(false)}>Keep</button></div></div>
           )}
         </div>
 

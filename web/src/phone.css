@@ -20,8 +20,14 @@
 .shade { position: fixed; z-index: 42; inset: 0; background: rgb(0 0 0 / 0.55); }
 .sheet-up { position: fixed; z-index: 43; left: 0; right: 0; bottom: var(--bar); background: var(--bg); border-top: 1px solid var(--ink); animation: up 0.22s cubic-bezier(0.2, 0.9, 0.25, 1); }
 @keyframes up { from { transform: translateY(40%); opacity: 0; } }
+/* The line to take a sheet by. It goes along with a finger from here, and from its words when they are at their top. */
+.sheet-up, .phone .panel:not(.talk), .phone .chat, .phone .view-menu { padding-top: 14px; }
+.sheet-up::before, .phone .panel:not(.talk)::before, .phone .chat::before, .phone .view-menu::before { content: ""; position: absolute; z-index: 1; left: 50%; top: 8px; width: 36px; height: 3px; margin-left: -18px; background: var(--ink); }
+.phone .panel { overflow-x: clip; }
+.phone .beside { margin-right: -2px; } .phone .panel > header .icon { width: 44px; height: 44px; } .phone .panel > header .who { min-width: 0; } .phone .moved { font-size: 14px; } .phone .moved .link { min-height: 44px; }
 .more { max-height: calc(100% - var(--top) - var(--bar) - 24px); overflow-y: auto; }
 .more > button { position: relative; display: grid; grid-template-columns: 24px 1fr; column-gap: 16px; width: 100%; padding: 13px 20px; border-top: 1px solid var(--rule); }
+.more:not(:has(.pc)) > button:first-of-type { border-top: 0; }
 .more > button .page-icon { grid-row: 1 / 3; align-self: center; }
 .more > button b { font-size: 16px; }
 .more > button span { color: var(--ink2); font-size: 13.5px; }
@@ -48,10 +54,10 @@
 .phone .with-chat .toast { bottom: calc(var(--bar) + 126px); }
 
 /* The brain */
-.phone .stage .heading { left: 20px; right: 128px; top: 14px; gap: 0 10px; }
+.phone .stage .heading { left: 20px; right: 76px; top: 14px; gap: 0 10px; }
 .phone .stage .heading h1 { font-size: 22px; letter-spacing: -0.02em; flex-basis: 100%; }
 .phone .sliders { right: 16px; top: 14px; width: 44px; height: 44px; }
-.phone .sliders.find { right: 68px; }
+.phone .plus.find { right: 72px; }
 .phone .fly-in, .phone .chat-tab { display: none; }
 .phone .stage .key { left: 0; right: 0; bottom: 62px; width: auto; padding: 0; border: 0; background: none; }
 .phone .key h2 { display: none; }
@@ -79,7 +85,7 @@
 /* A thought in passing. The sheet lies over the bar, right on top of the keyboard. */
 .plus { position: absolute; z-index: 11; right: 16px; bottom: 112px; width: 48px; height: 48px; display: grid; place-items: center; background: var(--bg); border: 1px solid var(--edge); }
 .phone .plus:active { background: var(--ink); color: var(--bg); }
-.phone:has(.update.afloat) .plus { display: none; }
+.phone:has(.update.afloat) :is(.plus, .your-year) { display: none; }
 .phone:has(.quick) .update.afloat { visibility: hidden; }
 /* The buttons of an empty record stand above the card. */
 .phone .welcome { transition: transform 0.3s ease-out; }
@@ -166,6 +172,26 @@
 .phone .msgs { padding: 14px 20px; }
 .phone .tries button { min-height: 46px; padding: 9px 0; }
 .phone .tries button:nth-of-type(n + 5) { display: none; }
+.phone .today > p { font-size: 13.5px; margin-bottom: 12px; }
+.phone .today button:not(.another, .loose button) { min-height: 46px; }
+.phone .today b { font-size: 15px; } .phone .today small { font-size: 14px; }
+.phone .today .another { font-size: 13.5px; top: 0; padding: 10px 0 10px 16px; }
+/* A row goes along with the finger: to the right it is done, to the left it waits. */
+.phone .loose h4 { font-size: 13.5px; } .phone .loose > .link { font-size: 14px; min-height: 44px; margin: 0; }
+.phone .end { min-height: 48px; gap: 13px; touch-action: pan-y; } .phone .sq i { width: 22px; height: 22px; } .phone .end .sq { padding: 11px 13px 13px 0; margin: -10px -13px -13px 0; }
+.phone .end .t { font-size: 15px; } .phone .end small { font-size: 13.5px; }
+.phone .today.whole .end .t { -webkit-line-clamp: 3; }
+.phone .end-way { position: absolute; left: 0; top: 0; line-height: 52px; font-size: 14px; font-style: normal; font-weight: 600; visibility: hidden; } .phone .end-way.later { left: auto; right: 0; }
+.phone .end-box[data-way="done"] .end-way:not(.later), .phone .end-box[data-way="later"] .end-way.later { visibility: visible; }
+.phone .end-acts { display: flex; flex-wrap: wrap; gap: 8px; padding: 2px 0 14px 35px; } .phone .today .end-acts button { display: block; width: auto; min-height: 40px; padding: 0 12px; border: 1px solid var(--edge); animation: none; font-size: 14px; }
+.phone .end.meant { flex-wrap: wrap; row-gap: 0; } .phone .meant .end-does { position: static; flex-basis: 100%; gap: 22px; font-size: 14px; padding: 0; } .phone .today .meant .end-does button { min-height: 40px; }
+.phone .md-li.boxed { padding-left: 34px; } .phone .md-li .sq { left: -11px; padding: 0 11px; }
+/* On the left of the plus, as high as the projects under it. */
+.today-pill { position: absolute; z-index: 11; left: 16px; bottom: 112px; height: 38px; max-width: calc(100% - 148px); padding: 0 12px; background: var(--bg); border: 1px solid var(--edge); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; animation: today-row 0.3s cubic-bezier(.2, .8, .3, 1); }
+.today-pill:active { background: var(--ink); color: var(--bg); }
+.phone:has(.update.afloat) .today-pill { display: none; }
+/* The row of projects would stick out beside the card. */
+.phone:has(.update.afloat) :is(.under .key, .stage > .strip, .stage > .play) { visibility: hidden; }
 .phone .ask { margin: 0 16px 12px; }
 .phone .send { width: 40px; height: 40px; }
 
@@ -213,7 +239,7 @@
 .phone .palette li.says .link { display: flex; align-items: center; width: 100%; min-height: 46px; margin: 0; font-size: 15px; }
 .phone .stage .heading .line { min-height: 32px; padding: 0 2px; margin-left: -2px; border: 0; text-decoration: underline; text-underline-offset: 4px; }
 .phone .stage .heading.close-up > :not(:first-child, h1, .tenant, .tenant-all) { order: 1; } .phone .stage .heading .tenant i { display: none; }
-.phone .stage .heading .answer { flex: 0 0 calc(100% + 108px); padding-top: 6px; margin-right: -108px; }
+.phone .stage .heading .answer { flex: 0 0 calc(100% + 56px); padding-top: 6px; margin-right: -56px; }
 .phone .stage .heading .answer p { display: none; }
 .phone .stage .heading .answer i { font-size: 14px; }
 .phone .stage .heading .answer b { display: inline; font-size: 14px; font-weight: 450; color: var(--ink2); max-width: none; text-wrap: pretty; }
@@ -243,6 +269,11 @@
 /* Only over the brain. On a page it would lie on the words. */
 .phone:has(.tour) .afloat, .phone:has(.stage[hidden]) .afloat { display: none; }
 .phone .afloat b { padding-right: 36px; }
+/* A menu that came up from below has the lower half, so the card stands over it. The small tab waits until the card is closed. */
+.phone:has(.view-menu, .sight:not(.shut)) .update.afloat { z-index: 15; top: calc(var(--top) + 12px); bottom: auto; transform: none; display: flex; flex-direction: column; max-height: calc((100vh - var(--bar)) * 0.44 - var(--top) - 24px); animation-name: down; }
+.phone:has(.view-menu, .sight:not(.shut)) .update.afloat > * { flex: none; } .phone:has(.view-menu, .sight:not(.shut)) .update.afloat > ul { flex: 0 1 auto; min-height: 0; max-height: none; }
+.phone:has(.update.afloat) .sight.shut { visibility: hidden; }
+@keyframes down { from { transform: translateY(-24px); opacity: 0; } }
 .phone .afloat .x { top: 2px; right: 2px; width: 44px; height: 44px; }
 .phone .afloat .solid { min-height: 44px; }
 /* After a tap a phone keeps the look of pointing at it, and this button stays where it is. */
@@ -316,3 +347,27 @@
 .phone .ask-line { flex-direction: column; align-items: stretch; gap: 8px; }
 .phone .link-says, .phone .from { font-size: 14.5px; }
 .phone .tabbar button { font-size: 11.5px; }
+
+/* A picture of the brain: the picture on top, what it can be below */
+.phone .studio.picture { position: fixed; z-index: 46; padding: calc(var(--top) + 14px) 16px calc(var(--foot) + 14px); grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); gap: 12px; }
+.phone .picture aside { overflow: visible; }
+.phone .picture h3 { display: none; }
+.phone .picture .sizes { grid-template-columns: repeat(4, 1fr); margin-bottom: 0; }
+.phone .picture .sizes button { flex-direction: column; justify-content: center; gap: 3px; min-height: 56px; padding: 5px 2px; font-size: 13px; }
+.phone .picture p.small { padding: 5px 0 9px; }
+.phone .picture .sets { margin-top: 4px; }
+.phone .picture .set { min-height: 42px; }
+.phone .picture .row { padding-top: 10px; }
+.phone .bring { bottom: calc(var(--foot) + 28px); font-size: 14px; }
+.phone .your-year { right: auto; left: 16px; bottom: 21px; min-height: 32px; padding: 0 8px; font-size: 13px; }
+@media (max-width: 385px) { .phone .your-year { left: 12px; padding: 0 5px; } }
+.phone .your-year::before { content: ""; position: absolute; inset: -6px 0; }
+.phone .year { touch-action: none; user-select: none; }
+.phone .year-foot { left: 20px; right: 20px; top: 67%; bottom: calc(var(--foot) + 20px); flex-direction: column; align-items: stretch; gap: 20px; }
+.phone .year-words > .going { top: 0; bottom: auto; }
+.phone .year-words h1 { font-size: 26px; }
+.phone .year-words blockquote { font-size: 16px; }
+.phone .year-does { justify-items: stretch; }
+.phone .year-at span { flex: 1; }
+.phone .year-does .row:empty { display: none; }
+.phone .year-does .line { flex: 1; min-height: 44px; text-align: center; }

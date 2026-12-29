@@ -43,7 +43,10 @@ export function join({ copy, wire, name, id, host, send, busy, before, moved, ke
       now = "syncing"; said();
       try {
         const wrong = await copy.push(to);
-        if (wrong.length) send("change", { by: "You", undone: true, summary: wrong.length === 1 ? `One change could not be kept: ${wrong[0]}` : `${wrong.length} changes could not be kept. ${wrong[0]}` });
+        // The computer has an older Mindspeck, which does not know what the phone can do.
+        const old = wrong.some((w) => w.includes("There is no tool called"));
+        if (old) send("change", { by: "You", undone: true, summary: "Update Mindspeck on your computer to do that from here. It could not be kept" });
+        else if (wrong.length) send("change", { by: "You", undone: true, summary: wrong.length === 1 ? `One change could not be kept: ${wrong[0]}` : `${wrong.length} changes could not be kept. ${wrong[0]}` });
         const came = all || !busy() ? await copy.pull(to) : null;
         now = "ok"; held = came === null;
         if (held) { why = "New things come in when you close this note."; return; }

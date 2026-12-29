@@ -3,7 +3,9 @@ import { get, api, ask, blind, fail, go, letRead, set, signIn, useApp } from "./
 import { MODELS, modelName } from "../../shared/models.ts";
 import { Cite, Popover, useSources, Together } from "./ui.tsx";
 import { HERE, PHONE } from "./device.ts";
+import { useSheet } from "./pull.ts";
 import { keep, kept } from "./drafts.ts";
+import { TodayBlock, useToday } from "./today.tsx";
 
 export const localName = (e: string) => e.split("/").pop()!.split(":")[0];
 /** Names of local models can be very long. What tells them apart comes first. */
@@ -84,12 +86,14 @@ export function Chat() {
   const [text, setText] = useState("");
   const write = (t: string) => { setText(t); keep("chat", { text: t }); };
   const list = useRef<HTMLDivElement>(null);
-  const box = useRef<HTMLTextAreaElement>(null);
+  const box = useRef<HTMLTextAreaElement>(null), sheet = useRef<HTMLElement>(null);
+  useSheet(sheet, () => set({ chatOpen: false }), { on: isOpen });
   // Whoever scrolled up to read stays there. What they send themselves brings them down again.
   const low = useRef(true), mine = chat.findLast((m) => m.who === "me")?.id, said = useRef(mine);
   useEffect(() => {
     if (said.current !== mine) { said.current = mine; low.current = true; }
-    if (low.current) list.current?.scrollTo({ top: list.current.scrollHeight, behavior: "smooth" });
+    // With nothing said yet the day stands at the top.
+    if (!chat.length) list.current?.scrollTo({ top: 0 }); else if (low.current) list.current?.scrollTo({ top: list.current.scrollHeight, behavior: "smooth" });
   }, [chat]);
   const top = useRef(0), scrolled = (el: HTMLElement) => {
     if (el.scrollHeight - el.scrollTop - el.clientHeight < 40) low.current = true; else if (el.scrollTop < top.current) low.current = false;
@@ -99,6 +103,7 @@ export function Chat() {
   useEffect(() => { const t = box.current; if (t) { t.style.height = "0"; t.style.height = `${Math.min(150, t.scrollHeight)}px`; } }, [text, isOpen]);
   const send = (t = text) => { if (t.trim() && !busy) { ask(t); if (t === text) write(""); } };
 
+  const today = useToday();
   // Opened or closed with a key, the focus goes along.
   const tab = useRef<HTMLButtonElement>(null), flip = (chatOpen: boolean) => (e: { detail: number }) => { set({ chatOpen }); if (!e.detail) setTimeout(() => (chatOpen ? box : tab).current?.focus()); };
   if (!isOpen) return <button className="chat-tab" ref={tab} onClick={flip(true)}>Your AI</button>;
@@ -114,17 +119,18 @@ export function Chat() {
     "Remember that ",
   ] : ["Remember that "];
   return (
-    <aside className="chat" aria-label="Your AI">
+    <aside className="chat" ref={sheet} aria-label="Your AI">
       <header>
         <h2>Your AI</h2>
         {chat.length > 0 && !busy && <button className="quiet" onClick={() => { set({ chat: [] }); void api("chat/new", {}); }}>New chat</button>}
         <button className="quiet icon" aria-label="Close the chat" onClick={flip(false)}><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" strokeWidth="1.4" /></svg></button>
       </header>
       <div className="msgs" ref={list} aria-live="polite" onScroll={(e) => scrolled(e.currentTarget)}>
-        {!chat.length && (
+        <TodayBlock today={today} out={!!chat.length || !!text.trim()} />
+        {!chat.length && today !== undefined && (
           <div className="tries">
             <p>Ask, and the window shows it. For example:</p>
-            {tries.map((t) => <button key={t} onClick={() => { if (!t.endsWith(" ")) return send(t); write(t); box.current?.focus(); }}>{t.endsWith(" ") ? `${t}...` : t}<svg width="7" height="11" viewBox="0 0 7 11" fill="none" stroke="currentColor" strokeWidth="1.3"><path d="M1 1l4.5 4.5L1 10" /></svg></button>)}
+            {(!today ? tries : PHONE ? tries.slice(0, 1) : tries.filter((_, i) => !i || i === tries.length - 1)).map((t) => <button key={t} onClick={() => { if (!t.endsWith(" ")) return send(t); write(t); box.current?.focus(); }}>{t.endsWith(" ") ? `${t}...` : t}<svg width="7" height="11" viewBox="0 0 7 11" fill="none" stroke="currentColor" strokeWidth="1.3"><path d="M1 1l4.5 4.5L1 10" /></svg></button>)}
           </div>
         )}
         {chat.map((m) => m.who === "me" ? <div className="msg me" key={m.id}>{m.text}</div> : (

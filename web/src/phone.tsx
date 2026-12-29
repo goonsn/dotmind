@@ -5,9 +5,10 @@ import { engineName } from "./chat.tsx";
 import { PHONE, UPDATER } from "./device.ts";
 import { standing, syncNow } from "./devices.tsx";
 import { leavePast, picture } from "./past.ts";
-import { filterBy, get, go, isFiltered, set, stepBack, useApp } from "./store.ts";
+import { endYear, filterBy, get, go, isFiltered, set, stepBack, useApp } from "./store.ts";
 import { openQuick } from "./quick.tsx";
 import { closeTalk } from "./talk.tsx";
+import { useSheet } from "./pull.ts";
 import { kept } from "./drafts.ts";
 
 if (PHONE) document.documentElement.classList.add("phone");
@@ -78,11 +79,12 @@ function Kept({ to, alone }: { to: (s: Screen) => void; alone: boolean }) {
 
 function More({ to, ask, stale, close }: { to: (s: Screen) => void; ask: () => void; stale: number; close: () => void }) {
   const server = useApp((a) => a.server!), table = useApp((a) => !!a.view.table), main = server.main, followed = useApp((a) => !!a.devices?.host.devices.length);
+  const box = useRef<HTMLElement>(null); useSheet(box, close);
   const row = (icon: IconName, label: string, about: string, act: () => void, n = 0) => <button key={label} onClick={act}><Icon of={icon} size={24} /><b>{label}</b><span>{about}</span>{n > 0 && <em>{n}</em>}</button>;
   return (
     <>
       <button className="shade" aria-label="Close" onClick={close} />
-      <section className="sheet-up more" aria-label="More">
+      <section className="sheet-up more" ref={box} aria-label="More">
         {main?.id ? (
           <div className="pc">
             <i className={main.now === "ok" || main.now === "syncing" ? "" : "off"} /><div><b>{main.name}</b><span>{standing(main)}</span></div>
@@ -108,7 +110,7 @@ const shutPop = () => !!document.querySelector(".pop") && (document.dispatchEven
 /** What the phone's back button closes, one thing at a time. Says no when there is nothing left. */
 export function back(): boolean {
   const a = get(), v = a.view;
-  if (a.pairing) set({ pairing: "" }); else if (a.quick) set({ quick: 0 }); else if (a.palette) set({ palette: false }); else if (a.review) set({ review: null }); else if (a.checks?.open) set({ checks: { ...a.checks, open: false } }); else if (a.more) set({ more: false }); else if (shutPop()) { /* it is closed */ } else if (a.talk) closeTalk();
+  if (a.pairing) set({ pairing: "" }); else if (a.quick) set({ quick: 0 }); else if (a.palette) set({ palette: false }); else if (a.review) set({ review: null }); else if (a.checks?.open) set({ checks: { ...a.checks, open: false } }); else if (a.more) set({ more: false }); else if (shutPop()) { /* it is closed */ } else if (a.talk) closeTalk(); else if (a.shot) { if (!document.querySelector(".studio[aria-busy=true]")) set({ shot: null }); } else if (a.year) endYear(); else if (a.alone) set({ alone: false });
   else if (a.tour) set({ tour: 0 }); else if (v.entry) go({ entry: undefined }); else if (a.chatOpen) set({ chatOpen: false }); else if (v.pickup) go({ pickup: undefined }); else if (a.viewMenu) set({ viewMenu: false });
   else if (a.past) leavePast();
   else if (v.screen === "next" && a.nextOpen) set({ nextOpen: "" }); else if (walkBack()) { /* the page before */ } else if (v.note && v.screen === "notes") { still = true; go({ note: undefined }); } else if (v.screen !== "brain") { still = true; go({ screen: "brain" }); }
@@ -118,13 +120,13 @@ export function back(): boolean {
 if (window.dotmindPhone) window.dotmindPhone.back = back;
 
 /** A thought in passing, in reach of the thumb. */
+const useBusy = () => useApp((a) => !!(a.view.entry || a.view.pickup || a.past || a.flying || a.tour || a.palette || a.quick || a.more || a.chatOpen || a.viewMenu || a.talk));
 export function Plus() {
-  const busy = useApp((a) => !!(a.view.entry || a.view.pickup || a.past || a.flying || a.tour || a.palette || a.quick || a.more || a.chatOpen || a.viewMenu || a.talk));
-  return busy ? null : <button className="plus" aria-label="Write a thought" onClick={() => openQuick()}><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M9 1v16M1 9h16" stroke="currentColor" strokeWidth="1.5" /></svg></button>;
+  return useBusy() ? null : <button className="plus" aria-label="Write a thought" onClick={() => openQuick()}><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M9 1v16M1 9h16" stroke="currentColor" strokeWidth="1.5" /></svg></button>;
 }
 
-/** Search, beside the button for the view menu. */
-export const SearchButton = () => (
-  <button className="sliders find" aria-label="Search" onClick={() => set({ palette: true })}><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5"><circle cx="6.8" cy="6.8" r="5" /><path d="M10.6 10.6L15 15" /></svg></button>
+/** Search, beside the plus. */
+export const SearchButton = () => useBusy() ? null : (
+  <button className="plus find" aria-label="Search" onClick={() => set({ palette: true })}><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5"><circle cx="6.8" cy="6.8" r="5" /><path d="M10.6 10.6L15 15" /></svg></button>
 );
 export const Back = ({ to, label }: { to: () => void; label: string }) => <button className="back-to" onClick={to}><svg width="8" height="13" viewBox="0 0 8 13" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M7 1L1.5 6.5 7 12" /></svg>{label}</button>;

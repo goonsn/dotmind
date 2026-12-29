@@ -607,6 +607,13 @@ export class Store {
     for (const r of this.all("SELECT id, detail FROM requests")) if (r.detail && tells(r.detail)) this.run("UPDATE requests SET detail = '' WHERE id = ?", r.id);
     const title = thread && this.get("SELECT title FROM threads WHERE id = ?", thread)?.title;
     if (title) { const next = this.firstWords(thread); if (!next || names(title)) this.titleThread(thread, next); }
+    // That one of its lines was put off, or was never a loose end.
+    try {
+      const s = JSON.parse(this.setting("ends", "")), its = (k: string) => k === `e${id}` || k.startsWith(`e${id}|`), all = Object.keys(s.later).length + s.no.length;
+      for (const k of Object.keys(s.later)) if (its(k)) delete s.later[k];
+      s.no = s.no.filter((k: string) => !its(k));
+      if (Object.keys(s.later).length + s.no.length < all) this.setSetting("ends", JSON.stringify(s));
+    } catch { /* there are none */ }
     // What an AI made of it: connections, and notes that wait to be looked over.
     try {
       const s = JSON.parse(this.setting("next", "")), tied = (k: Row) => [k.told?.a, k.told?.b].some((l) => l?.includes(id)) || tells([k.told?.say, ...(k.next ?? []).map((q: unknown) => JSON.stringify(q))].join("\n"));
@@ -914,7 +921,7 @@ export class Store {
     return (all.find((n) => n.title.toLowerCase() === want) ?? all.find((n) => want && n.title.toLowerCase().includes(want)))?.id ?? null;
   }
 
-  saveNote(n: { id?: number; title: string; lines: NoteLine[]; folderId?: number | null; by: string; at?: number }): number {
+  saveNote(n: { id?: number; title: string; lines: NoteLine[]; folderId?: number | null; by: string; at?: number; /** False when nobody read it through, as when a square is ticked. */ looked?: boolean }): number {
     const now = n.at ?? Date.now();
     // A line that was there already stays as it is.
     const had = new Set(n.id ? (JSON.parse(this.get("SELECT lines FROM notes WHERE id = ?", n.id)?.lines ?? "[]") as NoteLine[]).map((l) => l.text) : []);
@@ -925,7 +932,8 @@ export class Store {
       const was = id && this.noteRow(id);
       if (id && was) {
         if (was.title !== n.title) this.relink(id, was.title, n.title);
-        const set: Row = { title: n.title, lines, updated: now, reviewed: now, gone: 0 };
+        const set: Row = { title: n.title, lines, updated: now, gone: 0 };
+        if (n.looked !== false) set.reviewed = now;
         if (n.folderId !== undefined) set.folder_id = n.folderId;
         this.update("notes", id, set);
       } else {

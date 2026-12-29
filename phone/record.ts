@@ -5,6 +5,7 @@ import { cleanModel } from "../shared/models.ts";
 import { SHARED, core } from "../server/core.ts";
 import { takeFile } from "../server/importers.ts";
 import type { Ask } from "../server/next.ts";
+import { untagSoon } from "../server/ends.ts";
 import { fillSample } from "../server/sample.ts";
 import { Store } from "../server/store.ts";
 import { type Air, Host } from "../server/host.ts";
@@ -48,6 +49,7 @@ export function record({ store: mine, wire, air, name, id, send, hand, shelf }: 
     busy: () => here.view.screen === "write" || isLocal(here.view.entry) || isLocal(here.view.note),
     moved: () => here.look(copy.now(here.view), copy.now(here.selected)),
   });
+  untagSoon(mine, () => !main.link);
   const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
   // ---- chat ----
@@ -155,6 +157,10 @@ export function record({ store: mine, wire, air, name, id, send, hand, shelf }: 
     "POST /api/pack": async (a) => {
       if (!hand) throw new Error("This phone can't save files.");
       return { saved: await hand(packName(), await pack(mine, String(a.password ?? ""))) };
+    },
+    "POST /api/picture": async (a: { name: string; bytes: Uint8Array }) => {
+      if (!hand) throw new Error("This phone can't save files.");
+      return { saved: await hand(a.name, a.bytes) };
     },
     "POST /api/file": async (a: { name: string; ts: number; bytes: Uint8Array; pass?: string }) => {
       if (isPack(a.bytes)) {

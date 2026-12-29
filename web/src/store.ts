@@ -12,7 +12,9 @@ import { havePointers } from "./pointer.ts";
 import { PHONE } from "./device.ts";
 import { rename } from "../../shared/ids.ts";
 import { draftsOf, keep, kept, renumber, settle } from "./drafts.ts";
-import type { BrainData, Check, Checks, Entry, Filter, Folder, NextJob, Nexts, NoteMeta, View } from "../../shared/types.ts";
+import type { Today } from "../../server/today.ts";
+import type { Loose } from "./ends.tsx";
+import type { BrainData, Check, Checks, Entry, Filter, Folder, NextJob, Nexts, NoteMeta, Period, View } from "../../shared/types.ts";
 
 export interface Msg { id: number; who: "me" | "ai"; text: string; chips: string[]; done: boolean; error?: string; signedOut?: boolean | "claude" | "gemini"; yes?: boolean; review?: { ids: number[]; by: string; n: number } }
 export interface Toast { text: string; undo?: () => void; /** What the button says when it isn't Undo. */ label?: string; /** The change it takes back. */ change?: number; key: number }
@@ -49,8 +51,18 @@ interface App {
   /** Notes that were checked and wait for a yes. */
   checks: (Checks & { open: boolean }) | null;
   devices: { name: string; host: HostState } | null; pairing: "" | "host" | "join"; more: boolean;
+  /** Everything but the brain is put away. */
+  alone: boolean;
+  /** What the picture is of, while one is being made. */
+  shot: { page: string; names: boolean; links: boolean } | null;
+  /** The film of a year, what is lit in it, and where you were before. */
+  year: { period: Period; lit: Set<number> | null; back: View | null } | null;
   /** Entries that are lit from outside the brain, by their number. */
   glow: Set<number> | null;
+  /** What there is to know on opening. Undefined until it was asked for, null on a quiet day. */
+  today?: Today | null;
+  /** What is still open, asked together with that. */
+  ends?: Loose | null;
   /** The first-start questions are open. */
   intro: boolean;
   /** The choice of an AI is open in the chat. */
@@ -61,6 +73,8 @@ interface App {
   talk: number;
   /** The words a search found in what it opened. */
   sought: string[];
+  /** The entries that were found together, in their order, when one was opened from a search. */
+  path: number[] | null;
   /** What “What's next” shows, which connection is open there, and what an AI is busy with for it. */
   nexts: Nexts | null; nextOpen: string; nextJob: NextJob | null; nextError: { text: string; signedOut?: string } | null;
 }
@@ -69,7 +83,7 @@ export interface Past { t: number; playing: boolean; secs: number; film: { done:
 let app: App = {
   server: null, brain: null, view: { screen: "brain", filter: {} }, chat: [], busy: false, toast: null, intake: { reading: "", over: false }, lost: null, found: null,
   palette: false, quick: 0, chatOpen: innerWidth > 1080 && !PHONE,
-  whole: null, look: parseLook(localStorage.look ?? ""), sight: parseSight(localStorage.sight ?? ""), space: localStorage.space ?? "all", spaces: {}, viewMenu: false, picked: 0, shut: false, tour: 0, offline: false, asked: "", past: null, flying: false, review: null, checks: null, devices: null, pairing: "", more: false, nexts: null, nextOpen: "", nextJob: null, nextError: null, intro: false, glow: null, engines: false, boxed: 0, back: 0, talk: 0, sought: [],
+  year: null, whole: null, look: parseLook(localStorage.look ?? ""), sight: parseSight(localStorage.sight ?? ""), space: localStorage.space ?? "all", spaces: {}, viewMenu: false, picked: 0, shut: false, tour: 0, offline: false, asked: "", past: null, flying: false, alone: false, shot: null, review: null, checks: null, devices: null, pairing: "", more: false, nexts: null, nextOpen: "", nextJob: null, nextError: null, intro: false, glow: null, engines: false, boxed: 0, back: 0, talk: 0, sought: [], path: null,
 };
 applyLook(app.look);
 // A phone has no mouse.
@@ -79,9 +93,10 @@ export const set = (patch: Partial<App>) => { app = { ...app, ...patch }; subs.f
 export const get = () => app;
 export const useApp = <T,>(pick: (a: App) => T): T => useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f); }, () => pick(app));
 
+/** A body is sent as JSON, a file as it is. */
 export async function api<T = any>(path: string, body?: unknown): Promise<T> {
   const r = await fetch(`/api/${path}`, body === undefined ? undefined : {
-    method: "POST", headers: { "content-type": "application/json", "x-dotmind": "1" }, body: JSON.stringify(body),
+    method: "POST", headers: { "content-type": "application/json", "x-dotmind": "1" }, body: body instanceof Blob ? body : JSON.stringify(body),
   }).catch(() => { throw new Error("Mindspeck isn't answering. Try again in a moment."); });
   const j = await r.json();
   if (!r.ok) throw new Error(j.error ?? "That didn't work. Try again in a moment.");
@@ -99,6 +114,15 @@ export function holdToast(on: boolean) { clearTimeout(toastTimer); if (!on) toas
 export const fail = (e: unknown) => toast((e as Error).message);
 /** Runs an action by its tool name, as if you had asked for it. */
 export const run = (name: string, args: unknown = {}) => api("act", { name, args }).catch((e) => { fail(e); });
+
+/** Plays a stretch of time as a short film. The view it leaves is there again after it. */
+export function playYear(period: Period) {
+  const { view, past, brain } = app, away = view.screen !== "brain" || view.entry || view.pickup;
+  if (!brain || past?.film) return;
+  if (away) go({ screen: "brain", entry: undefined, pickup: undefined });
+  set({ year: { period, lit: null, back: app.year?.back ?? (away ? view : null) }, past: past && { ...past, playing: false }, flying: false, alone: false, shot: null, palette: false, quick: 0, tour: 0, more: false, ...(PHONE && { viewMenu: false, chatOpen: false }) });
+}
+export function endYear() { const back = app.year?.back; set({ year: null, shot: null }); if (back) go(back); }
 
 /** Takes back one change, but only in the record it was made in. */
 export const undo = (id: number, record = app.server?.record) => api("undo", { id, record });
@@ -118,7 +142,7 @@ export const copy = (text: string, what: string) => navigator.clipboard.writeTex
 const NOTHING: string[] = [];
 /** The project that is chosen, when it is one and all of it. */
 export const oneProject = (f: Filter) => (f.folders?.length === 1 && !f.ids && !f.part && !f.period && !f.speaker ? f.folders[0] : 0);
-export function go(patch: Partial<View>, sought = NOTHING) {
+export function go(patch: Partial<View>, sought = NOTHING, path: number[] | null = null) {
   const view = { ...app.view, ...(patch.screen && { begin: undefined }), ...patch };
   if (patch.screen && patch.screen !== app.view.screen && !("entry" in patch)) view.entry = undefined;
   // Choosing another project while “Where was I” is open shows it for that one.
@@ -127,7 +151,7 @@ export function go(patch: Partial<View>, sought = NOTHING) {
   moved = true;
   // What was said on the page before goes with it, unless it can still be undone or only just came.
   const old = view.screen !== app.view.screen && app.toast && !app.toast.undo && Date.now() - app.toast.key > 900;
-  set({ view, sought, ...(app.talk && { talk: 0 }), ...(old && { toast: null }) });
+  set({ view, sought, path: "entry" in patch || patch.filter ? path : app.path, ...(app.talk && { talk: 0 }), ...(old && { toast: null }) });
   leave(view);
   // One at a time and only the newest, so a slow answer can never put an old page back.
   next = view;
@@ -304,7 +328,7 @@ function left(server: Server): Partial<App> {
   clearTimeout(toastTimer);
   renumbered.forEach((f) => f());
   const held = server.checks ?? [];
-  return { chat: [], busy: false, toast: null, review: null, checks: held.length ? { items: held, total: held.length, working: false, open: false } : null, asked: "", past: null, flying: false, glow: null, palette: false, quick: 0, talk: 0, sought: NOTHING, nexts: null, nextOpen: "", nextJob: null, nextError: null };
+  return { chat: [], busy: false, toast: null, review: null, checks: held.length ? { items: held, total: held.length, working: false, open: false } : null, asked: "", past: null, flying: false, alone: false, shot: null, year: null, glow: null, today: undefined, ends: undefined, palette: false, quick: 0, talk: 0, sought: NOTHING, nexts: null, nextOpen: "", nextJob: null, nextError: null };
 }
 const vaultName = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
 /** Brings a folder of notes in and keeps following it. */
@@ -426,6 +450,9 @@ export function start() {
     if (asked && view.screen === "table") return; // its tab says so
     if (asked && view.screen === "waves") toast("Your AI is showing your focus over time", () => go(before));
     else if (by !== "You" && chip) toast(`${by}: ${chip[0].toLowerCase()}${chip.slice(1)}`, () => go(before));
+  });
+  on("year", ({ period, by, asked }: { period: Period; by: string; asked: boolean }) => {
+    if (by === "You" || !writing(asked)) playYear(period); else toast(`${by}: a film of ${period.label}`, () => playYear(period), { label: "Play" });
   });
   on("next", async ({ job, key, error, signedOut }: { job: NextJob | null; key?: string; error?: string; signedOut?: string }) => {
     const here = app.view.screen === "next";

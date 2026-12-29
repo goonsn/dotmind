@@ -10,6 +10,7 @@ import { type Wire, greet, nearby } from "../server/link.ts";
 import { record } from "../phone/record.ts";
 import { Copies } from "../server/backup.ts";
 import { core } from "../server/core.ts";
+import { endKey, looseEnds } from "../server/ends.ts";
 import { imports, lastImports, takeFile, takeOut, takeSlowly } from "../server/importers.ts";
 import { type Answer, type Knock, Host } from "../server/host.ts";
 import { type Ask, type Mind, apply, nexts, think } from "../server/next.ts";
@@ -181,6 +182,28 @@ test("undo on the phone takes back that change, not a newer one from the PC", as
   await t.phone.sync(true);
   assert.ok(rows(t.pc, "changes").length >= before);
   assert.equal(rows(t.pc, "changes").find((c) => c.id === id)!.undone, 1);
+  same(t.pc, t.mine);
+});
+
+test("loose ends finished, put off and refused away from home reach the PC", async () => {
+  const t = pair(), said = (text: string, sourceId: string) => t.pc.add({ source: "written", sourceId, speaker: "me", ts: Date.now() - 86_400_000, text })!.id;
+  const a = said("- [ ] Mend the net", "a"), b = said("- [ ] Dry the sails", "b"), c = said("Remember to order rope before the spring", "c");
+  await join2(t);
+  const ends = () => t.phone.call("GET /api/ends", {}) as any, act = (args: object) => t.phone.call("POST /api/act", { name: "loose_end", args });
+  assert.deepEqual([(await ends()).open.length, (await ends()).found.length], [2, 1]);
+  t.wire.off = true;
+  await act({ id: `e${a}`, state: "done", line: "Mend the net" });
+  await act({ id: `e${b}`, state: "later", line: "Dry the sails" });
+  await act({ id: `e${c}`, state: "no" });
+  await t.phone.call("POST /api/note", { title: "Boat", lines: [{ text: "- [ ] Paint the hull" }] });
+  const local = rows(t.mine, "notes")[0].id;
+  await act({ id: `n${local}`, state: "later", line: "Paint the hull" });
+  assert.deepEqual([(await ends()).open, (await ends()).found], [[], []]);
+  t.wire.off = false;
+  await t.phone.sync(true);
+  assert.equal(t.pc.entry(a)!.text, "- [x] Mend the net");
+  for (const s of [t.pc, t.mine]) assert.deepEqual([looseEnds(s).open, looseEnds(s).found], [[], []]);
+  assert.deepEqual(Object.keys(JSON.parse(t.pc.setting("ends")!).later).sort(), [endKey({ id: b, line: "Dry the sails" }), endKey({ note: rows(t.pc, "notes")[0].id, line: "Paint the hull" })].sort());
   same(t.pc, t.mine);
 });
 

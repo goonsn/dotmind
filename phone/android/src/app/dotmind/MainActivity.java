@@ -250,7 +250,7 @@ public final class MainActivity extends Activity {
                 if (writing != null) answer(asked, true, "");
                 writing = b;
                 asked = id;
-                Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE, name);
+                Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(name.endsWith(".png") ? "image/png" : "application/octet-stream").putExtra(Intent.EXTRA_TITLE, name);
                 try { startActivityForResult(i, WRITE); } catch (android.content.ActivityNotFoundException e) { writing = null; answer(id, false, "This phone has no app for saving files."); }
             });
         }

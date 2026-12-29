@@ -75,6 +75,19 @@ export class Sounds {
       this.live.add(p); this.played.push(name); if (this.played.length > 50) this.played.shift();
     });
   }
+  /** A short dry click, for something that is ticked. It is made here, and leaves what else is playing alone. */
+  click() {
+    if (!this.loud || document.hidden) return;
+    this.open(); const c = this.ctx; if (!c) return;
+    void (c.state === "running" ? Promise.resolve() : c.resume().catch(() => {})).then(() => {
+      if (c.state !== "running" || !this.out) return;
+      const n = Math.round(c.sampleRate * 0.04), sound = c.createBuffer(1, n, c.sampleRate), d = sound.getChannelData(0), src = c.createBufferSource(), low = c.createBiquadFilter();
+      for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (n * 0.09)) * 0.5;
+      low.type = "bandpass"; low.frequency.value = 2100; low.Q.value = 1.1;
+      src.buffer = sound; src.connect(low).connect(this.out); src.onended = () => { low.disconnect(); this.doze(); }; src.start();
+      this.played.push("click"); if (this.played.length > 50) this.played.shift();
+    });
+  }
   /** Lets go of the sound that is held. */
   letGo() { this.held++; this.stop((p) => p.name === "crackle", 0.22); }
   /** Quiet at once. */

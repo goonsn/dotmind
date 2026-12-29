@@ -360,6 +360,10 @@ export function fillSample(store: Store) {
       "The neighbours are away in the first week of January. Water their plants.", "Library card runs out this month.", "Why do all the clocks in the hallway disagree?"]
       .forEach((text, i) => store.add({ source: "written", sourceId: `u${i}`, speaker: "me", ts: place(3 + i * 11, 12 + i), text, kind: "note" }));
 
+    // And some that wait to be done.
+    ([["Greenhouse", 1, "- [ ] Water the lemon tree before the weekend"], ["Synth build", 3, "- [ ] Order the ribbon cable for the last board"], ["Bike repair", 5, "- [ ] Take the back wheel to the shop"], ["", 6, "- [ ] Return the library books"], ["Spanish", 9, "- [ ] Ask the teacher about the exam in spring"]] as const)
+      .forEach(([project, ago, text], i) => store.add({ source: "written", sourceId: `w${i}`, speaker: "me", ts: place(ago, 9 + i), folderId: folders.get(project) ?? null, text, kind: "note" }));
+
     const all = store.list({}, 20000, 0, false);
     for (const note of NOTES) {
       const at = now - note.age * DAY;

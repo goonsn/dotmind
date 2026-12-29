@@ -183,7 +183,7 @@ window.fetch = async (what: RequestInfo | URL, init?: RequestInit) => {
   let body: any = {};
   // Looked at before it is read: a very large file would end the page.
   if (at === "/api/file" && init?.body instanceof Blob && init.body.size > (/\.(mindspeck|dotmind)$/i.test(url.searchParams.get("name") ?? "") ? MOST_PACK : MOST)) return Response.json({ error: `${url.searchParams.get("name")} is too big for the phone. Bring it in on your computer, and it comes here once the two are connected.` }, { status: 400 });
-  if (at === "/api/file") body = { name: url.searchParams.get("name"), ts: +(url.searchParams.get("ts") ?? Date.now()), pass: decodeURIComponent(new Headers(init?.headers).get("x-pass") ?? ""), bytes: new Uint8Array(await new Response(init?.body).arrayBuffer()) };
+  if (at === "/api/file" || at === "/api/picture") body = { name: url.searchParams.get("name"), ts: +(url.searchParams.get("ts") ?? Date.now()), pass: decodeURIComponent(new Headers(init?.headers).get("x-pass") ?? ""), bytes: new Uint8Array(await new Response(init?.body).arrayBuffer()) };
   else if (typeof init?.body === "string") body = JSON.parse(init.body);
   else if (url.search) body = Object.fromEntries(url.searchParams);
   if (broken) throw new Error(broken);

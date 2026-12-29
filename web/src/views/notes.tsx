@@ -8,6 +8,7 @@ import { toText } from "../note-text.ts";
 import { Back } from "../phone.tsx";
 import { Cite, Dot, EntryRow } from "../ui.tsx";
 import { Inline, Point, shape } from "../words.tsx";
+import { tick } from "../ends.tsx";
 
 export interface FullNote {
   id: number; title: string; folderId: number | null; lines: NoteLine[]; by: string; updated: number; reviewed: number;
@@ -43,7 +44,7 @@ export function Lines({ note }: { note: FullNote }) {
         const cites = l.cites.length > 0 && <span className="cites">{"\u00a0"}{l.cites.map((c) => <Cite key={c} id={c} entry={by.get(c)} />)}</span>;
         const it = shape(l.text), words = <><Linked text={it.text} />{cites}</>;
         if (it.is === "head") return <h3 key={i} dir="auto">{words}</h3>;
-        if (it.is === "li") return <Point key={i} it={it}>{words}</Point>;
+        if (it.is === "li") return <Point key={i} it={it} nth={() => note.lines.slice(0, i).filter((x) => { const s = shape(x.text); return !!s.mark && "☐☑".includes(s.mark) && s.text.trim() === it.text.trim(); }).length} tick={(line, on, nth) => void tick({ note: note.id, line, nth }, on)}>{words}</Point>;
         if (it.is === "rule") return <hr key={i} />;
         return !l.text.trim() ? null : it.is === "quote" ? <blockquote key={i} dir="auto">{words}</blockquote> : <p key={i} dir="auto">{words}</p>;
       })}

@@ -60,13 +60,14 @@ export function stripOf(name: PaletteName, one = ""): string[] {
   return COLORS.slice(0, 8).sort((a, b) => from(a) - from(b));
 }
 
-let active = COLORS;
-let loose = UNSORTED;
-/** Sets the colours every dot uses. On a light page, pale ones are darkened until they can be seen. Colours picked by hand stay exact. */
-export function usePalette(name: PaletteName, own: Record<string, string>, page: string, vivid = 1, one = "") {
+/** The colours a look gives the dots, by their number. On a light page, pale ones are darkened until they can be seen. Colours picked by hand stay exact. */
+export function paletteOf(name: PaletteName, own: Record<string, string>, page: string, vivid = 1, one = "") {
   const seen = (c: string) => { let out = c; for (let i = 0; i < 12 && contrast(out, page) < 1.9; i++) out = blend(out, luminance(page) > 0.3 ? "#000000" : "#ffffff", 0.12); return out; };
-  active = (one ? shadesOf(one) : PALETTES[name]).map((c, i) => own[i] ?? seen(soften(c, vivid)));
-  loose = own[-1] ?? seen(one ? blend(UNSORTED, soften(one, 0.8), 0.45) : UNSORTED);
+  const active = (one ? shadesOf(one) : PALETTES[name]).map((c, i) => own[i] ?? seen(soften(c, vivid)));
+  const loose = own[-1] ?? seen(one ? blend(UNSORTED, soften(one, 0.8), 0.45) : UNSORTED);
+  return (slot: number | null | undefined) => (slot == null || slot < 0 ? loose : active[slot % active.length]);
 }
-export const colorOf = (slot: number | null | undefined) =>
-  slot == null || slot < 0 ? loose : active[slot % active.length];
+let now = (slot: number | null | undefined) => (slot == null || slot < 0 ? UNSORTED : COLORS[slot % COLORS.length]);
+/** Sets the colours the window uses. */
+export const usePalette = (...of: Parameters<typeof paletteOf>) => { now = paletteOf(...of); };
+export const colorOf = (slot: number | null | undefined) => now(slot);

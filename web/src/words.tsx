@@ -1,4 +1,6 @@
 import type { ReactNode } from "react";
+import { boxesIn, nthBox } from "../../shared/boxes.ts";
+import { Square } from "./square.tsx";
 
 /** Bold, slanted words, code and links between notes. */
 export function Inline({ text, link }: { text: string; link?: (title: string, key: number) => ReactNode }) {
@@ -6,6 +8,8 @@ export function Inline({ text, link }: { text: string; link?: (title: string, ke
   return <>{parts.map((p, i) => (i % 2 === 0 ? p : p[0] === "`" ? <code key={i}>{p.slice(1, -1)}</code> : p[0] === "[" ? link?.(p.slice(2, -2), i) ?? p : p.startsWith("**") ? <b key={i}>{p.slice(2, -2)}</b> : <i key={i}>{p.slice(1, -1)}</i>))}</>;
 }
 
+/** What happens when the square before a line is pressed. `nth` says which it is of the lines that say the same. */
+export type Tick = (line: string, on: boolean, nth: number) => void;
 export type Shape = { is: "head" | "li" | "quote" | "rule" | "text"; text: string; mark?: string; deep: number };
 /** What one line is: a heading, a point, or just words. */
 export function shape(line: string): Shape {
@@ -16,11 +20,14 @@ export function shape(line: string): Shape {
   if (m[5]) return { is: "quote", text, deep: 0 };
   return m[6] ? { is: "rule", text: "", deep: 0 } : { is: "text", text: line, deep: 0 };
 }
-export const Point = ({ it, children }: { it: Shape; children: ReactNode }) => <p className={`md-li ${it.mark ? "by" : ""}`} style={{ marginLeft: it.deep * 18 }}>{it.mark && <span className="n">{it.mark}</span>}{children}</p>;
+export const Point = ({ it, tick, nth, children }: { it: Shape; tick?: Tick; nth?: () => number; children: ReactNode }) => {
+  const box = !!tick && (it.mark === "☐" || it.mark === "☑"), on = it.mark === "☑";
+  return <p className={`md-li ${it.mark ? "by" : ""} ${box ? "boxed" : ""}`} style={{ marginLeft: it.deep * 18 }}>{box ? <Square on={on} label={it.text} act={() => tick(it.text.trim(), !on, nth?.() ?? 0)} /> : it.mark && <span className="n">{it.mark}</span>}{children}</p>;
+};
 
 const cells = (row: string) => row.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
 /** What somebody or an assistant wrote, with the marks of markdown drawn instead of shown. */
-export function Words({ text }: { text: string }) {
+export function Words({ text, tick }: { text: string; tick?: Tick }) {
   const lines = text.split("\n"), out: ReactNode[] = [];
   for (let i = 0; i < lines.length; i++) {
     const fence = lines[i].match(/^\s*(```|~~~)/)?.[1], key = i;
@@ -39,7 +46,7 @@ export function Words({ text }: { text: string }) {
     if (!lines[i].trim()) continue;
     const it = shape(lines[i]);
     if (it.is === "head") out.push(<h4 key={key}><Inline text={it.text} /></h4>);
-    else if (it.is === "li") out.push(<Point key={key} it={it}><Inline text={it.text} /></Point>);
+    else if (it.is === "li") out.push(<Point key={key} it={it} tick={tick} nth={() => nthBox(boxesIn(text), key)}><Inline text={it.text} /></Point>);
     else if (it.is === "rule") out.push(<hr key={key} />);
     else {
       const some = [it.text];

@@ -11,7 +11,9 @@ import type { Dim } from "../../shared/types.ts";
 import { PARTS } from "./brain/anatomy.ts";
 import { axesOf, tinting, valuesOf } from "./brain/arrange.ts";
 import { PHONE } from "./device.ts";
+import { useSheet } from "./pull.ts";
 import { ahead } from "./past.ts";
+import { aloneWith, takePicture } from "./picture.tsx";
 import { Choices, Choose, Colour, Drop, Slide, Toggle, useSlider } from "./controls.tsx";
 import { Dot, Select, useFocusIn, Together } from "./ui.tsx";
 import { api, dealOrgans, fail, filterBy, get, matcher, num, resetView, set, setBig, setGroup, setLook, setSight, useApp, useGroups, useTenants } from "./store.ts";
@@ -35,7 +37,7 @@ export function ViewMenu() {
   const look = useApp((a) => a.look), sight = useApp((a) => a.sight), sample = useApp((a) => a.server!.record === "sample"), some = useApp((a) => !!a.brain?.ids.length);
   const [more, setMore] = useState(() => localStorage.getItem("dotmind.fewer") !== "1");
   const fold = () => { localStorage.setItem("dotmind.fewer", more ? "1" : ""); setMore(!more); }, box = useRef<HTMLElement>(null);
-  useFocusIn(box);
+  useFocusIn(box); useSheet(box, () => set({ viewMenu: false }));
   return (
     <aside className="side view-menu" ref={box} tabIndex={-1} aria-label="View settings">
       <header><h2>View</h2><button className="quiet icon" aria-label="Close view settings" onClick={() => set({ viewMenu: false })}><X /></button></header>
@@ -65,6 +67,7 @@ export function ViewMenu() {
             <h3>Show</h3>
             <Toggle label="Your notes" on={sight.notes} set={(notes) => setSight({ notes })} />
             <Toggle label="Chats and files" on={sight.record} set={(record) => setSight({ record })} />
+            <Toggle label="Today" on={look.today} set={(today) => setLook({ today })} />
             <h3>Motion</h3>
             <Toggle label="Turning" on={look.turning} set={(turning) => setLook({ turning })} />
             {look.turning && <Slide label="Rotation speed" value={look.spin} range={RANGES.spin} set={(spin) => setLook({ spin })} />}
@@ -78,6 +81,8 @@ export function ViewMenu() {
       </div>
       {more && (
         <footer>
+          {some && <button className="link" onClick={takePicture}>Save as picture</button>}
+          {some && <button className="link" title={PHONE ? undefined : "H does the same"} onClick={() => aloneWith(true)}>Only the brain</button>}
           {some && <button className="link" onClick={() => set({ tour: 1, viewMenu: false, shut: true })}>Walkthrough</button>}
           <button className="link" onClick={() => api("setting", { key: "sample", value: sample ? "off" : "on" }).catch(fail)}>{sample ? "Go to my record" : "Show the sample"}</button>
           <button className="link" onClick={resetView}>Reset</button>

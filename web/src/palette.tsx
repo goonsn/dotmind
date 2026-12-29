@@ -1,8 +1,10 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { Screen } from "../../shared/types.ts";
-import { type Entry, api, ask, count, day, filterBy, tintOf, get, go, set, useApp } from "./store.ts";
+import { type Entry, api, ask, count, day, filterBy, tintOf, get, go, playYear, set, useApp } from "./store.ts";
+import { season, yearOf } from "./year.ts";
 import { PHONE } from "./device.ts";
 import { openQuick } from "./quick.tsx";
+import { hereAgain } from "./today.tsx";
 import { Dot, useFocusBack, whoOf } from "./ui.tsx";
 
 const VIEWS: [string, Screen][] = [["Brain", "brain"], ["Timeline", "timeline"], ["Notes", "notes"], ["Write a note", "write"], ["What's next", "next"], ["Review notes", "review"], ["Add", "bring-in"], ["Connections", "connections"], ["Save your record to a file", "connections"]];
@@ -41,6 +43,7 @@ export function Palette() {
   const [pick, setPick] = useState<string | null>(null);
   const [got, setGot] = useState<Found & { failed?: boolean }>(() => none(""));
   const folders = useApp((a) => a.server!.folders), brain = useApp((a) => a.view.screen === "brain" && !a.flying);
+  const today = useApp((a) => (a.look.today && !a.chatOpen ? a.today : null));
   const list = useRef<HTMLUListElement>(null), box = useRef<HTMLInputElement>(null), enter = useRef(false), mouse = useRef("");
   const close = () => set({ palette: false }), typed = q.trim();
   useEffect(() => {
@@ -65,17 +68,20 @@ export function Palette() {
     const is = got.q, meant = got.fixed?.to ?? is, does = (f: () => void) => () => { close(); f(); };
     const out: Item[] = [];
     if (is) out.push({ key: "ask", label: "", hint: PHONE ? undefined : "Enter", run: () => {} });
+    const was = is ? null : hereAgain(today);
+    if (was) out.push({ key: "here", ...was, run: does(was.run) });
     if (!is) out.push({ key: "quick", label: "Write a thought", hint: PHONE ? undefined : "N", run: does(() => openQuick()) });
+    if (["your year in dots", "my year in dots", "year in dots"].some((s) => meant.length > 2 && s.startsWith(meant.toLowerCase()))) out.push({ key: "year", label: "Your year", hint: "Play", exact: /year/i.test(meant), run: does(() => playYear(yearOf(season(Date.now()) ?? new Date().getFullYear()))) });
     for (const { f, fit } of folders.map((f) => ({ f, fit: is ? named(f.name, meant) : 1 })).filter((x) => x.fit).sort((a, b) => b.fit - a.fit).slice(0, 5)) out.push({ key: `f${f.id}`, label: f.name, hint: "Project", dot: f.color, exact: fit > 1 && !got.fixed, run: does(() => go({ screen: get().view.screen, filter: { folders: [f.id] } })) });
     for (const n of got.notes) out.push({ key: `n${n.id}`, label: n.title, under: n.line, hint: "Note", dot: tintOf(n.folderId) ?? -1, exact: n.exact, run: does(() => go({ screen: "notes", note: n.id, entry: undefined }, hitsOf(n.line, n.hits))) });
     for (const [label, screen] of is ? [...VIEWS, ...ASKED] : VIEWS) if (!is || named(label, meant)) out.push({ key: label, label, exact: !!is && label.toLowerCase() === is.toLowerCase(), run: does(() => go(screen === "write" ? { screen, note: undefined } : { screen })) });
-    for (const e of got.entries) out.push({ key: `e${e.id}`, label: <Marked text={e.part} hits={e.hits} />, under: [whoOf(e), day(e.ts), e.threadTitle].filter(Boolean).join(", "), dot: tintOf(e.folderId) ?? -1, more: e.inThread, exact: got.exact, run: does(() => go({ entry: e.id }, hitsOf(e.part, e.hits))) });
+    for (const e of got.entries) out.push({ key: `e${e.id}`, label: <Marked text={e.part} hits={e.hits} />, under: [whoOf(e), day(e.ts), e.threadTitle].filter(Boolean).join(", "), dot: tintOf(e.folderId) ?? -1, more: e.inThread, exact: got.exact, run: does(() => go({ entry: e.id }, hitsOf(e.part, e.hits), got.entries.map((x) => x.id))) });
     const all = `“${meant.replace(/^"([^"]*)"$/, "$1")}”`;
     // Exactly what was found here, since "show" by itself only takes whole words.
     const light = async () => { const ids = got.ids ?? (await api<Found>(`find?q=${encodeURIComponent(meant)}&lit=1`)).ids; await api("act", { name: "show", args: { ids, label: all } }); };
     if (got.total > 1) out.push({ key: "all", label: `Light everything that mentions ${all}`, hint: "Show", run: does(() => void light().catch(() => filterBy({}))) });
     return out;
-  }, [got, folders]);
+  }, [got, folders, today]);
   const by = pick === null ? -1 : items.findIndex((it) => it.key === pick), at = by >= 0 ? by : Math.max(0, items.findIndex((it) => it.exact));
   const run = (it?: Item) => (it?.key === "ask" ? ask(q) : it?.run());
   // Enter pressed before the answer is there waits for it, so it does the same however fast you type.

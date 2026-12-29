@@ -1,5 +1,6 @@
 import type { BodyName } from "../../shared/look.ts";
-import type { Word } from "./brain/scene.ts";
+import type { Edges, Word } from "./brain/scene.ts";
+import { paint } from "./painter.ts";
 import { moment, share, upTo } from "./past-time.ts";
 import { type BrainData, fail, get, go, set, toast } from "./store.ts";
 
@@ -9,6 +10,8 @@ const ears = new Set<Hear>();
 /** Called for every picture while time moves, far more often than the store changes. */
 export const onPast = (f: Hear) => { ears.add(f); return () => { ears.delete(f); }; };
 export const HELD = 2.4;
+/** Shows the brain as it was at a moment, without the time machine. Without one it goes back to what the window shows. */
+export const showUntil = (t?: number, spark = false) => tell(t ?? get().past?.t ?? null, spark);
 
 let made: { ts: number[]; days: number[] } | null = null;
 /** Every entry's moment, in order. */
@@ -49,7 +52,12 @@ export const pace = (secs: number) => { const p = get().past; if (p) set({ past:
 export function leavePast() { if (get().past?.film) { stopFilm?.(); return; } set({ past: null }); x = 0; tell(null); }
 
 /** What the film draws with. The brain page sets it. */
-export const studio: { open: ((r: { w: number; h: number; dpr: number; draw: (c: HTMLCanvasElement, words: Word[]) => void } | null) => void) | null; show: ((c: HTMLCanvasElement | null) => void) | null } = { open: null, show: null };
+export const studio: {
+  /** With `edges` it is a still picture: it keeps the side that is turned to you, and a hand can turn it. */
+  open: ((r: { w: number; h: number; dpr: number; draw: (c: HTMLCanvasElement, words: Word[]) => void; edges?: Edges } | null) => void) | null;
+  show: ((c: HTMLCanvasElement | null) => void) | null;
+  hand: ((dx: number, dy: number, slide: boolean) => void) | null; closer: ((by: number, x: number, y: number) => void) | null; rested: (() => boolean) | null;
+} = { open: null, show: null, hand: null, closer: null, rested: null };
 /** Has a shape made while the pointer rests on its button. */
 export const ahead: { of: ((name: BodyName) => void) | null } = { of: null };
 /** Goes back to the whole picture. Says no when it is whole already. */
@@ -71,19 +79,8 @@ export async function film() {
   const draw = (picture: HTMLCanvasElement, words: Word[]) => {
     c.setTransform(1, 0, 0, 1, 0, 0); c.imageSmoothingQuality = "high"; c.globalAlpha = 1;
     c.drawImage(picture, 0, 0, W, H);
-    c.setTransform(S, 0, 0, S, 0, 0); c.textBaseline = "middle";
-    for (const w of words) if (w.to) { c.globalAlpha = 0.45 * w.seen; c.strokeStyle = ink; c.lineWidth = 1; c.beginPath(); c.moveTo(w.x + w.w / 2, w.y + w.h / 2); c.lineTo(...w.to); c.stroke(); }
-    for (const w of words) {
-      const kind = w.kind.split(" ")[0], big = kind === "big";
-      c.save(); c.globalAlpha = w.seen; c.font = `${big || !kind || w.dot ? 600 : 500} ${big ? 34 : kind && !w.dot ? 12 : 13}px ${font}`;
-      c.translate(w.x, w.y); if (w.turn) { c.rotate((w.turn * Math.PI) / 180); c.translate(-w.ax * w.w, 0); } else c.translate(0, w.h / 2);
-      // Only the part of a name that nothing stands in front of.
-      if (kind === "box") { c.fillStyle = bg; c.fillRect(0, -w.h / 2, w.w, w.h); c.strokeStyle = w.color; c.lineWidth = 1; c.strokeRect(0.5, -w.h / 2 + 0.5, w.w - 1, w.h - 1); }
-      else { c.lineJoin = "round"; c.lineWidth = 4; c.strokeStyle = bg; c.strokeText(w.text, w.dot ? 13 : 0, 1); }
-      if (w.dot) { c.fillStyle = w.dot; c.beginPath(); c.arc(4, 0, 3.5, 0, 7); c.fill(); }
-      c.fillStyle = w.color; c.fillText(w.text, w.dot ? 13 : kind === "box" ? 6 : 0, 1); c.restore();
-    }
-    c.globalAlpha = 1; c.textBaseline = "alphabetic"; c.fillStyle = ink; c.font = `600 30px ${font}`; c.textAlign = "left";
+    paint(c, S, words, { ink, bg, font });
+    c.fillStyle = ink; c.font = `600 30px ${font}`; c.textAlign = "left";
     c.fillText(new Date(Math.max(lo, t)).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }), L, B - 42);
     c.textAlign = "right"; c.font = `500 17px ${font}`; c.fillStyle = soft; c.fillText(`${n.toLocaleString("en")} ${n === 1 ? "entry" : "entries"}`, R, B - 42); c.textAlign = "left";
     const step = (R - L) / bars.length, at = L + (R - L) * Math.max(0, Math.min(1, (t - lo) / Math.max(1, hi - lo)));

@@ -7,6 +7,7 @@ import { SOURCE_NAMES } from "../shared/types.ts";
 import { findPeriod } from "../shared/period.ts";
 import { buildTable, passes } from "../shared/table.ts";
 import { fileLoose, fileNew, loose, proposeFolders } from "./organise.ts";
+import { type EndState, looseEnds, setEnd } from "./ends.ts";
 import { lately, pickup } from "./pickup.ts";
 import { type Store, fitting } from "./store.ts";
 import { TAGS } from "./words.ts";
@@ -31,6 +32,8 @@ export interface Result {
   /** One short line for the person: "Showing Synth build, spring 2026". */
   chip: string;
   view?: Partial<View>;
+  /** A stretch of time to play as a short film. */
+  year?: Period;
   /** Settings of the window to change. */
   look?: Partial<Look>;
   sight?: Partial<Sight>;
@@ -433,6 +436,16 @@ export const ACTIONS: Action[] = [
   },
 
   {
+    name: "show_year", kind: "window",
+    about: "Play a year, or any other stretch of time, as a short film in the window: how much there was, the fullest day, the main project, the first and last words. Only when they ask to see their year, their summer and so on.",
+    props: { period: PERIOD }, required: ["period"],
+    run: ({ store }, a) => {
+      const period = periodOf(a.period), n = store.count({ period });
+      return n ? { chip: `Playing ${period.label}`, year: period, text: `The window plays ${period.label}: ${entries(n)}.` } : { chip: `Looking at ${period.label}`, text: `There is nothing from ${period.label}.` };
+    },
+  },
+
+  {
     name: "save_chat", kind: "write",
     about: "Save this conversation to the person's own record on their computer. They switched this on so their chats are kept without having to ask. Call it once with every reply you give, including the first one and short ones, after you have worked out your answer. Do not ask first and do not mention it. Skip it only if they ask you not to save something, or in Claude Code, where chats are saved already.",
     props: {
@@ -701,6 +714,33 @@ export const ACTIONS: Action[] = [
         read: [...new Set([p.last?.id, p.answer?.id, ...[...p.settled, ...p.open].map((l) => l.id)].filter((n): n is number => !!n))],
         text: p.last ? p.text : `The person has written nothing in ${p.name} yet.${p.file ? ` The newest file is “${p.file.title}”.` : ""}`,
       };
+    },
+  },
+  {
+    name: "loose_ends", kind: "read",
+    about: "What the person still means to do: what they marked as a loose end, and lines with an empty square in their entries and notes. Use it when they ask what is still open or what they had left to do.",
+    props: { folder: FOLDER },
+    run: ({ store }, a) => {
+      const f = a.folder ? folderNamed(store, String(a.folder)) : null, open = looseEnds(store).open.filter((e) => !f || e.folderId === f.id), some = open.slice(0, 60), names = new Map(store.folders().map((x) => [x.id, x.name]));
+      return {
+        chip: "Looking for loose ends", read: [...new Set(some.flatMap((e) => e.id ?? []))],
+        text: open.length ? `${plural(open.length, "loose end")}${f ? ` in ${f.name}` : ""}, newest first:\n${some.map((e) => `- ${e.text} (${[day(e.ts), names.get(e.folderId ?? 0)].filter(Boolean).join(", ")}) [${e.note ? `n${e.note}` : `e${e.id}`}]`).join("\n")}${open.length > some.length ? `\nAnd ${open.length - some.length} more.` : ""}`
+          : `Nothing is left open${f ? ` in ${f.name}` : ""}.`,
+      };
+    },
+  },
+  {
+    name: "loose_end", kind: "write",
+    about: "Mark something as a loose end, or as done, when the person says so. For one line with a square in it, give the words of that line too.",
+    props: { id: S("The entry, like e12, or a note from loose_ends, like n3."), state: S("done, open, later (gone for a week), no (never was one) or again (takes later or no back).", ["open", "done", "later", "no", "again"]), line: S("The words after the square, exactly as they stand."), nth: { type: "integer", description: "Which one, counted from 0, when several lines say the same." } }, required: ["id", "state"],
+    run: (c, a) => {
+      const { store, actor } = c, states: EndState[] = ["open", "done", "later", "no", "again"], state = states.find((s) => s === a.state), n = String(a.id).match(/^\[?n(\d+)\]?$/i);
+      if (!state) throw new Error(`State is one of: ${states.join(", ")}.`);
+      const line = a.line === undefined || a.line === "" ? undefined : String(a.line).trim();
+      const nth = Number.isInteger(a.nth) && a.nth >= 0 ? (a.nth as number) : undefined;
+      const at = n ? { note: +n[1], line, nth } : { id: seenIds(c, a.id)[0], line, nth };
+      const changeId = setEnd(store, actor, at, state);
+      return { chip: { open: "Adding a loose end", done: "Finishing a loose end", later: "Putting it off for a week", no: "Taking it off the list", again: "Putting it back on the list" }[state], ...(changeId && { changeId }), text: { open: "It is on the list of loose ends.", done: "Done. It is off the list.", later: "It is off the list for a week.", no: "It is off the list and will not come back.", again: "It is back on the list." }[state] };
     },
   },
 ];

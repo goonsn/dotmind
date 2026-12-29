@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { Pickup, Said } from "../../server/pickup.ts";
 import { inSource } from "../../shared/types.ts";
 import { PHONE } from "./device.ts";
+import { useSheet } from "./pull.ts";
 import { api, ask, blind, clock, day, fail, folderOf, go, isGone, oneProject, open, set, tintOf, toast, useApp } from "./store.ts";
 import { Dot } from "./ui.tsx";
 import { Words, bare } from "./words.tsx";
@@ -19,6 +20,7 @@ function useCopied() {
 
 /** The last thing you truly said in a project, what was settled, what is open, and the words to carry on elsewhere. */
 export function WhereWasI({ folder, thread }: { folder?: number; thread?: number }) {
+  const sheet = useRef<HTMLElement>(null); useSheet(sheet, () => go({ pickup: undefined }));
   const [d, setD] = useState<Pickup | null>(null), [wrong, setWrong] = useState<"" | "gone" | "late">(""), [again, setAgain] = useState(0);
   const [all, setAll] = useState(false), [over, setOver] = useState<number | null>(null);
   const [fold, setFold] = useState(false), [text, setText] = useState<string | null>(null), box = useRef<HTMLTextAreaElement>(null);
@@ -46,7 +48,7 @@ export function WhereWasI({ folder, thread }: { folder?: number; thread?: number
     if (await copy(text ?? d!.text)) setFold(false);
   };
   return (
-    <aside className="panel pickup" aria-label="Where was I" aria-busy={!d && !wrong}>
+    <aside className="panel pickup" ref={sheet} aria-label="Where was I" aria-busy={!d && !wrong}>
       <header>
         <span className="who">{(d || !thread) && <Dot color={tintOf(d ? d.folderId : folder)} size={9} />} <b>{name}</b></span>
         <button className="quiet icon" aria-label="Close" onClick={close}><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" strokeWidth="1.4" /></svg></button>

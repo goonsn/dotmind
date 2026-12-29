@@ -11,6 +11,7 @@ import { Intro } from "./intro.tsx";
 import { Checking } from "./checking.tsx";
 import { Reviewing } from "./reviewing.tsx";
 import { Palette } from "./palette.tsx";
+import { aloneWith } from "./picture.tsx";
 import { Quick, openQuick } from "./quick.tsx";
 import { MAC, PHONE, UPDATER } from "./device.ts";
 import { flush } from "./drafts.ts";
@@ -217,6 +218,9 @@ export function App() {
       // The first Escape only leaves the field. What is open around it stays open.
       if (e.key === "Escape" && typing && !get().palette) { at.blur(); return; }
       if (get().review) { if (e.key === "Escape") set({ review: null }); return; }
+      const a = get(), plain = !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat && !e.isComposing;
+      if (plain && (e.key.toLowerCase() === "h" || (e.code === "KeyH" && /[^\x00-\x7f]/.test(e.key))) && !a.palette && !a.quick && !a.checks?.open && !a.flying && !at.closest("input:not([type=range], [type=checkbox], [type=radio], [type=color]), textarea, select, [contenteditable]")) { e.preventDefault(); aloneWith(); return; }
+      if (a.alone && e.key === "Escape" && !a.palette && !a.quick) { set({ alone: false }); return; }
       if (get().flying) { if (e.key === "Escape") { if (get().view.entry) go({ entry: undefined }); else if (get().view.pickup) go({ pickup: undefined }); else set({ flying: false }); } return; }
       const past = get().past;
       if (past && !get().palette) {

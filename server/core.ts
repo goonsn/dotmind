@@ -13,6 +13,8 @@ import { finding, mentions } from "./finding.ts";
 import { type Ask, type Change, apply, closest, find, nexts, pairOf, related } from "./next.ts";
 import { type Reply, act, understand } from "./intent.ts";
 import { pickup } from "./pickup.ts";
+import { type Today, today } from "./today.ts";
+import { type Ends, looseEnds } from "./ends.ts";
 import { review, takeBack } from "./review.ts";
 import { homeFor, warm } from "./organise.ts";
 import { homes, moveHomes } from "./homes.ts";
@@ -171,6 +173,7 @@ export function core(o: Options) {
       if ("entry" in r.view) selected = r.view.entry;
       send("view", { view, before, by: actor, chip: r.chip, asked, wrote: action.kind === "write" });
     }
+    if (r.year && !stay) send("year", { period: r.year, by: actor, asked });
     if (r.read?.length) send("lit", { ids: r.read.slice(0, 400), by: actor });
     if (action.kind === "write") {
       changed();
@@ -253,6 +256,20 @@ export function core(o: Options) {
     return tied.pairs;
   }
 
+  let met: { of: unknown; at: string; is: Today | null } | null = null;
+  /** What the column says on opening. Kept for ten minutes, while the record and its notes stay the same. */
+  function morning(since: number) {
+    const s = store(), now = Date.now(), of = s.brain(), at = `${since} ${Math.floor(now / 600_000)} ${s.notes().map((n) => (n.stale ? n.id : "")).join()}`;
+    if (met?.of !== of || met.at !== at) met = { of, at, is: today(s, since, now, s !== mine) };
+    return met.is;
+  }
+  let loose: { of: unknown; at: string; is: Ends } | null = null;
+  /** What is still open. Looked up when somebody asks, and kept for as long as nothing changes. */
+  function ends() {
+    const s = store(), now = Date.now(), of = s.brain(), at = `${Math.floor(now / 600_000)} ${s.setting("ends", "")}`;
+    if (loose?.of !== of || loose.at !== at) loose = { of, at, is: looseEnds(s, now) };
+    return { open: loose.is.open.slice(0, 300), total: loose.is.open.length, found: loose.is.found.slice(0, 3) };
+  }
   let named: { of: unknown; list: Promise<Topic[]> } | null = null;
   /** The names that come up again and again, each with the entries it is in. */
   function allTopics(): Promise<Topic[]> {
@@ -332,6 +349,7 @@ export function core(o: Options) {
     "GET /api/find": (a) => finding(store(), String(a.q ?? "").slice(0, 2000), !!a.lit, () => { const r = understand(String(a.q ?? ""), ctx()); return !r.guess || (!!r.steps.length && r.steps[0].call !== "show"); }, !a.typing),
     "GET /api/note": (a) => { const n = store().note(Number(a.id)); if (!n) throw new Error("That note is gone."); return { ...n, also: mentions(store(), n), cited: store().entries([...new Set(n.lines.flatMap((l) => l.cites))]).map(short) }; },
     "GET /api/pickup": (a) => pickup(store(), a.thread ? { thread: +a.thread } : { folder: +a.folder }),
+    "GET /api/today": (a) => morning(Number(a.since) || 0),
     "GET /api/review": (a) => review(store(), idList(a.ids)),
     // The window sends back what it showed, because the notes may have been checked on another device.
     "POST /api/checks": (a) => { const done = settle((a.items ?? []) as Check[]); changed(); return done; },
@@ -390,6 +408,7 @@ export function core(o: Options) {
       changed();
       return {};
     },
+    "GET /api/ends": () => ends(),
     "POST /api/homes": (a) => { const s = store(); keep("homes", a, () => moveHomes(s, a.homes)); changed(); return {}; },
     "GET /api/imports": () => lastImports(mine),
     "POST /api/import/out": (a) => { keep("import/out", a, () => takeOut(mine, a)); changed(); return {}; },

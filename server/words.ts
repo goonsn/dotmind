@@ -38,12 +38,19 @@ export const stem = (w: string) => w.length > 5 ? w.replace(/(?:ies|ing|ed|es|s)
 
 export const terms = (text: string) => words(text).map(stem);
 
-const TAG_RULES: [string, RegExp][] = [
+/** Somebody says they still have something to do, and not that a word like it came by. */
+export const TODO = /(?:^|[.!?\n]\s*)(?:[-*#]+ )?(?:(?:todo|to-do)\b|to do:)|\b(?:i|we) (?:still |also |really )?(?:need|have) to\b|\bremember to\b|\bdon['’]?t forget to\b|\bnext step:/i;
+/** What went by that name before. */
+export const TODO_WAS = /\b(?:todo|to do|need to|have to|remember to|don'?t forget|next step)\b/i;
+/** Whether a sentence that is no question says so. */
+export const saysTodo = (text: string) => (text.match(/[^.!?\n]+[.!?]*/g) ?? []).some((s) => !s.endsWith("?") && TODO.test(s.trim()));
+
+const TAG_RULES: [string, { test(t: string): boolean }][] = [
   ["decision", /\b(?:decided|we(?:'ll| will) go with|i(?:'ll| will) go with|going with|settled on|let'?s (?:go with|use|do)|final answer|chose|from now on)\b/i],
   ["question", /\?\s*$|\?\s|^(?:how|what|why|when|where|who|which|can|could|should|is|are|do|does)\b/i],
   ["idea", /\b(?:idea|what if|maybe we could|could be cool|it would be (?:cool|nice)|imagine)\b/i],
   ["problem", /\b(?:bug|broken|error|crash(?:es|ed|ing)?|doesn'?t work|not working|wrong|fails?|failed|stuck|glitch)\b/i],
-  ["to do", /\b(?:todo|to do|need to|have to|remember to|don'?t forget|next step)\b/i],
+  ["to do", { test: saysTodo }],
 ];
 export const TAGS = [...TAG_RULES.map((r) => r[0]), "important"];
 

@@ -123,7 +123,7 @@ test("natural requests do what they say, without an AI", () => {
     ["The brown hen and the white hen are the same", "ask", /Shall I keep it/],
     ["The pump is loud again today", "ask", /Shall I keep it/],
     ["help", "ask", /Try/], ["what can you do?", "ask", /Try/], ["thanks", "ask", /welcome/], ["hello", "ask", /Hello/],
-    ["how many entries do I have?", "ask", /1,864 entries/],
+    ["how many entries do I have?", "ask", /1,869 entries/],
     ["how many notes do I have?", "ask", /8 notes/],
   ];
   assert.ok(cases.length >= 60);

@@ -42,7 +42,7 @@ interface Options {
 const WAIT = 180_000;
 /** Old changes can hold a lot, and only the newest are ever taken back. */
 const CHANGES = 300;
-const SETTINGS = ["groups", "homes", "spaces", "look", "sight", "next", "imports"];
+const SETTINGS = ["groups", "homes", "spaces", "look", "sight", "next", "imports", "ends"];
 
 export class Host {
   private o: Options;

@@ -22,6 +22,7 @@ import { type Ask, type Change, type Mind, apply, think } from "./next.ts";
 import { NAME, OLD } from "./names.ts";
 import { moveHome, moveNames } from "./move.ts";
 import { HOME, PIPE, bridge } from "./pipe.ts";
+import { untagSoon } from "./ends.ts";
 import { fillSample } from "./sample.ts";
 import { Copies } from "./backup.ts";
 import { rescue } from "./rescue.ts";
@@ -336,6 +337,8 @@ const main = joining({
 // Bringing chats in, sorting them and answering all hold on to numbers for a while.
 copy.held = () => catching || bringing > 0 || !!sorting || chatting || here.thinking;
 setInterval(() => main.tick(), 60_000).unref();
+// A device that follows another gets this from there.
+untagSoon(mine, () => !main.link);
 setInterval(() => {
   if (copies.tick(mine, copy.held() || copy.merging || !!importing) === "damaged") send("change", { by: "Mindspeck", undone: true, summary: "Part of the file with your notes is damaged. Close Mindspeck and open it again, and it offers you a copy." });
 }, 60_000).unref();

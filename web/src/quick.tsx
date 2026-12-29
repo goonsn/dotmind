@@ -1,5 +1,6 @@
-import { type KeyboardEvent as Key, type TouchEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type KeyboardEvent as Key, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { PHONE } from "./device.ts";
+import { useSheet } from "./pull.ts";
 import { drop, keep, kept as draftOf } from "./drafts.ts";
 import { calm, door } from "./flight.ts";
 import { api, day, fail, folderNow, folderOf, get, open, refresh, renumbered, set, tintOf, toast, useApp } from "./store.ts";
@@ -217,12 +218,7 @@ function Box({ gone, asked, kept, setKept, say, setSay, send, back, waiting }: {
     else if (e.key.toLowerCase() === "z" && (e.ctrlKey || e.metaKey) && !e.shiftKey && !text && kept?.changes.length) { e.preventDefault(); void undo(); }
   };
   // A finger that pulls the sheet down puts it away.
-  const pull = useRef<number | null>(null);
-  const touch = PHONE ? {
-    onTouchStart: (e: TouchEvent) => { const el = e.target as Element; pull.current = el.closest(".projects") || (el === field.current && field.current!.scrollHeight > field.current!.clientHeight + 1) ? null : e.touches[0].clientY; },
-    onTouchMove: (e: TouchEvent) => { if (pull.current !== null) box.current!.style.transform = `translateY(${Math.max(0, e.touches[0].clientY - pull.current)}px)`; },
-    onTouchEnd: (e: TouchEvent) => { if (pull.current === null) return; const by = e.changedTouches[0].clientY - pull.current; pull.current = null; if (by > 70) shut(); else box.current!.style.transform = ""; },
-  } : {};
+  useSheet(box, shut, { itself: true, on: !gone, free: (at) => at === field.current && field.current.scrollHeight <= field.current.clientHeight + 1 });
 
   const tag = (
     <div className="quick-to">
@@ -243,7 +239,7 @@ function Box({ gone, asked, kept, setKept, say, setSay, send, back, waiting }: {
   if (PHONE) return (
     <>
       {!gone && <button className="shade bare" aria-label="Close" onClick={shut} />}
-      <section className={`sheet-up quick ${gone ? "gone" : ""}`} role="dialog" aria-label="Write a thought" ref={box} {...touch} onPointerDown={(e) => { if (e.target !== field.current) e.preventDefault(); }}>{words}{line}<div className="quick-does">{tag}<button className="solid" disabled={!text.trim()} onClick={enter}>Keep</button></div></section>
+      <section className={`sheet-up quick ${gone ? "gone" : ""}`} role="dialog" aria-label="Write a thought" ref={box} onPointerDown={(e) => { if (e.target !== field.current) e.preventDefault(); }}>{words}{line}<div className="quick-does">{tag}<button className="solid" disabled={!text.trim()} onClick={enter}>Keep</button></div></section>
     </>
   );
   return <section className={`quick ${gone ? "gone" : ""}`} role="dialog" aria-label="Write a thought" ref={box}><div className="quick-top">{words}{tag}</div>{line}</section>;

@@ -100,6 +100,8 @@ export function renumber(store: Store, maps: Record<string, Map<number, number>>
     for (const r of store.all("SELECT id, value FROM rules WHERE kind = 'folder'")) store.run("UPDATE rules SET value = ? WHERE id = ?", String(to("folders", +r.value)), r.id);
     try { const g = JSON.parse(store.setting("groups", "")); store.setSetting("groups", JSON.stringify(Object.fromEntries(Object.entries(g).map(([k, v]) => [/^\d+$/.test(k) ? to("folders", +k) : k, v])))); } catch { /* none were made */ }
     try { const h = JSON.parse(store.setting("homes", "")); store.setSetting("homes", JSON.stringify(Object.fromEntries(Object.entries(h).map(([k, v]) => [to("folders", +k), v])))); } catch { /* not dealt yet */ }
+    const end = (k: string) => k.replace(/^([en])(\d+)/, (_, t, n) => `${t}${to(t === "e" ? "entries" : "notes", +n)}`);
+    try { const e = JSON.parse(store.setting("ends", "")); store.setSetting("ends", JSON.stringify({ later: Object.fromEntries(Object.entries(e.later).map(([k, v]) => [end(k), v])), no: e.no.map(end) })); } catch { /* nothing was put off */ }
     const index = () => {
       for (const [a, b] of maps.entries) {
         store.run("DELETE FROM entries_fts WHERE rowid = ?", a);
