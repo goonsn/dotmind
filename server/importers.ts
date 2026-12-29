@@ -568,7 +568,7 @@ function* takeZip(store: Store, h: Haul, name: string, src: Source, at: number, 
 
 /** Takes an export or a file of any kind it knows, step by step. */
 function* taking(store: Store, name: string, src: Source, at: number): Steps<Came> {
-  const h: Haul = { kept: 0, changed: 0, same: 0, what: "", links: [], skipped: [], sources: new Set(), fresh: { threads: new Set(), ids: new Set() }, known: { list: null } }, from = Date.now();
+  const h: Haul = { kept: 0, changed: 0, same: 0, what: "", links: [], skipped: [], sources: new Set(), fresh: { threads: new Set(), ids: new Set() }, known: { list: null } }, from = afterLast(store);
   const back = putBack(store, name, src.size);
   if (endOf(name) === ".zip") yield* takeZip(store, h, name, src, at); else yield* takeOne(store, h, name, src.read(0, src.size), at);
   fileNew(store, h.fresh.threads, h.fresh.ids);
@@ -600,6 +600,12 @@ export const takeSlowly = (store: Store, name: string, from: Uint8Array | string
 export interface Import { from: number; to: number; name: string; size: number; n: number; sources: string[] }
 export const imports = (store: Store): Import[] => JSON.parse(store.setting("imports") || "[]");
 const noteImport = (store: Store, i: Import) => store.setSetting("imports", JSON.stringify([...imports(store), i].slice(-10)));
+/** Two small files can be done within one millisecond, and what they brought in is told apart by its time. */
+function afterLast(store: Store) {
+  const last = Math.max(0, ...imports(store).map((i) => i.to)), end = performance.now() + 5;
+  while (Date.now() === last && performance.now() < end);
+  return Date.now();
+}
 const outAs = (i: Import) => `Took out ${i.name}, ${i.n} ${i.n === 1 ? "entry" : "entries"}`;
 const takenOut = (store: Store, i: Import) => store.get("SELECT id FROM changes WHERE undone = 0 AND summary = ? AND at >= ? ORDER BY id DESC LIMIT 1", outAs(i), i.to)?.id as number | undefined;
 /** The last files that brought something in, newest first. */
@@ -607,7 +613,7 @@ export const lastImports = (store: Store) => imports(store).map((i) => ({ at: i.
 /** Hides everything one file brought in. The record itself drops nothing, so it can come back. */
 export function takeOut(store: Store, { at, name, size, back }: { at: number; name: string; size: number; back?: boolean }) {
   // Another device brought the same file in at a moment of its own.
-  const i = imports(store).find((x) => x.to === at) ?? imports(store).findLast((x) => x.name === name && x.size === size);
+  const i = imports(store).find((x) => x.to === at && x.name === name) ?? imports(store).findLast((x) => x.name === name && x.size === size);
   if (!i) throw new Error("That import is no longer in the list.");
   const out = takenOut(store, i);
   if (back) { if (out) store.undoLast(out); return; }

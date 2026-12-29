@@ -263,6 +263,13 @@ test("an import can be taken out and put back, and leaves what was there before"
   assert.equal(s.list({}, 10).length, 3);
 });
 
+test("files that come in right behind each other are taken out one by one", () => {
+  const s = fresh();
+  for (let k = 0; k < 8; k++) takeFile(s, `n${k}.md`, strToU8(`Note number ${k}.`));
+  for (const i of lastImports(s).filter((x) => /[135]/.test(x.name))) takeOut(s, i);
+  assert.deepEqual(s.list({}, 20).map((e) => e.text.match(/\d/)![0]).sort(), ["0", "2", "4", "6", "7"]);
+});
+
 test("exports in Downloads are known by their whole list, and large ones come in piece by piece", async () => {
   const dir = mkdtempSync(join(tmpdir(), "down-"));
   try {
