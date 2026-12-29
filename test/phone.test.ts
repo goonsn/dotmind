@@ -42,7 +42,7 @@ function pair(mind?: Mind) {
       seat.perform("write_note", { title: "From the PC", lines: [{ text: "Made by the assistant" }] }, "Claude");
       tell("chat", { id: 1, text: "Done." }); tell("chat", { id: 1, done: true });
     },
-    ...(mind && { think: (a: Ask, found: (key: string) => void) => ({ done: think(pc, a, mind, (c) => apply(pc, c), found), stop: () => {} }) }),
+    ...(mind && { think: (a: Ask, found: (key: string) => void, steps: any) => ({ done: think(pc, a, mind, (c) => apply(pc, c), found, steps), stop: () => {} }) }),
   });
   open.push(phones);
   const wire: Wire & { off: boolean; calls: { url: string; bytes: Uint8Array }[]; lose: number } = {
@@ -485,14 +485,15 @@ test("a phone asks for a connection, and the AI on the computer explains it and 
   const seen: string[] = [], mind: Mind = { name: "Claude", web: true, think: async (q) => {
     seen.push(q.prompt);
     if (q.web) return { answer: "Yes.", sources: [{ title: "A page", url: "https://example.org/a" }] };
+    if (q.prompt.includes('"pairs"')) return { pairs: [{ a: "Sailing", b: "Kites", idea: "The wind.", look_a: ["gusts"], look_b: ["gusts"] }] };
     const [a, b] = q.prompt.split('Entries about "').slice(1).map((p) => [...p.matchAll(/^(\d+) \(/gm)].map((x) => +x[1]));
     return { say: "Both follow the wind.", real: true, a, b, questions: ["Which wind helps both?"] };
   } };
   const t = pair(mind);
   t.pc.change("You", "x", () => {
     const sail = t.pc.makeFolder("Sailing", "You"), kite = t.pc.makeFolder("Kites", "You");
-    for (const [k, text] of ["Gusts from the harbour wall upset the rudder", "Check the forecast for gusts before leaving the harbour"].entries()) t.pc.add({ source: "test", sourceId: `s${k}`, speaker: "me", ts: 1000 + k, text, folderId: sail });
-    for (const [k, text] of ["Gusts snapped the line near the harbour", "The forecast said gusts, so the big kite stayed home"].entries()) t.pc.add({ source: "test", sourceId: `k${k}`, speaker: "me", ts: 2000 + k, text, folderId: kite });
+    for (const [k, text] of ["Gusts from the harbour wall upset the rudder", "Check the forecast for gusts before leaving the harbour", "Reef the sail early"].entries()) t.pc.add({ source: "test", sourceId: `s${k}`, speaker: "me", ts: 1000 + k, text, folderId: sail });
+    for (const [k, text] of ["Gusts snapped the line near the harbour", "The forecast said gusts, so the big kite stayed home", "Shorter lines pull harder"].entries()) t.pc.add({ source: "test", sourceId: `k${k}`, speaker: "me", ts: 2000 + k, text, folderId: kite });
   });
   await join2(t);
   await t.phone.call("POST /api/setting", { key: "engine", value: "claude" });
@@ -506,6 +507,12 @@ test("a phone asks for a connection, and the AI on the computer explains it and 
     for (let i = 0; i < 200; i++) { const e = t.events.slice(from).find((e) => e.type === "next" && !e.data.job); if (e) return e.data; await new Promise((ok) => setTimeout(ok, 50)); }
     throw new Error("It never ended");
   };
+  const looked = await done({ doing: "search" });
+  assert.equal(looked.error, undefined);
+  const came = (await t.phone.call("GET /api/next", {}) as any).found;
+  assert.deepEqual([came.length, came[0].key, came[0].told.say], [1, looked.key, "Both follow the wind."]);
+  assert.ok(t.events.some((e) => e.type === "next" && e.data.job?.steps?.[0]?.real));
+  assert.equal((await done({ doing: "search" })).key, "");
   const { key } = await t.phone.call("POST /api/next/find", { a: "Sailing", b: "Kites" }) as any;
   assert.equal((await done({ doing: "tell", key })).error, undefined);
   const mine = async () => (await t.phone.call("GET /api/next", {}) as any).asked.find((l: any) => l.key === key);

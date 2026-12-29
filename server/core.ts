@@ -35,7 +35,7 @@ export interface Options {
   /** Runs a change. A device that follows another also writes it down here, to hand it over later. */
   keep?<T>(path: string, body: unknown, run: () => T): T;
   /** Lets an AI work on a connection. Without this only the finding itself works. */
-  think?(a: Ask, at: { store: Store; change(c: Change): void; found(key: string): void }): { done: Promise<string>; stop(): void };
+  think?(a: Ask, at: { store: Store; change(c: Change): void; found(key: string): void; steps(at: Pick<NextJob, "reads" | "steps">): void }): { done: Promise<string>; stop(): void };
   /** Keeps checked notes until the person looked at them, also when the window closes in between. */
   holds?: boolean;
 }
@@ -295,10 +295,11 @@ export function core(o: Options) {
     let stopped = false;
     job = { doing: a.doing, key: String(a.key ?? ""), ...(a.q && { q: a.q }) };
     const ends = (more: object) => { job = null; stopJob = () => {}; send("next", { job, ...more }); };
-    const run = o.think(a, { store: s, change: (c) => { if (!stopped) link(s, c); }, found: (key) => { if (job && !stopped) { job = { ...job, doing: "tell", key }; send("next", { job, key }); } } });
-    stopJob = () => { stopped = true; run.stop(); };
+    const run = o.think(a, { store: s, change: (c) => { if (!stopped) link(s, c); }, found: (key) => { if (job && !stopped) { job = { ...job, doing: "tell", key }; send("next", { job, key }); } }, steps: (at) => { if (job && !stopped) { job = { ...job, ...at }; send("next", { job }); } } });
+    stopJob = () => { stopped = true; run.stop(); ends({}); };
     send("next", { job });
-    run.done.then((key) => ends({ key }), (e) => ends(stopped ? {} : { error: (e as Error).message, signedOut: (e as { signedOut?: boolean }).signedOut ? (e as { who?: string }).who ?? "claude" : undefined }));
+    // Stopped, it was over at once, and another one may be at work by now.
+    run.done.then((key) => { if (!stopped) ends({ key }); }, (e) => { if (!stopped) ends({ error: (e as Error).message, signedOut: (e as { signedOut?: boolean }).signedOut ? (e as { who?: string }).who ?? "claude" : undefined }); });
   }
 
   /** A number of the one record means something else in the other. */

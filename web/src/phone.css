@@ -340,6 +340,13 @@
 .phone .next-page { padding: 14px 16px 28px; }
 .phone .next-page h1 { font-size: 26px; }
 .phone .next-cols { margin-top: 18px; }
+.phone .seek { margin-top: 14px; }
+.phone .seek > .halves { height: 170px; }
+.phone .seek-words { padding: 18px 16px 20px; }
+.phone .seek-words h2 { font-size: 22px; }
+.phone .seek-go { width: 100%; }
+.phone .seek-go > .solid { width: 100%; min-height: 46px; }
+.phone .seek-go > .link { min-height: 40px; }
 .phone .next > .back-to { margin-left: 16px; }
 .phone .next > .open-link { margin-top: 6px; border-top: 1px solid var(--edge); }
 .phone .halves { height: 190px; }

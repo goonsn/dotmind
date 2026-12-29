@@ -1,7 +1,10 @@
 import type { BrainData, Folder, Period } from "../../shared/types.ts";
 
+/** One move of the camera: to where most of these lie, or to the middle, and how close. It takes `secs` and then stays. `turn` is how fast it goes round meanwhile. */
+export interface Step { at: number[] | null; near: number; secs: number; stay?: number; turn?: number }
+
 /** One picture of the film: how long it stays, what it says, and which dots are lit. */
-export interface Shot { secs: number; say: string; more?: string; quote?: string; lit: number[]; bolt?: boolean; grow?: boolean; /** The dots flash one after another. */ flash?: boolean; /** Lines go out from the first of them: to the rest, or to what it is connected to. */ tie?: "rest" | "kin" }
+export interface Shot { secs: number; say: string; more?: string; quote?: string; lit: number[]; bolt?: boolean; grow?: boolean; /** Where the camera goes. */ go: Step[]; /** Each place it comes to flashes, and a line goes on to the next. */ hops?: boolean; /** The dots flash one after another. */ flash?: boolean; /** Lines go out from the first of them: to the rest, or to what it is connected to. */ tie?: "rest" | "kin" }
 export interface Chapter { key: "all" | "day" | "most" | "ends" | "whole"; shots: Shot[] }
 /** Entries that may have been the first and the last words, best one first. */
 export interface Ends { first: number[]; last: number[] }
@@ -34,13 +37,16 @@ function pace(n: number, days: number) {
 /** What there is to say about a period. It reads only what the window has already. A chapter with nothing to say is left out. */
 export function chapters(d: BrainData, folders: Pick<Folder, "id" | "name">[], p: Period, now = Date.now()): { chapters: Chapter[]; ends: Ends; ids: number[] } {
   const own = d.ts.map((_, i) => i).filter((i) => d.ts[i] >= p.from && d.ts[i] <= p.to).sort((a, b) => d.ts[a] - d.ts[b]), ids = own.map((i) => d.ids[i]), n = own.length, none: Ends = { first: [], last: [] };
-  if (n < FEW) return { chapters: [{ key: "all", shots: [{ secs: 7, say: n ? `There ${n === 1 ? "is" : "are"} only ${thoughts(n)} ${only(p.label)}.` : `There are no thoughts ${only(p.label)}.`, lit: ids }] }], ends: none, ids };
+  if (n < FEW) return { chapters: [{ key: "all", shots: [{ secs: 7, say: n ? `There ${n === 1 ? "is" : "are"} only ${thoughts(n)} ${only(p.label)}.` : `There are no thoughts ${only(p.label)}.`, lit: ids, go: [{ at: null, near: 1.15, secs: 3 }] }] }], ends: none, ids };
   const start = d.ts[own[0]], end = d.ts[own[n - 1]], years = new Date(start).getFullYear() !== new Date(end).getFullYear() || !/\d{4}/.test(p.label);
   const day = (t: number, plain = false) => { const off = Math.round((midnight(now) - midnight(t)) / DAY); return !plain && off === 0 ? "today" : !plain && off === 1 ? "yesterday" : new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "long", ...(years && { year: "numeric" }) }); };
   const name = new Map(folders.map((f) => [f.id, f.name])), count = (of: number[]) => { const m = new Map<number, number>(); for (const i of of) if (name.has(d.folder[i])) m.set(d.folder[i], (m.get(d.folder[i]) ?? 0) + 1); return [...m].sort((a, b) => b[1] - a[1]); };
   const out: Chapter[] = [], before = d.ts.reduce((a, t) => Math.min(a, t), Infinity), days = Math.max(1, Math.round((midnight(Math.min(p.to, now)) + DAY - midnight(Math.max(p.from, before))) / DAY)), oneDay = midnight(start) === midnight(end);
   const all = { say: `You kept ${thoughts(n)} ${during(p.label)}.`, more: oneDay && days > 1 ? `All on ${day(start, true)}.` : pace(n, days) };
-  out.push({ key: "all", shots: [{ secs: 0.8, ...all, lit: [] }, { secs: 6.2, ...all, lit: ids }] });
+  out.push({ key: "all", shots: [
+    { secs: 0.8, ...all, lit: [], go: [{ at: ids.slice(0, 1), near: 4.2, secs: 0.8 }] },
+    { secs: 6.7, ...all, lit: ids, go: [{ at: null, near: 1.12, secs: 4.6, turn: 0.22 }] },
+  ] });
 
   // What came in all at once says nothing about that day.
   const minute = new Map<number, number>(), at = (i: number) => Math.floor(d.ts[i] / 60000), byDay = new Map<number, number[]>();
@@ -50,17 +56,27 @@ export function chapters(d: BrainData, folders: Pick<Folder, "id" | "name">[], p
   if (best && !oneDay && best[1].length > 2) {
     const [top] = count(best[1]), most = top && top[1] >= best[1].length * 0.4 ? `${top[1] === best[1].length ? "all" : "most"} about ${name.get(top[0])}` : "", lit = best[1].map((i) => d.ids[i]);
     const words = { say: `Your fullest day was ${day(best[0], true)}.`, more: `${thoughts(best[1].length)}${most && `, ${most}`}.`, lit };
-    out.push({ key: "day", shots: [{ secs: 2.8, ...words, flash: true }, { secs: 4.7, ...words, tie: "rest" }] });
+    // It goes through that day from thought to thought, and then shows it as one.
+    const brief = best[1].filter((i) => d.speaker[i] === 0 && d.size[i] >= 40 && d.size[i] <= 120).map((i) => d.ids[i]), from = brief.length > 2 ? brief : lit;
+    const hops = [0, 0.5, 1].map((x) => from[Math.round(x * (from.length - 1))]).filter((id, i, l) => l.indexOf(id) === i);
+    out.push({ key: "day", shots: [
+      { secs: 2.6, ...words, flash: true, go: [{ at: lit, near: 1.7, secs: 2.4 }] },
+      { secs: hops.length * 3.5, ...words, hops: true, go: hops.map((id) => ({ at: [id], near: 3.9, secs: 1.4, stay: 2.1 })) },
+      { secs: 4.4, ...words, tie: "rest", go: [{ at: null, near: 1.2, secs: 2.4, turn: 0.14 }] },
+    ] });
   }
 
   const mine = count(own);
   if (mine.length > 1 && mine[0][1] > 2) {
     const [id, much] = mine[0], of = own.filter((i) => d.folder[i] === id), a = d.ts[of[0]], b = d.ts[of[of.length - 1]];
     const words = { say: `${name.get(id)} was on your mind most.`, more: `${thoughts(much)}, ${midnight(a) === midnight(b) ? `all on ${day(a, true)}` : `from ${day(a)} to ${day(b)}`}.`, lit: of.map((i) => d.ids[i]) };
-    out.push({ key: "most", shots: [{ secs: 1.2, ...words }, { secs: 5.8, ...words, bolt: true }] });
+    const shots: Shot[] = [{ secs: 3.8, ...words, go: [{ at: words.lit, near: 3.6, secs: 2.6, turn: 0.12 }] }, { secs: 4.6, ...words, bolt: true, go: [{ at: null, near: 1.15, secs: 1.8, turn: 0.16 }] }];
+    // The next two are passed on the way.
+    mine.slice(1, 3).filter(([, n]) => n > 2).forEach(([id, n], k) => { const lit = own.filter((i) => d.folder[i] === id).map((i) => d.ids[i]); shots.push({ secs: 3.6, say: `${k ? "And then" : "Then came"} ${name.get(id)}.`, more: `${thoughts(n)}.`, lit, flash: true, go: [{ at: lit, near: 3.2, secs: 2.1, turn: 0.1 }] }); });
+    out.push({ key: "most", shots });
   }
 
-  out.push({ key: "whole", shots: [{ secs: 6, say: / to /.test(p.label) ? `Everything from ${p.label}.` : /^(?:since|after|before|until)\b/i.test(p.label) ? `Everything ${p.label}.` : `All of ${low(p.label)}.`, lit: ids, grow: true }] });
+  out.push({ key: "whole", shots: [{ secs: 8, say: / to /.test(p.label) ? `Everything from ${p.label}.` : /^(?:since|after|before|until)\b/i.test(p.label) ? `Everything ${p.label}.` : `All of ${low(p.label)}.`, lit: ids, grow: true, go: [{ at: ids.slice(0, 1), near: 3.4, secs: 1.6, stay: 0.2 }, { at: null, near: 1.1, secs: 5.4, turn: 0.3 }] }] });
   // Short words of your own, the way a thought is written down.
   const short = own.filter((i) => d.speaker[i] === 0 && d.size[i] >= 40 && d.size[i] <= 200).map((i) => d.ids[i]);
   return { chapters: out, ends: { first: short.slice(0, 12), last: short.slice(-12).reverse() }, ids };
@@ -76,7 +92,7 @@ export function plain(e: { text: string; speaker: string; private?: boolean } | 
 /** Puts the first and the last words in, where there are any. */
 export function withEnds(list: Chapter[], first: { id: number; text: string } | null, last: { id: number; text: string } | null): Chapter[] {
   if (!first) return list;
-  const stay = (t: string) => Math.max(4.5, 2 + t.length / 24), shots: Shot[] = [{ secs: stay(first.text), say: "It began with this.", quote: first.text, lit: [first.id], tie: "kin" }];
-  if (last && last.id !== first.id && last.text !== first.text) shots.push({ secs: stay(last.text), say: "And this was the last.", quote: last.text, lit: [last.id], tie: "kin" });
+  const stay = (t: string) => Math.max(6.4, 3 + t.length / 24), go = (id: number): Step[] => [{ at: [id], near: 4.6, secs: 2.2, stay: 0.9 }, { at: [id], near: 2.3, secs: 2.4, turn: 0.12 }], shots: Shot[] = [{ secs: stay(first.text), say: "It began with this.", quote: first.text, lit: [first.id], tie: "kin", go: go(first.id) }];
+  if (last && last.id !== first.id && last.text !== first.text) shots.push({ secs: stay(last.text), say: "And this was the last.", quote: last.text, lit: [last.id], tie: "kin", go: go(last.id) });
   return [...list.slice(0, -1), { key: "ends", shots }, ...list.slice(-1)];
 }

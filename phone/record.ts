@@ -1,4 +1,5 @@
 /** Answers the phone's window, the way the server does on a computer. */
+import type { NextJob } from "../shared/types.ts";
 import { toBase64 } from "../shared/channel.ts";
 import { isLocal } from "../shared/ids.ts";
 import { cleanModel } from "../shared/models.ts";
@@ -102,7 +103,7 @@ export function record({ store: mine, wire, air, name, id, send, hand, shelf }: 
   }
 
   /** The AI is on the computer, and so is what it makes of a connection. Both come here with the next look at the record. */
-  function think(a: Ask, at: { found(key: string): void }): { done: Promise<string>; stop(): void } {
+  function think(a: Ask, at: { found(key: string): void; steps(at: Pick<NextJob, "reads" | "steps">): void }): { done: Promise<string>; stop(): void } {
     const to = main.link;
     let id = 0, stopped = false;
     const work = async () => {
@@ -111,20 +112,24 @@ export function record({ store: mine, wire, air, name, id, send, hand, shelf }: 
       const away = () => new Error(`${to.pc.name} can't be reached, and your AI answers through it.`);
       try {
         await main.sync(true);
-        ({ id } = await to.ask("next", { ...copy.now(a), engine: engine(), model: copy.kv("model") || undefined }));
+        const got = await to.ask("next", { ...copy.now(a), engine: engine(), model: copy.kv("model") || undefined });
+        id = got.id;
+        if (a.doing === "search" && !got.steps) { void to.ask("next/stop").catch(() => {}); throw new Error(`${to.pc.name} has an older Mindspeck. Update it first.`); }
       } catch (e) { throw e instanceof Away ? away() : e; }
       let key = String(copy.now(a.key) ?? "");
       if (stopped) { void to.ask("next/stop").catch(() => {}); return key; }
-      for (let missed = 0; ;) {
-        let got: { over: boolean; key: string; error?: string };
-        try { got = await to.ask("next/poll", { id, key }, 30_000); missed = 0; } catch (e) {
+      for (let missed = 0, n = 0; ;) {
+        let got: { over: boolean; key: string; error?: string; n?: number; at?: Pick<NextJob, "reads" | "steps"> };
+        try { got = await to.ask("next/poll", { id, key, n }, 30_000); missed = 0; } catch (e) {
           if (stopped) return key;
           if (!(e instanceof Away)) throw e;
           if (++missed > 6) throw away();
           await wait(800 * missed);
           continue;
         }
-        if (got.over || (got.key && got.key !== key)) await main.sync(true).catch(() => {});
+        // What was found so far is already in the record there.
+        if (got.over || (got.key && got.key !== key) || (got.at?.steps?.at(-1)?.real)) await main.sync(true).catch(() => {});
+        if (got.n !== undefined && got.n !== n) { n = got.n; if (got.at) at.steps(got.at); }
         if (got.key && got.key !== key) { key = got.key; at.found(key); }
         if (got.over && got.error) throw new Error(got.error);
         if (got.over) return key;

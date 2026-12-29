@@ -36,20 +36,49 @@ const mind = (more: Partial<Mind> = {}) => {
 };
 const doing = (s: Store) => (c: Change) => apply(s, c);
 
-test("subjects that share unusual words are found without any AI, and the rest is left out", async () => {
-  const { s, id } = filled(), { found, asked } = await nexts(s);
+test("nothing is listed that nobody asked for, however many words two subjects share", async () => {
+  const { s } = filled();
+  assert.deepEqual(await nexts(s), { asked: [], found: [] });
+  const old = new Store(":memory:"); fillSample(old);
+  assert.deepEqual(await nexts(old), { asked: [], found: [] });
+});
+
+test("an AI looks for connections by itself, and keeps only what the entries on both sides show", async () => {
+  const { s, id } = filled(), prompts: string[] = [], steps: any[] = [];
+  const m: Mind = { name: "Claude", web: true, think: async (q) => {
+    prompts.push(q.prompt);
+    if (q.prompt.includes('"pairs"')) return { pairs: [
+      { a: "cooking", b: "AI", idea: "Both need patience.", look_a: ["dough"], look_b: ["transformers"] }, { a: "Slavery", b: "Nothing", idea: "x", look_a: [], look_b: [] },
+      { a: "Slavery", b: "AI", idea: "Who keeps the profit.", look_a: ["profit"], look_b: ["profit"] }, { a: "AI", b: "Slavery", idea: "again", look_a: [], look_b: [] }] };
+    const of = (name: string) => [...q.prompt.split(`Entries about "${name}"`)[1].split("Entries about")[0].matchAll(/^(\d+) \(/gm)].map((x) => +x[1]);
+    if (q.prompt.includes('"Cooking"')) return { say: "They share nothing.", real: false, a: [], b: [], questions: [] };
+    return { say: "Both ask who keeps the profit.", real: true, a: [of("Slavery")[0]], b: [of("AI")[0]], questions: ["Who shared in the profit?"] };
+  } };
+  const at = (o: any) => steps.push(o), key = await think(s, { doing: "search", key: "" }, m, doing(s), () => assert.fail("it opens nothing"), at);
+  assert.equal(prompts.length, 3);
+  assert.ok(prompts.every((p) => !p.includes("private thought")));
+  assert.ok(prompts[2].includes("Who keeps the profit."));
+  const { asked, found } = await nexts(s);
   assert.equal(asked.length, 0);
-  assert.equal(found.length, 1);
-  const [l] = found;
-  assert.deepEqual([l.a.name, l.b.name].sort(), ["AI", "Slavery"]);
-  assert.ok(l.fresh && l.ties.length >= 2 && !l.told);
-  assert.ok(l.words.some((w) => ["profit", "harvest", "machinery", "labour", "demand"].includes(w)));
-  assert.ok(![...l.a.entries, ...l.b.entries].some((e) => e.id === id.secret));
-  for (const [i, j] of l.ties) assert.ok(l.a.entries[i] && l.b.entries[j]);
-  apply(s, { do: "saw", key: l.key });
-  assert.equal((await nexts(s)).found[0].fresh, false);
-  apply(s, { do: "hide", key: l.key });
+  assert.deepEqual(found.map((l) => l.key), [key]);
+  assert.equal(found[0].told!.say, "Both ask who keeps the profit.");
+  assert.ok(found[0].fresh && found[0].ties.length === 1 && found[0].a.entries.length === 1);
+  assert.deepEqual(steps.at(-1).steps.map((t: any) => [t.a.name, t.b.name, t.real]), [["Cooking", "AI", false], ["Slavery", "AI", true]]);
+  assert.ok(steps[0].reads === 3 && steps[0].steps.length === 0);
+  // The next search passes over all of it, and says so when that leaves nothing.
+  assert.equal(await think(s, { doing: "search", key: "" }, m, doing(s), () => {}, at), "");
+  assert.equal(prompts.length, 4);
+  assert.match(prompts[3], /Leave out these.*(Slavery and AI|AI and Slavery)/);
+  apply(s, { do: "saw", key }); assert.equal((await nexts(s)).found[0].fresh, false);
+  s.setPrivate(id.s2, true); s.setPrivate(id.s1, true);
   assert.equal((await nexts(s)).found.length, 0);
+});
+
+test("an idea without an entry on both sides is not kept, and one subject is not enough", async () => {
+  const { s } = filled(), m = mind({ think: async (q) => (q.prompt.includes('"pairs"') ? { pairs: [{ a: "Slavery", b: "AI", idea: "x", look_a: [], look_b: [] }] } : { say: "Surely.", real: true, a: [], b: [999], questions: [] }) }).m;
+  assert.equal(await think(s, { doing: "search", key: "" }, m, doing(s), () => {}), "");
+  assert.equal((await nexts(s)).found.length, 0);
+  await assert.rejects(think(new Store(":memory:"), { doing: "search", key: "" }, m, () => {}, () => {}), /not enough notes/);
 });
 
 test("two subjects can be asked for by name, also when one is no project", async () => {
@@ -90,21 +119,16 @@ test("an AI explains it from the entries, never sees a private one, and can't ci
 });
 
 test("looking something up sends the question and no entries, and keeps only real addresses", async () => {
-  const { s } = filled(), { m, asked } = mind(), [{ key }] = (await nexts(s)).found;
+  const { s } = filled(), { m, asked } = mind(), { key } = await find(s, { a: "Slavery", b: "AI" });
+  apply(s, { do: "put", link: await find(s, { a: "Slavery", b: "AI" }) });
   await think(s, { doing: "tell", key }, m, doing(s), () => {});
   await think(s, { doing: "research", key, q: "Did machinery reduce labour?" }, m, doing(s), () => {});
   const last = asked.at(-1)!;
   assert.ok(last.web && !last.prompt.includes("enslaved") && !last.prompt.includes("cotton gin"));
-  const l = (await nexts(s)).found[0], q = l.next.find((n) => n.found)!;
+  const l = (await nexts(s)).asked[0], q = l.next.find((n) => n.found)!;
   assert.deepEqual(q.found!.sources, [{ title: "A page", url: "https://example.org/a" }]);
   // Explaining again keeps what was looked up.
   await think(s, { doing: "tell", key }, m, doing(s), () => {});
-  assert.ok((await nexts(s)).found[0].next.some((n) => n.found));
+  assert.ok((await nexts(s)).asked[0].next.some((n) => n.found));
   await assert.rejects(research(s, key, "Who shared in the profit?", { ...m, web: false }), /needs Claude or Gemini/);
-});
-
-test("the sample has connections of its own", async () => {
-  const s = new Store(":memory:"); fillSample(s);
-  const { found } = await nexts(s);
-  assert.ok(found.length >= 2, `${found.length} found`);
 });

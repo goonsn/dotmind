@@ -18,6 +18,7 @@ import { air, wire } from "./air.ts";
 import { type Core, SHARED, core } from "./core.ts";
 import { Host } from "./host.ts";
 import { join as joining } from "./join.ts";
+import type { NextJob } from "../shared/types.ts";
 import { type Ask, type Change, type Mind, apply, think } from "./next.ts";
 import { NAME, OLD } from "./names.ts";
 import { moveHome, moveNames } from "./move.ts";
@@ -250,7 +251,7 @@ async function organise() {
 
 let asks = 0;
 /** Lets the person's own AI work on a connection, for this window or for a phone. It starts only from a button. */
-function thinks(a: Ask, at: { store: Store; change(c: Change): void; found(key: string): void }) {
+function thinks(a: Ask, at: { store: Store; change(c: Change): void; found(key: string): void; steps(at: Pick<NextJob, "reads" | "steps">): void }) {
   const engine = a.engine || mine.setting("engine", "none"), what = `next:${++asks}`, off = new AbortController(), base = { home: HOME, what, then: "press the button again" };
   let end = () => {};
   const mind: Mind | null = engine === "none" ? null
@@ -260,7 +261,9 @@ function thinks(a: Ask, at: { store: Store; change(c: Change): void; found(key: 
     : { name: engine.split(":")[0], web: false, think: (q) => ollamaJson({ ...q, model: engine }, off.signal) };
   const done = (async () => {
     if (!mind) throw new Error("Connect Claude or Gemini first.");
-    try { return await think(at.store, a, mind, at.change, at.found); } catch (e) {
+    // Stopped between two questions, it asks nothing more.
+    const asks: Mind = { ...mind, think: (q) => { if (off.signal.aborted) throw new Error("Stopped."); return mind.think(q); } };
+    try { return await think(at.store, a, asks, at.change, at.found, at.steps); } catch (e) {
       if ((e as { signedOut?: boolean }).signedOut) { if (engine === "gemini") google = { in: false, plan: "" }; else account = { in: false, plan: "" }; changed(); }
       throw e;
     }
@@ -312,7 +315,7 @@ const host: Host = new Host({
   keys: kept(KEYS),
   about: async () => ({ engine: mine.setting("engine", "none"), claudeModel: model(), claude: { ...account, known }, found: { claude: !!findClaude(), gemini: !!findAgy(), ollama: await ollamaModels() }, gemini: { in: google.in } }),
   chat, stop: stopTalking, forget,
-  think: (a, found) => thinks(a, { store: mine, found, change: (c) => { apply(mine, c); changed(); } }),
+  think: (a, found, steps) => thinks(a, { store: mine, found, steps, change: (c) => { apply(mine, c); changed(); } }),
 });
 if (!copy.kv("id")) copy.set("id", randomBytes(16).toString("hex"));
 const main = joining({

@@ -77,14 +77,14 @@ interface App {
   /** The entries that were found together, in their order, when one was opened from a search. */
   path: number[] | null;
   /** What “What's next” shows, which connection is open there, and what an AI is busy with for it. */
-  nexts: Nexts | null; nextOpen: string; nextJob: NextJob | null; nextError: { text: string; signedOut?: string } | null;
+  nexts: Nexts | null; nextOpen: string; nextJob: NextJob | null; nextError: { text: string; signedOut?: string; /** It belongs to the question at the top, and to no one connection. */ seek?: boolean } | null; /** An AI looked and found nothing. */ nextNone: boolean;
 }
 export interface Past { t: number; playing: boolean; secs: number; film: { done: number; of: number } | null }
 
 let app: App = {
   server: null, brain: null, view: { screen: "brain", filter: {} }, chat: [], busy: false, toast: null, intake: { reading: "", over: false }, lost: null, handed: [], found: null,
   palette: false, quick: 0, chatOpen: innerWidth > 1080 && !PHONE,
-  year: null, whole: null, look: parseLook(localStorage.look ?? ""), sight: parseSight(localStorage.sight ?? ""), space: localStorage.space ?? "all", spaces: {}, viewMenu: false, picked: 0, shut: false, tour: 0, offline: false, asked: "", past: null, flying: false, alone: false, shot: null, review: null, checks: null, devices: null, pairing: "", more: false, nexts: null, nextOpen: "", nextJob: null, nextError: null, intro: false, glow: null, engines: false, boxed: 0, back: 0, talk: 0, sought: [], path: null,
+  year: null, whole: null, look: parseLook(localStorage.look ?? ""), sight: parseSight(localStorage.sight ?? ""), space: localStorage.space ?? "all", spaces: {}, viewMenu: false, picked: 0, shut: false, tour: 0, offline: false, asked: "", past: null, flying: false, alone: false, shot: null, review: null, checks: null, devices: null, pairing: "", more: false, nexts: null, nextOpen: "", nextJob: null, nextError: null, nextNone: false, intro: false, glow: null, engines: false, boxed: 0, back: 0, talk: 0, sought: [], path: null,
 };
 applyLook(app.look);
 // A phone has no mouse.
@@ -329,7 +329,7 @@ function left(server: Server): Partial<App> {
   clearTimeout(toastTimer);
   renumbered.forEach((f) => f());
   const held = server.checks ?? [];
-  return { chat: [], busy: false, toast: null, review: null, checks: held.length ? { items: held, total: held.length, working: false, open: false } : null, asked: "", past: null, flying: false, alone: false, shot: null, year: null, glow: null, today: undefined, ends: undefined, palette: false, quick: 0, talk: 0, sought: NOTHING, nexts: null, nextOpen: "", nextJob: null, nextError: null };
+  return { chat: [], busy: false, toast: null, review: null, checks: held.length ? { items: held, total: held.length, working: false, open: false } : null, asked: "", past: null, flying: false, alone: false, shot: null, year: null, glow: null, today: undefined, ends: undefined, palette: false, quick: 0, talk: 0, sought: NOTHING, nexts: null, nextOpen: "", nextJob: null, nextError: null, nextNone: false };
 }
 const vaultName = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
 /** Brings a folder of notes in and keeps following it. */
@@ -456,11 +456,11 @@ export function start() {
     if (by === "You" || !writing(asked)) playYear(period); else toast(`${by}: a film of ${period.label}`, () => playYear(period), { label: "Play" });
   });
   on("next", async ({ job, key, error, signedOut }: { job: NextJob | null; key?: string; error?: string; signedOut?: string }) => {
-    const here = app.view.screen === "next";
-    set({ nextJob: job, ...(error && { nextError: { text: error, signedOut } }) });
+    const here = app.view.screen === "next", was = app.nextJob?.doing, sought = was === "search";
+    set({ nextJob: job, ...(sought && !job && key === "" && !error && { nextNone: true }), ...(error && { nextError: { text: error, signedOut, seek: sought || was === "ask" } }) });
     if (key || (!job && here)) await loadNexts();
-    if (key && !error) set({ nextOpen: key });
-    if (!job && !here) { if (error) toast(error); else if (key) toast("Your AI is done. It is in What's next."); }
+    if (key && !error && !(sought && (PHONE || app.nextOpen))) set({ nextOpen: key });
+    if (!job && !here) { if (error) toast(error); else if (key) toast("Your AI is done. It is in What's next."); else if (sought && key === "") toast("Your AI found no real connection this time."); }
   });
   on("lit", ({ ids, by }) => { if (by !== "You") listeners.forEach((f) => f(ids)); });
   on("checks", (c: Checks) => {

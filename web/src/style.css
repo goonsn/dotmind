@@ -1002,6 +1002,7 @@ a.btn.solid { color: var(--bg); }
 .year-words > div { animation: year-in 0.35s 0.18s ease-out both; }
 .year-words > .going { position: absolute; left: 0; bottom: 0; animation: year-out 0.2s ease-in both; }
 .year-words h1 { font-size: 34px; line-height: 1.18; font-weight: 600; letter-spacing: -0.02em; text-wrap: balance; }
+.year-words > div > blockquote { animation: year-in 0.3s ease-out both; }
 .year-words p { margin-top: 8px; font-size: 15px; color: var(--ink2); }
 .year-words blockquote { margin: 10px 0 0; max-width: 640px; font-size: 17px; line-height: 1.45; color: var(--ink); }
 .year-does { flex: none; display: grid; gap: 14px; justify-items: end; }
@@ -1225,7 +1226,18 @@ body:has(.intro) .toast { position: fixed; z-index: 58; bottom: 86px; left: 70.8
 /* What's next */
 .next { container-type: inline-size; }
 .next-page { padding: 20px 24px 60px; max-width: 1190px; }
-.next-sub { color: var(--ink2); margin-top: 4px; }
+.seek { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); margin-top: 18px; border: 1px solid var(--edge); }
+.seek > .halves { height: auto; min-height: 250px; border: 0; border-left: 1px solid var(--rule); }
+.seek-words { container-type: inline-size; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; min-width: 0; padding: 24px 26px; }
+.seek-words h2 { max-width: 22ch; font-size: 25px; line-height: 1.18; font-weight: 620; letter-spacing: -0.02em; overflow-wrap: anywhere; }
+.seek-words > p:not(.trouble) { max-width: 48ch; margin-top: 9px; color: var(--ink2); line-height: 1.5; }
+.seek-words .explain, .seek-go { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 18px; margin-top: 18px; }
+.seek-go > .solid { justify-content: center; min-height: 40px; padding: 0 22px; font-weight: 600; }
+.seek-words > ul { width: 100%; max-width: 440px; margin-top: 14px; border-top: 1px solid var(--rule); }
+.seek-words > ul li { display: flex; justify-content: space-between; gap: 16px; padding: 7px 0; border-bottom: 1px solid var(--rule); font-size: 14px; }
+.seek-words > ul em { flex: none; color: var(--ink2); font-style: normal; }
+.seek-words > .ask-row { align-self: stretch; }
+.seek-words > .ask-row + .link { margin-top: 9px; }
 .ask-row { display: flex; margin-top: 18px; border: 1px solid var(--edge); }
 .ask-row:focus-within { border-color: var(--ink); }
 .link-item > em.tag, .open-link em.tag { width: fit-content; padding: 0 5px; border: 1px solid var(--edge); font-size: 11px; line-height: 15px; color: var(--ink2); }
@@ -1290,6 +1302,9 @@ body:has(.intro) .toast { position: fixed; z-index: 58; bottom: 86px; left: 70.8
 @container (min-width: 740px) {
   .next-cols { grid-template-columns: clamp(262px, 32%, 350px) minmax(0, 1fr); }
   .open-link { border-top: 0; border-left: 1px solid var(--edge); }
+}
+@container (max-width: 640px) {
+  .seek { grid-template-columns: minmax(0, 1fr); } .seek > .halves { order: -1; min-height: 0; height: 200px; border: 0; border-bottom: 1px solid var(--rule); }
 }
 @container (max-width: 620px) {
   .ask-row { flex-wrap: wrap; } .ask-row > :first-child { flex: 1 1 100%; }

@@ -405,6 +405,9 @@ export const ACTIONS: Action[] = [
       }
       for (const [k, to, name] of [["stem", "stem", "brain stem"], ["whole_body", "whole", "the whole body"], ["back", "back", "notes over the back"], ["connections", "links", "connections"], ["heartbeat", "heartbeat", "heartbeat"], ["heart_sound", "heartSound", "heartbeat sound"], ["sounds", "sounds", "sound effects"], ["pulses", "pulse", "pulses"], ["turning", "turning", "turning"], ["eye_follows", "follow", "the eye following the mouse"], ["eye_pupil", "pupil", "the pupil reacting to light"], ["grab_points", "grab", "points to grab"], ["busy_heart", "busy", "a faster heart on busy days"], ["tilt", "tilt", "tilt"], ["names", "names", "names"], ["mixed", "mixed", "projects mixed together"], ["hover_connections", "ties", "connections on hover"], ["topic_names", "tags", "name tags"]] as const) if (a[k]) { look[to] = a[k] === "on"; said.push(`${name} ${a[k]}`); }
       if (a.dot_size) { look.dotSize = a.dot_size === "larger" ? Math.min(3, dots * 1.3) : a.dot_size === "smaller" ? Math.max(0.3, dots / 1.3) : 1; said.push(`${a.dot_size === "normal" ? "normal-sized" : a.dot_size} dots`); }
+      // Names that are off are off everywhere, and the small ones only show where the large ones don't.
+      if (a.names === "off" && a.topic_names !== "on") look.tags = false;
+      if (a.topic_names === "on" && a.names !== "on") look.names = false;
       if (look.stem) look.body = "brain";
       if (a.back) look.body = "nerves";
       if (a.whole_body) look.body = "grown";

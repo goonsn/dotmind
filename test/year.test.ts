@@ -88,3 +88,9 @@ test("the first and last words come before the whole year, and only where there 
   assert.equal(withEnds(list, a, a).find((c) => c.key === "ends")!.shots.length, 1);
   const c = withEnds(list, a, b); assert.deepEqual(c.map((x) => x.key), ["all", "day", "most", "ends", "whole"]); assert.ok(c[3].shots[1].secs > 8);
 });
+
+test("the camera moves in every chapter, and goes close in most of them", () => {
+  const list = Array.from({ length: 60 }, (_, i) => ({ ts: at(1 + (i % 6), 1 + (i % 9)) + i * 7e6, folder: (i % 3) + 1 })), c = chapters(brain(list), FOLDERS, yearOf(2026), +new Date(2026, 11, 28)).chapters;
+  for (const x of c) for (const shot of x.shots) { assert.ok(shot.go.length > 0); assert.ok(shot.go.every((s) => s.near >= 1 && s.secs > 0)); assert.ok(shot.go.reduce((n, s) => n + s.secs + (s.stay ?? 0), 0) <= shot.secs + 0.01, x.key); }
+  assert.ok(c.filter((x) => x.shots.some((s) => s.go.some((g) => g.near > 3))).length >= 3);
+});

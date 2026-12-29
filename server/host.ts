@@ -3,13 +3,14 @@ import { createHash } from "node:crypto";
 import { BLOCK, type Block, type Done, type Half, type Keys, type Op, type Rows, type Sheet, TABLES, asOf, half, hex, keysOf, lock, meet, pairUp, promise, random, unhex, unlock } from "../shared/channel.ts";
 import { rename } from "../shared/ids.ts";
 import { type Core, core, redo } from "./core.ts";
+import type { NextJob } from "../shared/types.ts";
 import type { Ask } from "./next.ts";
 import type { Store } from "./store.ts";
 
 type Tell = (type: string, data: unknown) => void;
 interface Device { id: string; name: string; secret: string; since: number; seen: number }
 /** One connection an AI works on for another device, which asks now and then whether it is done. */
-interface Job { id: number; key: string; over: boolean; error?: string; waiting: (() => void) | null; stop(): void }
+interface Job { id: number; key: string; /** How often something was heard of it, and what. */ n: number; at?: Pick<NextJob, "reads" | "steps">; over: boolean; error?: string; waiting: (() => void) | null; stop(): void }
 interface Live { job?: Job; keys: Keys; seat: Core; sessions: Map<string, Set<number>>; events: { n: number; type: string; data: unknown }[]; count: number; waiting: (() => void) | null; chatting: boolean; reading: number; met: Set<string> }
 interface Try { sid: string; id: string; name: string; own: Half; other: Uint8Array<ArrayBuffer>; number?: string; secret?: string; answer?: boolean }
 /** One question from the network, and how to answer it. */
@@ -35,7 +36,7 @@ interface Options {
   chat(text: string, engine: string, at: Core, tell: Tell, model?: string): Promise<void>;
   stop(): void;
   /** Lets this computer's AI work on a connection for another device. */
-  think?(a: Ask, found: (key: string) => void): { done: Promise<string>; stop(): void };
+  think?(a: Ask, found: (key: string) => void, steps: (at: Pick<NextJob, "reads" | "steps">) => void): { done: Promise<string>; stop(): void };
   forget(at: Core): void;
 }
 
@@ -254,18 +255,18 @@ export class Host {
     if (path === "next") {
       if (!this.o.think) throw new Error("A phone has no AI to lend.");
       live.job?.stop();
-      const job: Job = { id: ++live.count, key: "", over: false, waiting: null, stop: () => {} }, tell = () => job.waiting?.();
+      const job: Job = { id: ++live.count, key: "", n: 0, over: false, waiting: null, stop: () => {} }, tell = () => job.waiting?.();
       live.job = job;
-      const run = this.o.think(a, (key) => { job.key = key; tell(); });
+      const run = this.o.think(a, (key) => { job.key = key; job.n++; tell(); }, (at) => { job.at = at; job.n++; tell(); });
       job.stop = run.stop;
       run.done.then((key) => { job.key = key; }, (e) => { job.error = (e as Error).message; }).finally(() => { job.over = true; tell(); });
-      return { id: job.id };
+      return { id: job.id, steps: true };
     }
     if (path === "next/poll") {
       const { job } = live;
       if (!job || job.id !== a.id) return { over: true, key: "", error: "That was stopped." };
-      if (!job.over && job.key === a.key) await new Promise<void>((ok) => { const late = setTimeout(ok, 15_000); job.waiting = () => { clearTimeout(late); ok(); }; gone(job.waiting); });
-      return { over: job.over, key: job.key, error: job.error };
+      if (!job.over && job.key === a.key && (a.n === undefined || a.n === job.n)) await new Promise<void>((ok) => { const late = setTimeout(ok, 15_000); job.waiting = () => { clearTimeout(late); ok(); }; gone(job.waiting); });
+      return { over: job.over, key: job.key, error: job.error, n: job.n, at: job.at };
     }
     if (path === "next/stop") { live.job?.stop(); return {}; }
     // It may have joined again by then. Only the pairing that said goodbye ends.

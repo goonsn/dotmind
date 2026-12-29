@@ -19,6 +19,7 @@ import { luminance } from "../../shared/palette.ts";
 import { WhereButton } from "./pickup.tsx";
 import { BringBack, Picture } from "./picture.tsx";
 import { PastHeading, Studio, TimeMachine } from "./time-machine.tsx";
+import type { Step } from "./year.ts";
 import { Year } from "./year.tsx";
 import * as flight from "./flight.ts";
 import { sounds } from "./sounds.ts";
@@ -115,7 +116,7 @@ function Shown({ awake, trip, landed, again }: Seen & { again: () => void }) {
   const small = filter.part && filter.small && worn.body === "grown" ? (filter.small as BodyName) : null, shot = useApp((a) => a.shot), year = useApp((a) => a.year), alone = useApp((a) => a.alone || (!!a.year && !a.shot));
   // A picture is on its own page and has its own names. Only the scene hears of it, the window stays as it is.
   const look = useMemo(() => {
-    const l = small ? { ...worn, body: small } : year ? { ...worn, turning: true, spin: 2, limit: false, tags: false } : worn; if (!shot) return l;
+    const l = small ? { ...worn, body: small } : year ? { ...worn, body: "brain" as const, turning: true, spin: 2, limit: false, glow: 0, tags: false, names: false } : worn; if (!shot) return l;
     const other = luminance(shot.page) > 0.3 !== luminance(l.page) > 0.3;
     return { ...l, page: shot.page, text: "", lines: "", links: shot.links, names: shot.names && (l.names || !shot.links), tags: shot.names, mixed: l.mixed && !l.names, ...(other && { nerveColor: "", pulseColor: "" }) };
   }, [worn, small, shot, !year]);
@@ -223,7 +224,7 @@ function Shown({ awake, trip, landed, again }: Seen & { again: () => void }) {
     const m = over !== null ? (i: number) => data.folder[i] === over : glow ? (i: number) => glow.has(data.ids[i]) : some ? (i: number) => some.has(i) : small ? null : matcher(brain, filter);
     // A few stand out. When it is half of everything, that would only be a crowd.
     scene.current?.setFound(glow && over === null && (!year || glow.size < data.ids.length * 0.03) ? Math.max(0, Math.min(1, 1.3 - (2.4 * glow.size) / Math.max(1, data.ids.length))) : 0);
-    scene.current?.setLit(m && ((i) => (m(i) ? 1 : glow && over === null ? (year && glow.size >= data.ids.length * 0.03 ? 0.12 : 0.3) : 0)), data);
+    scene.current?.setLit(m && ((i) => (m(i) ? 1 : glow && over === null ? (year ? (glow.size >= data.ids.length * 0.03 ? 0.22 : 0.5) : 0.3) : 0)), data);
   }, [data, shape, paint, look.body, look.stem, look.back, look.whole, look.mixed && !look.names, tint, newest, even, living, filter, over, some, glow]);
   useEffect(() => { scene.current?.point(over); }, [over, living]);
   // Only the growing body has parts to be close to. Any other shape is seen whole.
@@ -280,7 +281,7 @@ function Shown({ awake, trip, landed, again }: Seen & { again: () => void }) {
   const cast = useCallback<Cast>((el, of, wait) => scene.current?.cast(el, of, wait), []);
   const hand = useMemo(() => ({
     bolt: (el: HTMLElement | null, ids: Set<number>) => scene.current?.cast(el, (i) => ids.has(dots.current.ids[i]), 0, true),
-    pulse: (ids: number[]) => scene.current?.pulse(ids), tie: (id: number | null, others?: number[]) => scene.current?.tie(id, others), film: (on: boolean) => { if (scene.current) scene.current.rolling = on; },
+    pulse: (ids: number[]) => scene.current?.pulse(ids), tie: (id: number | null, others?: number[]) => scene.current?.tie(id, others), film: (on: boolean) => { if (scene.current) scene.current.rolling = on; }, go: (steps: Step[], there?: (k: number) => void) => scene.current?.roam(steps, there), halt: (on: boolean) => { if (scene.current) scene.current.halt = on; },
   }), []);
   const flip = useCallback(() => (crowded && !shut ? setAsked((a) => !a) : set({ shut: !shut })), [crowded, shut]);
   // A graph says what it shows, with its panel open, folded or gone.

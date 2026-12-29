@@ -44,7 +44,7 @@ Click the name in the corner to move between spaces: mindspeck shows everything,
 
 ## What's next
 
-The tab What's next finds connections between subjects in your record: two projects whose entries share unusual words. You can also pick two subjects yourself, or ask in your own words. Each subject gets half a brain, with lines between the entries that match. That much needs no AI. On a button press, your own Claude or Gemini explains the connection, suggests questions and looks them up online, with its sources. The phone uses the AI on your computer for that. Entries you mark private are never sent.
+The tab What's next asks if you want to find a connection. Say yes and your own Claude or Gemini reads through your projects, picks the ones that may belong together, compares their entries and keeps only what the entries on both sides show. You can also pick two subjects yourself, or ask in your own words. Each subject gets half a brain, with lines between the entries that belong together. It suggests questions too, and looks them up online on a button press, with its sources. Nothing is read before you say so. The phone uses the AI on your computer for that. Entries you mark private are never sent.
 
 ## What goes in
 

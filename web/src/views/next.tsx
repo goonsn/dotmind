@@ -13,35 +13,37 @@ import { Dot, PeekTip, Popover, useSize } from "../ui.tsx";
 
 type Rgb = number[];
 const rgb = (h: string): Rgb => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)), mix = (a: Rgb, b: Rgb, t: number) => a.map((v, i) => v + (b[i] - v) * t);
-const list = (words: string[]) => words.slice(0, 3).join(", ").replace(/, ([^,]*)$/, " and $1");
-/** What can be said without any AI. */
-const plain = (l: Linked) => (l.words.length ? `The same ${l.words.length === 1 ? "word comes" : "words come"} up in both: ${list(l.words)}.` : "Your notes on these two share no unusual words.");
+/** Nothing is claimed about two subjects until an AI has read them. */
+const UNREAD = "Your AI hasn't read these two yet.";
+const says = (l: Linked) => l.told?.say ?? UNREAD;
 /** The colour its dots have right now, also while the colours of the brain slowly shift. */
-const colour = (s: LinkSide): Rgb => {
+const colour = (s: Pick<LinkSide, "folderId">): Rgb => {
   const c = rgb(colorOf(tintOf(s.folderId)));
   return hue ? turned(c.map((v) => v / 255), hue[0], hue[1], 1).map((v) => Math.round(v * 255)) : c;
 };
 
 // ---- the split brain ----
 
-interface Spot { x: number; y: number; z: number; side: 0 | 1; shade: number; /** Where it lies while the brain is still whole. */ from: number }
+interface Spot { x: number; y: number; z: number; side: 0 | 1; shade: number; /** Its place in the brain itself. */ at: [number, number, number] }
 interface Joined { x: number; y: number; id: number }
 
+/** Two subjects in the brain, or the whole brain while nothing is compared. */
+type Split = { a: Pick<LinkSide, "name" | "folderId"> & Partial<LinkSide>; b: Pick<LinkSide, "name" | "folderId"> & Partial<LinkSide>; ties?: Linked["ties"] };
 /** Each subject is half of the same brain, and every line joins two notes that really go together. */
-function Halves({ link }: { link: Linked }) {
+function Halves({ link, seeks }: { link: Split | null; /** An AI is still reading. */ seeks?: boolean }) {
   const [box, { w, h }] = useSize<HTMLDivElement>(), canvas = useRef<HTMLCanvasElement>(null);
   const [here, setHere] = useState(ready("folds")), [tip, setTip] = useState<{ id: number; x: number; y: number } | null>(null);
-  const joined = useRef<Joined[]>([]), whole = useRef(true);
+  const joined = useRef<Joined[]>([]), whole = useRef(true), apart = useRef(false);
   const look = useApp((a) => `${a.look.palette}${a.look.one}${a.look.oneAll}${JSON.stringify(a.look.own)}${a.look.page}${a.look.vivid}${a.sight.mode}`);
   useEffect(() => { let live = true; if (!here) fetchScan("folds").then(() => live && setHere(true)).catch(() => {}); return () => { live = false; }; }, []);
   const spots = useMemo(() => {
     if (!here || !w) return [];
-    const { n, pos, shade } = brainCloud(w < 500 ? 1900 : 3400), out: Spot[] = [], r = h * (w < 500 ? 0.42 : 0.43), apart = w * (w < 500 ? 0.255 : 0.27);
+    const { n, pos, shade } = brainCloud(w < 500 ? 1900 : 3400), out: Spot[] = [], r = Math.min(h * 0.43, w * 0.26), apart = w * (w < 500 ? 0.255 : 0.27);
     // Seen from the front and a little above. Each half is turned open towards the other.
     for (let i = 0; i < n; i++) {
       const X = pos[i * 3], Y = pos[i * 3 + 1], Z = pos[i * 3 + 2], s = Z < 0 ? -1 : 1, a = s * 0.95;
       const u = (Z - s * 0.3) * Math.cos(a) - X * Math.sin(a), d = X * Math.cos(a) - (Z - s * 0.3) * Math.sin(a);
-      out.push({ x: w / 2 + s * apart + u * r, from: w / 2 + s * r * 0.42 + u * r * 0.8, y: h * 0.53 - (Y * 0.96 - d * 0.18) * r, z: d * 0.96 + Y * 0.18, side: s < 0 ? 0 : 1, shade: shade[i] });
+      out.push({ x: w / 2 + s * apart + u * r, at: [X, Y, Z], y: h * 0.53 - (Y * 0.96 - d * 0.18) * r, z: d * 0.96 + Y * 0.18, side: s < 0 ? 0 : 1, shade: shade[i] });
     }
     return out.sort((a, b) => a.z - b.z);
   }, [here, w, h]);
@@ -56,28 +58,35 @@ function Halves({ link }: { link: Linked }) {
     });
     for (const p of places) p.sort((p, q) => p.y - q.y);
     // Partners lie at about the same height, so the lines don't cross more than they have to.
-    const n = places.map((p) => p.length), ties = link.ties.filter(([i, j]) => link.a.entries[i] && link.b.entries[j]), left = [...new Set(ties.map((t) => t[0]))].slice(0, n[0]), right = new Map<number, number>();
+    if (!link?.ties) return [new Map(), new Map()] as Map<number, Joined>[];
+    const A = link.a.entries!, B = link.b.entries!, n = places.map((p) => p.length), ties = link.ties.filter(([i, j]) => A[i] && B[j]), left = [...new Set(ties.map((t) => t[0]))].slice(0, n[0]), right = new Map<number, number>();
     for (const j of new Set(ties.map((t) => t[1]))) { const of = ties.filter((t) => t[1] === j && left.includes(t[0])).map((t) => left.indexOf(t[0])); if (of.length) right.set(j, of.reduce((s, v) => s + v, 0) / of.length); }
     const other = [...right].sort((p, q) => p[1] - q[1]).map(([j]) => j).slice(0, n[1]);
     // Only notes that are joined get a dot of their own.
-    const lay = (k: 0 | 1, on: number[]) => new Map(on.map((i, at) => { const p = places[k][on.length < 2 ? n[k] >> 1 : Math.round((at * (n[k] - 1)) / (on.length - 1))]; return [i, { x: p.x, y: p.y, id: (k ? link.b : link.a).entries[i].id }]; }));
+    const lay = (k: 0 | 1, on: number[]) => new Map(on.map((i, at) => { const p = places[k][on.length < 2 ? n[k] >> 1 : Math.round((at * (n[k] - 1)) / (on.length - 1))]; return [i, { x: p.x, y: p.y, id: (k ? B : A)[i].id }]; }));
     return [lay(0, left), lay(1, other)];
   }, [spots, link]);
 
   useEffect(() => {
     const c = canvas.current;
     if (!c || !spots.length) return;
-    const D = Math.min(2, devicePixelRatio || 1), g = c.getContext("2d")!, L = colour(link.a), R = colour(link.b), css = getComputedStyle(document.documentElement);
-    const ink = rgb(css.getPropertyValue("--ink").trim().replace(/^#(.)(.)(.)$/, "#$1$1$2$2$3$3")), small = w < 500, ties = link.ties.flatMap(([i, j]) => { const p = ends[0].get(i), q = ends[1].get(j); return p && q ? [[p, q]] : []; }), dots = ends.flatMap((m) => [...m.values()]);
+    const D = Math.min(2, devicePixelRatio || 1), g = c.getContext("2d")!, css = getComputedStyle(document.documentElement), ink = rgb(css.getPropertyValue("--ink").trim().replace(/^#(.)(.)(.)$/, "#$1$1$2$2$3$3")), L = link ? colour(link.a) : ink, R = link ? colour(link.b) : ink, small = w < 500, ties = (link?.ties ?? []).flatMap(([i, j]) => { const p = ends[0].get(i), q = ends[1].get(j); return p && q ? [[p, q]] : []; }), dots = ends.flatMap((m) => [...m.values()]);
     c.width = w * D; c.height = h * D;
     joined.current = dots;
-    const draw = (split: number, grown: number) => {
-      const go = 1 - (1 - split) ** 3;
+    /** While it reads, a bright line goes through the dots from left to right. */
+    const draw = (split: number, grown: number, sweep = -1) => {
+      // Whole, it is seen from the side. The halves turn away from each other as it opens.
+      const go = split < 1 ? split * split * (3 - 2 * split) : 1, r = Math.min(h * 0.43, w * (0.36 - 0.1 * go)), apart = w * (w < 500 ? 0.255 : 0.27) * go, big = 1 + 0.12 * (1 - go);
+      const turn = [-1, 1].map((s) => { const a = -1.3 + (s * 0.95 + 1.3) * go; return { s, cos: Math.cos(a), sin: Math.sin(a) }; });
       g.setTransform(D, 0, 0, D, 0, 0); g.clearRect(0, 0, w, h);
       for (const p of spots) {
-        const f = Math.max(0, Math.min(1, (p.z + 1) / 2)), c = p.side ? R : L;
+        let { x, y, z } = p;
+        if (go < 1) { const { s, cos, sin } = turn[p.side], [X, Y, Z] = p.at, out = Z - s * 0.3 * go, d = X * cos + out * sin * (1 - 2 * go); x = w / 2 + s * apart + (out * cos - X * sin) * r * big; y = h * 0.53 - (Y * 0.96 - d * 0.18) * r * big; z = d * 0.96 + Y * 0.18; }
+        const f = Math.max(0, Math.min(1, (z + 1) / 2)), c = p.side ? R : L;
         g.globalAlpha = (0.1 + 0.9 * f * f) * (0.35 + 0.65 * p.shade); g.fillStyle = `rgb(${c})`;
-        g.beginPath(); g.arc(p.from + (p.x - p.from) * go, p.y, (small ? 0.75 : 0.85) + 0.55 * f, 0, 7); g.fill();
+        const near = sweep < 0 ? 0 : Math.max(0, 1 - Math.abs(x / w - sweep) * 14);
+        if (near) { g.globalAlpha = Math.max(g.globalAlpha, near * 0.95); g.fillStyle = `rgb(${mix(c, ink, near * 0.75).map(Math.round)})`; }
+        g.beginPath(); g.arc(x, y, (small ? 0.75 : 0.85) + 0.55 * f + near * 0.5, 0, 7); g.fill();
       }
       if (!grown) return;
       // A line starts at both notes and meets in the middle.
@@ -93,16 +102,20 @@ function Halves({ link }: { link: Linked }) {
       g.globalAlpha = Math.min(1, grown * 3); g.fillStyle = `rgb(${ink})`;
       for (const p of dots) { g.beginPath(); g.arc(p.x, p.y, 2.7, 0, 7); g.fill(); }
     };
-    if (calm()) { whole.current = false; draw(1, 1); return; }
+    if (calm()) { whole.current = !link; draw(link ? 1 : 0, link ? 1 : 0); return; }
+    if (!link && !seeks) { const was = !whole.current; whole.current = true; if (!was) { draw(0, 0); return; } }
     let raf = 0;
-    const t0 = performance.now(), opens = whole.current ? 900 : 0, step = (now: number) => {
-      const t = now - t0, split = opens ? Math.min(1, t / opens) : 1, grown = Math.max(0, Math.min(1, (t - opens * 0.75) / 650));
-      draw(split, grown);
-      if (split < 1 || grown < 1) raf = requestAnimationFrame(step); else whole.current = false;
+    // It opens for the first pair, and closes again when there is none.
+    const t0 = performance.now(), opens = !link ? (apart.current ? 700 : 0) : whole.current ? 900 : 0, step = (now: number) => {
+      const t = now - t0, part = opens ? Math.min(1, t / opens) : 1, split = link ? part : opens ? 1 - part : 0, grown = link ? Math.max(0, Math.min(1, (t - opens * 0.75) / 650)) : 0;
+      apart.current = split > 0.01;
+      draw(split, grown, seeks ? ((t / 2600) % 1.3) - 0.15 : -1);
+      if (link && split >= 1) whole.current = false;
+      if (seeks || part < 1 || (link && grown < 1)) raf = requestAnimationFrame(step);
     };
-    step(t0); raf = requestAnimationFrame(step);
+    step(t0);
     return () => cancelAnimationFrame(raf);
-  }, [spots, ends, look]);
+  }, [spots, ends, look, seeks]);
 
   const at = (e: { clientX: number; clientY: number }) => {
     const r = canvas.current!.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
@@ -112,7 +125,7 @@ function Halves({ link }: { link: Linked }) {
     <div className="halves" ref={box}>
       <canvas ref={canvas} className={tip ? "over" : ""} aria-hidden="true" onMouseMove={PHONE ? undefined : (e) => { const p = at(e); setTip(p ? { id: p.id, x: e.clientX, y: e.clientY } : null); }} onMouseLeave={() => setTip(null)}
         onClick={(e) => { const p = at(e); if (p) { setTip(null); open(p.id); } }} />
-      <span className="half-name">{link.a.name}</span><span className="half-name right">{link.b.name}</span>
+      {link && <><span className="half-name">{link.a.name}</span><span className="half-name right">{link.b.name}</span></>}
       {tip && <PeekTip {...tip} />}
     </div>
   );
@@ -153,7 +166,7 @@ function Pick({ value, label, onChange }: { value: string; label: string; onChan
 }
 
 /** Asks the person's AI for something. What comes of it arrives by itself. */
-const think = (a: { doing: "ask" | "tell" | "research"; key?: string; q?: string; ask?: string }) => { set({ nextError: null }); return api("next/think", a).catch(fail); };
+const think = (a: { doing: "search" | "ask" | "tell" | "research"; key?: string; q?: string; ask?: string }) => { set({ nextError: null, nextNone: false }); return api("next/think", a).catch(fail); };
 const hasAi = () => get().server!.engine !== "none";
 
 function AskRow({ own }: { own: boolean }) {
@@ -170,7 +183,7 @@ function AskRow({ own }: { own: boolean }) {
       set({ nextOpen: key });
       await loadNexts();
       if (hasAi() && !get().nextJob && !get().nexts?.asked.find((l) => l.key === key)?.told) await think({ doing: "tell", key });
-    } catch (e) { set({ nextError: { text: (e as Error).message } }); } finally { setBusy(false); }
+    } catch (e) { set({ nextError: { text: (e as Error).message, seek: true } }); } finally { setBusy(false); }
   };
   return (
     <form className="ask-row" onSubmit={go}>
@@ -221,7 +234,11 @@ function Ask({ link, q, first, who, web }: { link: Linked; q: Question; first: b
   );
 }
 
+/** Without an AI there is nobody to look. */
+const Wants = () => <div className="explain"><button className="solid" onClick={() => go({ screen: "connections" })}>{PHONE ? "Connect your computer" : "Connect an AI"}</button><span className="soft small">{PHONE ? "Your AI searches through your computer." : "This needs Claude, Gemini or an AI on this computer."}</span></div>;
+
 function Open({ link }: { link: Linked }) {
+  const wrong = useApp((a) => a.nextError);
   const server = useApp((a) => a.server!), job = useApp((a) => a.nextJob), [note, setNote] = useState(0);
   const ai = server.engine !== "none", who = ai ? engineName(server.engine, server.claudeModel).split(" ")[0] : "", web = server.engine === "claude" || server.engine === "gemini", telling = job?.doing === "tell" && job.key === link.key;
   const [a, b] = [link.a, link.b], reads = Math.min(36, a.count) + Math.min(36, b.count);
@@ -239,11 +256,11 @@ function Open({ link }: { link: Linked }) {
       <Halves link={link} />
       <div className="link-body">
         {link.ask && <p className="soft asked">You asked: {link.ask}</p>}
-        <p className="say">{link.told?.say ?? plain(link)}</p>
+        <p className="say">{says(link)}</p>
         {telling ? <Busy text={`${who || "Your AI"} is reading your notes on both`} /> : !link.told && (ai
           ? <div className="explain"><button className="solid" disabled={!!job} onClick={() => void think({ doing: "tell", key: link.key })}>Explain it with {who}</button><span className="soft small">{who} reads up to {count(reads, "matching entry", "matching entries")}. Private ones are never sent.</span></div>
-          : <div className="explain"><button className="solid" onClick={() => go({ screen: "connections" })}>{PHONE ? "Connect your computer" : "Connect an AI"}</button><span className="soft small">An AI can say what the connection is and look things up for you.</span></div>)}
-        <Trouble />
+          : <Wants />)}
+        {!wrong?.seek && <Trouble />}
         <div className="two"><Side key={`a${link.key}`} s={a} /><Side key={`b${link.key}`} s={b} /></div>
         {link.next.length > 0 && <section className="look-into"><h3>You could look into</h3><ul>{link.next.map((q, i) => <Ask key={q.q} link={link} q={q} first={i === link.next.findIndex((x) => !x.found)} who={who} web={web} />)}</ul>
           {!web && <p className="soft small">Looking things up online needs Claude or Gemini.</p>}</section>}
@@ -258,6 +275,35 @@ function Open({ link }: { link: Linked }) {
   );
 }
 
+// ---- letting an AI look by itself ----
+
+/** The question the page opens with, and what the AI is doing once you said yes. */
+function Seek({ some }: { some: boolean }) {
+  const job = useApp((a) => a.nextJob), server = useApp((a) => a.server!), none = useApp((a) => a.nextNone), error = useApp((a) => a.nextError);
+  const [how, setHow] = useState<"" | "two" | "own">("");
+  const ai = server.engine !== "none", who = ai ? engineName(server.engine, server.claudeModel).split(" ")[0] : "Your AI", on = job?.doing === "search", steps = on ? job.steps ?? [] : [], now = steps.at(-1);
+  const few = server.folders.filter((f) => f.count > 2).length < 2;
+  return (
+    <div className="seek">
+      <div className="seek-words" aria-live="polite">
+        {on ? <>
+          <h2>{now && now.real === undefined ? `Comparing ${now.a.name} and ${now.b.name}` : now ? "Looking for the next pair" : `${who} is reading your ${job.reads ? `${job.reads} projects` : "projects"}`}</h2>
+          {steps.length > 0 ? <ul>{steps.map((s, i) => <li key={i}><span>{s.a.name} and {s.b.name}</span><em>{s.real === undefined ? "Reading both" : s.real ? "Found one" : "Nothing real"}</em></li>)}</ul> : <p>First a little of everything, then the pairs that look promising.</p>}
+          <Busy text="This takes a minute or two. You can do something else meanwhile." />
+        </> : <>
+          <h2>{none ? "Nothing really belongs together this time" : some ? "Do you want to find another connection?" : "Do you want to find a connection?"}</h2>
+          <p>{few ? "Once you have saved things about a few different subjects, your AI can look for what connects them." : none ? `${who} compared the most promising pairs and found no true connection. Add more, or ask about two subjects yourself.` : `${who} reads through your projects and looks for ideas that belong together. Private entries are never sent.`}</p>
+          {!few && (ai ? <div className="seek-go"><button className="solid" disabled={!!job} onClick={() => { set({ nextOpen: "" }); void think({ doing: "search" }); }}>{none ? "Search again" : "Yes, search"}</button>{!how && <button className="link" onClick={() => setHow("two")}>Ask about two subjects</button>}</div> : <Wants />)}
+          {!few && ai && how && <><AskRow own={how === "own"} /><button className="link small" onClick={() => setHow(how === "own" ? "two" : "own")}>{how === "own" ? "Pick two subjects instead" : "Ask in your own words instead"}</button></>}
+          {job?.doing === "ask" && <Busy text="Your AI is working out which subjects you mean" />}
+          {error?.seek && <Trouble />}
+        </>}
+      </div>
+      <Halves link={now ?? null} seeks={on} />
+    </div>
+  );
+}
+
 // ---- the page ----
 
 const Item = ({ link, on }: { link: Linked; on: boolean }) => (
@@ -266,7 +312,7 @@ const Item = ({ link, on }: { link: Linked; on: boolean }) => (
     const cols = e.currentTarget.closest<HTMLElement>(".next-cols")!;
     requestAnimationFrame(() => stacked(cols) && follow(cols));
   }}>
-    <Pair link={link} /><span className="link-says">{link.told?.say ?? plain(link)}</span>{link.fresh && <em className="tag">New</em>}
+    <Pair link={link} /><span className="link-says">{says(link)}</span>{link.fresh && <em className="tag">New</em>}
   </button>
 );
 
@@ -275,17 +321,17 @@ const stacked = (cols: HTMLElement) => { const [list, panel] = cols.children; re
 const follow = (cols: HTMLElement, smooth = !calm()) => { const page = cols.closest(".view")!; page.scrollBy({ top: cols.children[1].getBoundingClientRect().top - page.getBoundingClientRect().top - 12, behavior: smooth ? "smooth" : "auto" }); };
 
 export function Next() {
-  const nexts = useApp((a) => a.nexts), at = useApp((a) => a.nextOpen), job = useApp((a) => a.nextJob), server = useApp((a) => a.server!), error = useApp((a) => a.nextError);
-  const [own, setOwn] = useState(false), page = useRef<HTMLElement>(null);
+  const nexts = useApp((a) => a.nexts), at = useApp((a) => a.nextOpen), seeks = useApp((a) => a.nextJob?.doing === "search"), page = useRef<HTMLElement>(null);
   useEffect(() => { void loadNexts(); }, []);
   const all = nexts ? [...nexts.asked, ...nexts.found] : [], link = all.find((l) => l.key === at) ?? (PHONE ? undefined : all[0]);
   const fresh = nexts?.found.filter((l) => l.fresh).length ?? 0;
   useEffect(() => {
     if (PHONE) page.current?.scrollTo(0, 0);
-    if (!link?.fresh) return;
+    // While it is still searching, the newest one opens only because nothing else is chosen.
+    if (!link?.fresh || seeks) return;
     const t = setTimeout(() => void api("next/seen", { key: link.key }).then(loadNexts).catch(() => {}), 1500);
     return () => clearTimeout(t);
-  }, [link?.key]);
+  }, [link?.key, seeks]);
   // When a note opens beside the page, the connection it belongs to stays in sight.
   const cols = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -301,17 +347,12 @@ export function Next() {
     <section className="view next" ref={page}>
       <div className="next-page">
         <h1>What's next</h1>
-        <p className="next-sub">{own ? "Ask in your own words, or " : "Pick two subjects, or "}<button className="link" onClick={() => setOwn(!own)}>{own ? "pick two subjects" : "ask in your own words"}</button>. It searches everything you have saved.</p>
-        <AskRow own={own} />
-        {job?.doing === "ask" && <Busy text="Your AI is working out which subjects you mean" />}
-        {error && !link && <Trouble />}
-        {!nexts ? <div className="next-busy"><span className="thinking"><i /><i /><i /></span><span>Looking through your record</span></div> : !all.length ? (
-          <p className="next-none">{server.folders.filter((f) => f.count).length < 2 ? "Connections show up here once you have saved notes or chats about a few different subjects." : "No connection has turned up by itself yet. Ask for two subjects above."}</p>
-        ) : (
+        <Seek some={all.length > 0} />
+        {nexts && all.length > 0 && (
           <div className="next-cols" ref={cols}>
             <div className="link-list">
-              {nexts.asked.length > 0 && <><h2>You asked</h2>{nexts.asked.map((l) => <Item key={l.key} link={l} on={l === link} />)}</>}
-              {nexts.found.length > 0 && <><h2>Found in your record{fresh > 0 && <span>{fresh} new</span>}</h2>{nexts.found.map((l) => <Item key={l.key} link={l} on={l === link} />)}</>}
+              {nexts!.asked.length > 0 && <><h2>You asked</h2>{nexts!.asked.map((l) => <Item key={l.key} link={l} on={l === link} />)}</>}
+              {nexts!.found.length > 0 && <><h2>Your AI found{fresh > 0 && <span>{fresh} new</span>}</h2>{nexts!.found.map((l) => <Item key={l.key} link={l} on={l === link} />)}</>}
             </div>
             {link && <Open key={link.key} link={link} />}
           </div>

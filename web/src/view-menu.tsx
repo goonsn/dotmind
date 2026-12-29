@@ -36,6 +36,8 @@ export function SlidersButton() {
 export function ViewMenu() {
   const look = useApp((a) => a.look), sight = useApp((a) => a.sight), sample = useApp((a) => a.server!.record === "sample"), some = useApp((a) => !!a.brain?.ids.length);
   const [more, setMore] = useState(() => localStorage.getItem("dotmind.fewer") !== "1");
+  // Topics have their names on the lines, organs beside the body, and a form has its own. Without any of these, only the projects have one.
+  const small = sight.mix > 0.5 || look.body === "grown" || look.links, named = look.names || (look.tags && small);
   const fold = () => { localStorage.setItem("dotmind.fewer", more ? "1" : ""); setMore(!more); }, box = useRef<HTMLElement>(null);
   useFocusIn(box); useSheet(box, () => set({ viewMenu: false }));
   return (
@@ -51,7 +53,6 @@ export function ViewMenu() {
         {look.links && (sight.mix > 0.5 && (sight.kind === "wheel" || !kindOf(sight.kind).form)
           ? <p className="small soft">{sight.kind === "wheel" ? "The wheel already draws its own lines. You see these in the brain and the other forms." : "You see these in the brain and the forms, not on a chart."}</p>
           : <><Choices three label="Drawn as" value={look.linkStyle} of={Object.entries(LINKS) as [LinkStyle, string][]} set={(linkStyle) => setLook({ linkStyle })} /><Knob label="Brightness" k="linkFaint" />{look.linkStyle === "dots" && <Knob label="How many" k="linkMany" />}</>)}
-        {look.links && sight.mix < 0.5 && look.body === "brain" && !look.names && <Toggle label="Name tags" on={look.tags} set={(tags) => setLook({ tags })} />}
         <Toggle label={PHONE ? "Show when touching" : "Show when hovering"} on={look.ties} set={(ties) => setLook({ ties })} />
         <DataColours />
         <h3>Projects</h3>
@@ -59,7 +60,8 @@ export function ViewMenu() {
         {drifting(look) && <Knob label="Shift speed" k="shift" />}
         <Toggle label="Mix projects together" on={look.mixed && !look.names} set={(mixed) => setLook({ mixed, ...(mixed && { names: false }) })} />
         <Organs />
-        <Toggle label="Show names" on={look.names} set={(names) => setLook({ names })} />
+        <Toggle label="Show names" on={named} set={(on) => setLook(on ? { tags: true, names: !small } : { tags: false, names: false })} />
+        {named && small && sight.mix <= 0.5 && <Choices label="Names of" value={look.names ? "projects" : "small"} of={[["small", look.body === "grown" ? "Organs" : "Topics"], ["projects", "Projects"]]} set={(of) => setLook({ tags: true, names: of === "projects" })} />}
         <Grouping />
         {sight.mode === "groups" && <Sorter />}
         {more && (

@@ -1,5 +1,5 @@
-/** Finds what two of your subjects have in common. The finding itself needs no AI: it goes by the unusual words that entries share. */
-import type { Answered, Entry, Linked, LinkSide, NextJob, Nexts, Question } from "../shared/types.ts";
+/** Finds what two of your subjects have in common. The person's own AI does the finding, and only when it is asked to. Words that entries share decide nothing: they only help to pick what it reads. */
+import type { Answered, Entry, Linked, LinkSide, NextJob, Nexts, NextStep, Question } from "../shared/types.ts";
 import type { Store } from "./store.ts";
 import { stem, words } from "./words.ts";
 
@@ -7,10 +7,11 @@ import { stem, words } from "./words.ts";
 export interface Side { name: string; folderId?: number | null; threadId?: number; look?: string[] }
 /** A connection that was asked for or explained. Entries are only ever kept by number, so what goes private or is erased goes from here too. */
 export interface Kept { key: string; a: Side; b: Side; mine: boolean; at: number; ask?: string; told?: { say: string; real: boolean; a: number[]; b: number[]; by: string; at: number }; next: Question[] }
-interface Saved { kept: Kept[]; hidden: string[]; seen: string[] }
+/** `no`: what an AI compared for nothing, and how many entries there were then. */
+interface Saved { kept: Kept[]; hidden: string[]; seen: string[]; no: { key: string; n: number }[] }
 
 /** A word in more entries than this says nothing about what two of them share. */
-const COMMON = 60, MOST = 8, SHOWN = 8, SENT = 36;
+const COMMON = 60, SHOWN = 8, SENT = 36;
 /** Everyday words that search looks for and that still say nothing about a subject. */
 const PLAIN = new Set(`able across actually add added again ago almost alone already although another anyone anything apart around ask asked away back bad basically become behind best better big bit bring build built call came case certain change changed check close come coming common completely correct couple create current currently decide different difficult done down early easier easy either else end enough especially exact exactly example expect extra fact fair far fast feel felt few final find fine finish first five fix follow following found four front full further gave general getting give given goes going gone good great half hand happen happened happens hard head hear help here high hold holds hope hour hours idea important inside instead issue keep kept kind knew know known large last late later least leave left less let level like likely line little live long longer look looking looks lost lot lots love low main make makes making many matter maybe mean means might mind minute minutes miss missing moment month months more morning most move moved much must name near nearly need needed needs never new next nice night normal note nothing now number often okay once one ones only open order other out outside over own page pages part people perfect perhaps person pick place plan please point possible pretty probably problem put question quick quickly quite rather read ready real really reason right run runs said same saw say says second see seem seems seen send sense sent set shall short should show showed shown side simple since single six small somehow someone something sometimes somewhere soon sort specific start started stay step still stop straight such sure take taken takes talk tell tells ten than thank thanks then there these thing things think third this those thought three through time times tiny today together told tomorrow tonight took top total toward towards tried true try trying turn turned twelve twenty twice two under understand until up upon use used useful user using usually version very wait want wanted wants watch way week weekend weeks well went whatever whether while whole whose wide will window wish within without word words work worked working works worse worth would write wrong year years yes yesterday yet yourself
   judging assumption instance update updated please sorry hello message chat answer answers response file files folder text list line lines code button click screen image images video link website claude chatgpt gemini assistant prompt`.split(/\s+/).map(stem));
@@ -160,36 +161,6 @@ export async function related(store: Store, e: Entry, n: number, ms = 80): Promi
 
 const keyOf = (a: Side, b: Side) => [a, b].map((s) => (s.folderId ? `f${s.folderId}` : s.threadId ? `t${s.threadId}` : `w${line(s.name, 80).toLowerCase()}`)).sort().join("|");
 
-/** Pairs of subjects that nobody asked about, the closest first. No subject comes up more than three times. */
-async function suggest(store: Store, x: Index, skip: Set<string>): Promise<{ key: string; a: Side; b: Side }[]> {
-  const U = x.units.length, pairs = new Map<number, Tie[]>();
-  if (U < 2) return [];
-  for (let i = 0; i < x.ids.length; i++) {
-    const u = x.unit[i];
-    if (u >= 0) for (const t of matches(x, i, COMMON, (j) => j > i && x.unit[j] >= 0 && x.unit[j] !== u).slice(0, 5)) {
-      const v = x.unit[t.j], key = Math.min(u, v) * U + Math.max(u, v), l = pairs.get(key);
-      if (l) l.push(t); else pairs.set(key, [t]);
-    }
-    if (i % 200 === 199) await rest();
-  }
-  const ranked = [...pairs].map(([key, ties]) => {
-    const u = Math.floor(key / U), v = key % U;
-    // Different notes on both sides count. One note that resembles many is still one note.
-    const best: Tie[] = [], used = new Set<number>();
-    for (const t of ties.sort((p, q) => q.score - p.score)) { if (used.has(t.i) || used.has(t.j)) continue; used.add(t.i); used.add(t.j); best.push(t); if (best.length === 4) break; }
-    return { u, v, n: best.length, score: best.reduce((s, t, k) => s + t.score / (1 + k * 0.5), 0) / (1 + 0.12 * Math.log(x.units[u].on.length * x.units[v].on.length)) };
-  }).filter((p) => p.n > 1).sort((p, q) => q.score - p.score);
-  const had = new Map<number, number>(), out: { key: string; a: Side; b: Side }[] = [];
-  for (const p of ranked) {
-    if (out.length >= MOST || p.score < ranked[0].score * 0.4) break;
-    if ((had.get(p.u) ?? 0) >= 3 || (had.get(p.v) ?? 0) >= 3) continue;
-    const a = named(store, x.units[p.u].side), b = named(store, x.units[p.v].side), key = keyOf(a, b);
-    if (skip.has(key) || !a.name || !b.name || a.name.toLowerCase() === b.name.toLowerCase()) continue;
-    had.set(p.u, (had.get(p.u) ?? 0) + 1); had.set(p.v, (had.get(p.v) ?? 0) + 1);
-    out.push({ key, a, b });
-  }
-  return out;
-}
 /** The name a subject has today. */
 function named(store: Store, s: Side): Side {
   if (s.folderId) { const id = store.live(s.folderId), f = store.folders().find((x) => x.id === id); return f ? { ...s, folderId: f.id, name: f.name } : { ...s, folderId: null }; }
@@ -278,55 +249,50 @@ function dress(store: Store, x: Index, k: Omit<Kept, "next" | "at" | "mine"> & P
   // Whatever an AI made of an entry goes when that entry goes.
   const told = k.told && alive([...k.told.a, ...k.told.b]) ? k.told : undefined;
   const side = (s: Side, on: number[], cited: number[], tied: number[]): LinkSide => {
-    let ids = [...new Set([...cited, ...tied.map((i) => x.ids[i])])].slice(0, SHOWN);
+    let ids = [...new Set(cited.length ? cited : tied.map((i) => x.ids[i]))].slice(0, SHOWN);
     if (!ids.length) ids = spread(x, store, on, 3, new Set()).map((i) => x.ids[i]);
     const count = new Map<number, number>();
     for (const e of store.entries(ids)) if (e.folderId) count.set(e.folderId, (count.get(e.folderId) ?? 0) + 1);
-    return { name: s.name, folderId: s.folderId ?? [...count].sort((p, q) => q[1] - p[1])[0]?.[0] ?? null, count: on.length, entries: store.entries(ids).map((e) => ({ id: e.id, ts: e.ts, source: e.source, kind: e.kind, speaker: e.speaker, text: part(e.text, by, 230) })) };
+    return { name: s.name, folderId: s.folderId ?? [...count].sort((p, q) => q[1] - p[1])[0]?.[0] ?? null, count: on.length, entries: store.entries(ids).map((e) => ({ id: e.id, ts: e.ts, source: e.source, kind: e.kind, speaker: e.speaker, text: part(e.text, told ? [] : by, 230) })) };
   };
   const A = side(a, all.a, told?.a ?? [], top.map((t) => t.i)), B = side(b, all.b, told?.b ?? [], top.map((t) => t.j));
   const ia = new Map(A.entries.map((e, n) => [e.id, n])), ib = new Map(B.entries.map((e, n) => [e.id, n])), ties: [number, number][] = [];
   const tie = (p?: number, q?: number) => { if (p !== undefined && q !== undefined && !ties.some((t) => t[0] === p && t[1] === q)) ties.push([p, q]); };
   if (told) for (let n = 0; n < Math.max(told.a.length, told.b.length) && told.a.length && told.b.length; n++) tie(ia.get(told.a[n % told.a.length]), ib.get(told.b[n % told.b.length]));
-  for (const t of top) tie(ia.get(x.ids[t.i]), ib.get(x.ids[t.j]));
-  return { key: k.key, a: A, b: B, words: by, ties, mine: !!k.mine, fresh: !k.mine && !told && !seen.has(k.key), ...(k.ask && { ask: k.ask }), ...(told && { told: { say: told.say, real: told.real, by: told.by, at: told.at } }), next: told ? k.next ?? [] : [] };
+  return { key: k.key, a: A, b: B, ties, mine: !!k.mine, fresh: !k.mine && !seen.has(k.key), ...(k.ask && { ask: k.ask }), ...(told && { told: { say: told.say, real: told.real, by: told.by, at: told.at } }), next: told ? k.next ?? [] : [] };
 }
 
 // ---- what is kept ----
 
 function saved(store: Store): Saved {
-  try { const s = JSON.parse(store.setting("next", "")); if (Array.isArray(s.kept)) return { hidden: [], seen: [], ...s }; } catch { /* nothing yet */ }
-  return { kept: [], hidden: [], seen: [] };
+  try { const s = JSON.parse(store.setting("next", "")); if (Array.isArray(s.kept)) return { hidden: [], seen: [], no: [], ...s }; } catch { /* nothing yet */ }
+  return { kept: [], hidden: [], seen: [], no: [] };
 }
 function save(store: Store, change: (s: Saved) => void) {
   const s = saved(store); change(s);
-  s.kept = s.kept.slice(-40); s.hidden = s.hidden.slice(-300); s.seen = s.seen.slice(-300);
+  s.kept = s.kept.slice(-40); s.hidden = s.hidden.slice(-300); s.seen = s.seen.slice(-300); s.no = s.no.slice(-300);
   store.setSetting("next", JSON.stringify(s));
 }
 /** Every change here is one of these, so another device can do it again. */
-export type Change = { do: "put"; link: Kept } | { do: "found"; key: string; q: string; found: Answered } | { do: "hide" | "saw"; key: string };
+export type Change = { do: "put"; link: Kept } | { do: "found"; key: string; q: string; found: Answered } | { do: "hide" | "saw"; key: string } | { do: "no"; key: string; n: number };
 export function apply(store: Store, c: Change) {
   save(store, (s) => {
     const not = (list: string[], key: string) => list.filter((k) => k !== key);
     if (c.do === "put" && c.link?.key) { s.kept = [...s.kept.filter((k) => k.key !== c.link.key), c.link]; s.hidden = not(s.hidden, c.link.key); }
     if (c.do === "hide") { s.kept = s.kept.filter((k) => k.key !== c.key); s.hidden = [...not(s.hidden, c.key), c.key]; }
+    if (c.do === "no") s.no = [...s.no.filter((o) => o.key !== c.key), { key: c.key, n: Number(c.n) || 0 }];
     if (c.do === "saw") s.seen = [...not(s.seen, c.key), c.key];
     // It may have been changed or hidden while the web was being searched.
     if (c.do === "found") { const n = s.kept.find((k) => k.key === c.key)?.next.find((n) => n.q === c.q); if (n) n.found = c.found; }
   });
 }
 
-let offered: { x: Index; hidden: string; list: Promise<{ key: string; a: Side; b: Side }[]> } | null = null;
+/** What was asked for, and what an AI came upon by itself. Nothing is listed that nobody asked for and nothing explains. */
 export async function nexts(store: Store): Promise<Nexts> {
-  const s = saved(store), x = await indexOf(store), hidden = s.hidden.join();
-  if (offered?.x !== x || offered.hidden !== hidden) offered = { x, hidden, list: suggest(store, x, new Set(s.hidden)) };
-  const list = await offered.list, seen = new Set(s.seen), of = new Map(s.kept.map((k) => [k.key, k])), names = new Set(list.map((l) => l.key));
-  const show = (l: Parameters<typeof dress>[2][]) => l.flatMap((k) => dress(store, x, k, seen) ?? []);
-  return {
-    asked: show(s.kept.filter((k) => k.mine).reverse()),
-    // One that was explained stays, also when newer ones have come up since.
-    found: show([...list.filter((l) => !of.get(l.key)?.mine).map((l) => ({ ...l, ...of.get(l.key) })), ...s.kept.filter((k) => !k.mine && !names.has(k.key))]),
-  };
+  const s = saved(store);
+  if (!s.kept.length) return { asked: [], found: [] };
+  const x = await indexOf(store), seen = new Set(s.seen), show = (l: Kept[]) => l.reverse().flatMap((k) => dress(store, x, k, seen) ?? []);
+  return { asked: show(s.kept.filter((k) => k.mine)), found: show(s.kept.filter((k) => !k.mine)).filter((l) => l.told?.real) };
 }
 
 /** What someone typed or picked, as a subject. */
@@ -365,7 +331,7 @@ export async function find(store: Store, a: { a?: unknown; b?: unknown; ask?: un
 }
 /** The two subjects of a connection in the list. */
 export async function pairOf(store: Store, key: string): Promise<Pick<Kept, "a" | "b"> | undefined> {
-  const k = saved(store).kept.find((o) => o.key === key) ?? (await offered?.list)?.find((o) => o.key === key);
+  const k = saved(store).kept.find((o) => o.key === key);
   return k && { a: k.a, b: k.b };
 }
 
@@ -391,26 +357,67 @@ export async function plan(store: Store, ask: string, mind: Mind): Promise<{ a: 
 }
 
 /** Lets an AI say what the connection is. It sees the matching entries of the two subjects, and never a private one. */
-export async function explain(store: Store, k: Partial<Kept> & Pick<Kept, "a" | "b">, mind: Mind): Promise<Kept> {
+export async function explain(store: Store, k: Partial<Kept> & Pick<Kept, "a" | "b">, mind: Mind, guess?: Guess): Promise<Kept> {
   const x = await indexOf(store);
   const a = named(store, k.a), b = named(store, k.b), all = sideBySide(store, x, { a, b }), top = best(all.ties, 24, 2), by = shared(x, top, 12);
-  const pick = (on: number[], tied: number[]) => { const first = new Set(tied); return [...first, ...spread(x, store, on, SENT - first.size, first)].map((i) => x.ids[i]); };
-  const A = pick(all.a, top.map((t) => t.i)), B = pick(all.b, top.map((t) => t.j));
-  const rows = (ids: number[]) => store.entries(ids).sort((p, q) => p.ts - q.ts).map((e) => `${e.id} (${new Date(e.ts).toISOString().slice(0, 10)}, ${e.speaker === "me" ? "the person" : "an assistant or someone else"}): ${part(e.text, by, 480)}`).join("\n");
+  const pick = (on: number[], tied: number[], look: string[] = []) => {
+    // What it wants to look up itself comes first: the entries with the most of those words.
+    const want = look.map((w) => new RegExp(`(?<![\\p{L}\\p{N}])${escape(w)}`, "iu")), hits = !want.length ? [] : on.map((i) => { const t = store.entry(x.ids[i])?.text ?? ""; return { i, n: want.filter((r) => r.test(t)).length }; }).filter((h) => h.n).sort((p, q) => q.n - p.n).slice(0, 20).map((h) => h.i);
+    const first = new Set([...hits, ...tied].slice(0, SENT)); return [...first, ...spread(x, store, on, SENT - first.size, first)].map((i) => x.ids[i]);
+  };
+  const A = pick(all.a, top.map((t) => t.i), guess?.a), B = pick(all.b, top.map((t) => t.j), guess?.b);
+  const rows = (ids: number[]) => store.entries(ids).sort((p, q) => p.ts - q.ts).map((e) => `${e.id} (${new Date(e.ts).toISOString().slice(0, 10)}, ${e.speaker === "me" ? "the person" : "an assistant or someone else"}): ${part(e.text, guess ? [...guess.a, ...guess.b] : by, 480)}`).join("\n");
   const { ask } = k;
   if (!A.length || !B.length) throw new Error("Those notes are gone. Look for the connection again.");
   const got = await mind.think({
     system: RULES,
-    prompt: `${ask ? `The person asks: ${ask}\n\n` : ""}Entries about "${a.name}". Each starts with its number:\n${rows(A)}\n\nEntries about "${b.name}":\n${rows(B)}\n\nWhat connects these two for this person? Look for an idea, a cause, a question or a way of working that is in both, not just a word they share. "say": the connection in at most 50 words, concrete and only from what stands above${ask ? ", as an answer to their question" : ""}. "real": false when there is no true connection, and then "say" tells that in one sentence. "a" and "b": the numbers of the one to four entries on each side that show it best, and the entry that belongs with the first of "a" is the first of "b". "questions": two or three questions worth looking into next that nobody has answered above, each under 16 words and good to look up on the web, without private details.`,
+    prompt: `${ask ? `The person asks: ${ask}\n\n` : ""}Entries about "${a.name}". Each starts with its number:\n${rows(A)}\n\nEntries about "${b.name}":\n${rows(B)}\n\n${guess ? `Someone who only skimmed both had this idea: ${guess.idea}\nTest it. Be strict: most first ideas are wrong, and saying so is a good answer.\n\n` : ""}What connects these two for this person? Look for an idea, a cause, a question or a way of working that is in both, so that knowing the one helps with the other. Sharing words, or both being plans, lists or work, is no connection, and never speak of shared words. "say": the connection in at most 50 words, concrete and only from what stands above${ask ? ", as an answer to their question" : ""}. "real": false when there is no true connection, and then "say" tells that in one sentence. "a" and "b": the numbers of the one to six entries on each side that show it best, and the entry that belongs with the first of "a" is the first of "b". "questions": two or three questions worth looking into next that nobody has answered above, each under 16 words and good to look up on the web, without private details.`,
     schema: shape({ say: text, real: { type: "boolean" }, a: list({ type: "integer" }), b: list({ type: "integer" }), questions: list(text) }),
   });
-  const say = line(String(got.say ?? ""), 600), of = (ids: any, from: number[]) => [...new Set<number>((Array.isArray(ids) ? ids : []).map(Number))].filter((id) => from.includes(id)).slice(0, 4);
+  const say = line(String(got.say ?? ""), 600), of = (ids: any, from: number[]) => [...new Set<number>((Array.isArray(ids) ? ids : []).map(Number))].filter((id) => from.includes(id)).slice(0, 6);
   if (!say) throw new Error(`${mind.name} gave no answer. Try again.`);
   const had = new Map((k.next ?? []).filter((q) => q.found).map((q) => [q.q, q]));
   const out: Kept = { mine: false, at: Date.now(), ...k, key: k.key ?? keyOf(a, b), a, b, told: { say, real: got.real !== false, a: of(got.a, A), b: of(got.b, B), by: mind.name, at: Date.now() },
     next: [...had.values(), ...(got.questions ?? []).map((q: unknown) => ({ q: line(String(q), 160) })).filter((q: Question) => q.q && !had.has(q.q)).slice(0, 3)] };
   store.logRequest(mind.name, "connection", `${a.name} and ${b.name}`, A.length + B.length);
   return out;
+}
+
+/** What an AI thinks two subjects may share before it has looked closely, and the words to look for on each side. */
+interface Guess { idea: string; a: string[]; b: string[] }
+/** The most subjects it hears of, the most pairs it looks at closely, and the most it brings back at once. */
+const SUBJECTS = 40, PAIRS = 4, ENOUGH = 3;
+
+/** An AI goes through the record by itself: it reads a little of every subject, names the pairs that may belong together, reads both sides of each, and keeps only what holds. */
+export async function search(store: Store, mind: Mind, change: (c: Change) => void, on: (at: { reads: number; steps: NextStep[] }) => void): Promise<string> {
+  const x = await indexOf(store), s = saved(store), n = x.ids.length, done = new Set([...s.hidden, ...s.kept.filter((k) => k.told).map((k) => k.key), ...s.no.filter((o) => n < o.n * 1.2 + 10).map((o) => o.key)]);
+  const all = x.units.map((u) => ({ side: named(store, u.side), on: u.on })).filter((u) => u.side.name).sort((p, q) => +!!q.side.folderId - +!!p.side.folderId || q.on.length - p.on.length).slice(0, SUBJECTS);
+  if (all.length < 2) throw new Error("There are not enough notes yet. Save something about two different subjects first.");
+  const of = new Map(all.map((u) => [u.side.name.toLowerCase(), u.side])), steps: NextStep[] = [], tell = () => on({ reads: all.length, steps: steps.map((t) => ({ ...t })) });
+  tell();
+  const lines = Math.max(4, Math.min(12, Math.round(200 / all.length))), had = [...done].flatMap((key) => { const [p, q] = key.split("|").map((k) => all.find((u) => keyOf(u.side, u.side).split("|")[0] === k)?.side.name); return p && q ? [`${p} and ${q}`] : []; });
+  const got = await mind.think({
+    system: RULES,
+    prompt: `Here is a little of every subject in this person's record.\n\n${all.map((u) => `## ${u.side.name} (${u.on.length} entries)\n${spread(x, store, u.on, lines, new Set()).map((i) => `- ${line(store.entry(x.ids[i])?.text ?? "", 190)}`).join("\n")}`).join("\n\n")}\n\nWhich subjects may belong together in a way this person has not noticed? Look for the same problem met in two places, a method from one that would solve something in the other, one thing causing another, or the same question asked twice. Words that happen to be in both mean nothing.${had.length ? ` Leave out these, they were looked at before: ${had.slice(-60).join("; ")}.` : ""} "pairs": the ${PAIRS} most promising ones, the best first, or fewer. "a" and "b": the two names, spelled exactly as above. "idea": what may connect them, in one concrete sentence. "look_a" and "look_b": four to eight single words that the entries which would prove it probably use, for each side in the language of its entries.`,
+    schema: shape({ pairs: list(shape({ a: text, b: text, idea: text, look_a: list(text), look_b: list(text) })) }),
+  });
+  store.logRequest(mind.name, "connection", "Looking through the subjects", all.length * lines);
+  let first = "", good = 0;
+  const looks = (v: unknown) => (Array.isArray(v) ? v : []).map((w) => line(String(w), 40)).filter((w) => w.length > 2).slice(0, 8);
+  for (const p of (Array.isArray(got.pairs) ? got.pairs : []).slice(0, PAIRS)) {
+    const a = of.get(String(p?.a ?? "").trim().toLowerCase()), b = of.get(String(p?.b ?? "").trim().toLowerCase()), key = a && b ? keyOf(a, b) : "";
+    if (!a || !b || a === b || done.has(key)) continue;
+    done.add(key);
+    const step: NextStep = { a: { name: a.name, folderId: a.folderId ?? null }, b: { name: b.name, folderId: b.folderId ?? null } };
+    steps.push(step); tell();
+    const was = saved(store).kept.find((k) => k.key === key), link = await explain(store, { ...was, a, b }, mind, { idea: line(String(p.idea ?? ""), 300), a: looks(p.look_a), b: looks(p.look_b) });
+    // Without an entry on both sides that shows it, it is only an idea.
+    step.real = !!link.told!.real && link.told!.a.length > 0 && link.told!.b.length > 0;
+    if (step.real) { change({ do: "put", link }); first ||= key; good++; } else change({ do: "no", key, n });
+    tell();
+    if (good === ENOUGH) break;
+  }
+  return first;
 }
 
 /** Lets an AI look a question up on the web. It gets the question and the names of the subjects, and none of the entries. */
@@ -434,7 +441,8 @@ export async function research(store: Store, key: string, q: string, mind: Mind)
 /** What the window can ask an AI for. A phone sends the two subjects along, because its suggestions may not be this computer's. */
 export type Ask = NextJob & { ask?: string; pair?: Pick<Kept, "a" | "b">; engine?: string; model?: string };
 /** Does one job from start to end and gives back the connection it was about. `found` hears of it as soon as that is known. */
-export async function think(store: Store, a: Ask, mind: Mind, change: (c: Change) => void, found: (key: string) => void): Promise<string> {
+export async function think(store: Store, a: Ask, mind: Mind, change: (c: Change) => void, found: (key: string) => void, on: (at: { reads: number; steps: NextStep[] }) => void = () => {}): Promise<string> {
+  if (a.doing === "search") return search(store, mind, change, on);
   let key = String(a.key ?? "");
   if (a.doing === "research") { change({ do: "found", key, q: String(a.q), found: await research(store, key, String(a.q), mind) }); return key; }
   if (a.doing === "ask") {

@@ -5,7 +5,8 @@ import type { Part as BodyPart } from "./grown.ts";
 import type { BodyName, Look } from "../../../shared/look.ts";
 import { PULSING, drifting, inkOn, worn } from "../../../shared/look.ts";
 import { luminance, paletteOf } from "../../../shared/palette.ts";
-import type { Sight } from "../../../shared/sight.ts";
+import { type Sight, kindOf } from "../../../shared/sight.ts";
+import type { Step } from "../year.ts";
 import { type BrainData, CHATS, type Folder } from "../../../shared/types.ts";
 import { type Arrangement, type Ink, type Tinting, type Way, warm, arrange, strings } from "./arrange.ts";
 import { charge } from "./charge.ts";
@@ -81,7 +82,7 @@ const PLACE = /* glsl */ `
 const PALE = 0.4;
 const VERT = /* glsl */ `
   ${TURN} ${PLACE} ${CLOSER} ${PUMP}
-  uniform float uFold, uPeek, uNear, uClose, uDot, uAlt, uAltWas, uBare, uSpare, uDeep, uAway, uFly, uAlone, uThin, uFine, uPale, uPick, uMixed, uNote, uCss, uCome, uFound; uniform bool uHalo; attribute float inner; attribute vec4 lie;
+  uniform float uFold, uPeek, uNear, uClose, uDot, uAlt, uAltWas, uBare, uSpare, uDeep, uAway, uFly, uAlone, uThin, uFine, uPale, uPick, uMixed, uNote, uCss, uCome, uFound, uRoll; uniform bool uHalo; attribute float inner; attribute vec4 lie;
   // A dot can hold sixteen things and no more, so its shade in the fold travels with the way out of its clump.
   #define fold fan.z
   varying vec3 vCol; varying float vA, vPx;
@@ -133,7 +134,7 @@ const VERT = /* glsl */ `
     // The nearest ones never cover what is behind them.
     if (!uHalo) gl_PointSize = min(gl_PointSize, mix(uPx * uDot * mix(1.15, 9., uFly), mix(9999., uPx * uAlt * 5., uFly), k));
     // Mixed ones stay fine when you come close, so the connections between them can be seen.
-    if (!uHalo) { float most = 4.6 * uCss * (1. + 1.4 * sel); gl_PointSize = mix(gl_PointSize, min(gl_PointSize, most) + max(0., gl_PointSize - most) * .2, uMixed * real * (1. - k) * (1. - uFly)); }
+    if (!uHalo) { float most = 4.6 * uCss * (1. + 1.4 * sel + uRoll * lit); gl_PointSize = mix(gl_PointSize, min(gl_PointSize, most) + max(0., gl_PointSize - most) * .2, uMixed * real * (1. - k) * (1. - uFly)); }
     if (!uHalo) gl_PointSize = max(gl_PointSize, 4.4 * uCss * found * born);
     vPx = gl_PointSize;
     if (born <= 0. || waits < .02 || max(gone, away) > .97 || (size <= 0. && (real < .5 || k > .02)) || uAway * real * state.x > .5 || (uHalo && vA < .02)) gl_Position = vec4(2., 2., 2., 1.);
@@ -568,6 +569,7 @@ export interface Air { near: { id: number; x: number; y: number; close: number }
 export interface Word { text: string; x: number; y: number; w: number; h: number; ax: number; turn: number; kind: string; color: string; seen: number; /** The colour of the dot before it. */ dot?: string; /** Where the line from it ends, in a name that stands outside. */ to?: [number, number]; /** Its colour was made for the page of the picture. */ own?: boolean }
 /** A part of the body and the name beside it. */
 interface Part extends Unfolds { el: HTMLElement; mid: THREE.Vector3; at: THREE.Vector3; pull: THREE.Vector3; own: number[]; color: string; w: number; h: number; on: number; seen: number; off: number; to: number; x: number; y: number; ink?: string }
+const NOWHERE = new THREE.Vector3();
 interface Reel { w: number; h: number; dpr: number; draw: (picture: HTMLCanvasElement, words: Word[]) => void; /** A still picture: where the shape goes in it. */ edges?: Edges }
 interface Flight { p: THREE.Vector3; v: THREE.Vector3; yaw: number; pitch: number; toYaw: number; toPitch: number; roll: number; pace: number; keys: Set<string>; leaving: boolean; near: number[]; aim: number; at: number; inside: number; mid: { id: number; p: THREE.Vector3 }[]; press: number[] | null; size: THREE.Vector3; /** Through an arrangement instead of the body. */ laid: boolean }
 export interface Edges { l: number; r: number; t: number; b: number; /** Whether what stands on the left is as tall as the window, so nothing can be seen behind it. */ wall?: boolean; /** An open entry lies over a part of it. */ card?: boolean; /** How much of the left lies outside the stage. */ out?: number }
@@ -596,7 +598,7 @@ export class BrainScene {
     uHeart: { value: new THREE.Vector4(0, 0, 0, 1) }, uThump: { value: new THREE.Vector3(0, 1, 0) }, uHeartOf: { value: -9 },
     uStill: { value: 0 }, uFromS: { value: 1 }, uFromO: { value: new THREE.Vector3() }, uFromR: { value: new THREE.Matrix3() }, uPour: { value: 1 }, uDye: { value: 1 }, uKin: { value: -1 }, uLess: { value: 0 }, uEbb: { value: 0 }, uSome: { value: 2 }, uCome: { value: 1 }, uFound: { value: 0 }, uTurn: { value: 0 }, uLean: { value: 0.5 }, uFew: { value: 0.5 }, uNote: { value: 0.95 }, uTurned: { value: 0 }, uFold: { value: 0 }, uHead: { value: 0 }, uTime: { value: 0 }, uThin: { value: 0 }, uFine: { value: 0 }, uPale: { value: 0 }, uPick: { value: 0 }, uRich: { value: new THREE.Vector3(1, 0.14, 0) }, uMixed: { value: 0 }, uCss: { value: 1 }, uGrow: { value: 0 }, uMove: { value: 1 }, uMix: { value: 0 }, uSwap: { value: 1 }, uSplit: { value: 0 }, uBreathe: { value: 1 }, uPx: { value: 1 }, uDist: { value: 5 }, uDepth: { value: 1 },
     uFront: { value: 0 }, uGap: { value: 3 }, uBeat: { value: 0 }, uPage: { value: new THREE.Vector3() }, uInk: { value: new THREE.Vector3(1, 1, 1) }, uPlain: { value: 0.42 }, uPulse: { value: new THREE.Vector3(1, 1, 1) },
-    uNear: { value: 1 }, uPeek: { value: 0 }, uClose: { value: 1 }, uSift: { value: 1 }, uFan: { value: 0 }, uFly: { value: 0 }, uReach: { value: 0.3 }, uFlow: { value: 0 }, uCalm: { value: 0 }, uWays: { value: null as THREE.DataTexture | null }, uSoft: { value: 0 }, uDot: { value: 0.03 }, uAlt: { value: 0.01 }, uAltWas: { value: 0.01 }, uBare: { value: 0 }, uSpare: { value: 1 }, uForm: { value: 0 }, uGlow: { value: 0.3 }, uLight: { value: 0 },
+    uNear: { value: 1 }, uRoll: { value: 0 }, uPeek: { value: 0 }, uClose: { value: 1 }, uSift: { value: 1 }, uFan: { value: 0 }, uFly: { value: 0 }, uReach: { value: 0.3 }, uFlow: { value: 0 }, uCalm: { value: 0 }, uWays: { value: null as THREE.DataTexture | null }, uSoft: { value: 0 }, uDot: { value: 0.03 }, uAlt: { value: 0.01 }, uAltWas: { value: 0.01 }, uBare: { value: 0 }, uSpare: { value: 1 }, uForm: { value: 0 }, uGlow: { value: 0.3 }, uLight: { value: 0 },
     uAway: { value: 0 }, uAlone: { value: 0 }, uWide: { value: 1 }, uThick: { value: 1 }, uDeep: { value: 0 }, uStir: { value: 0 }, uOwn: { value: 1 }, uGrain: { value: 0.0026 }, uHush: { value: 1 }, uState: { value: null as THREE.DataTexture | null }, uTint: { value: null as THREE.DataTexture | null }, uFaint: { value: 0.24 }, uShow: { value: 0 }, uSpeck: { value: 1 }, uBeatOn: { value: 1 }, uNerve: { value: new THREE.Vector3(1, 1, 1) },
   };
   private links: THREE.Mesh; private ties: THREE.Mesh; private fibres: THREE.Mesh;
@@ -1704,6 +1706,44 @@ export class BrainScene {
 
   /** Nothing holds it while a film plays. */
   rolling = false;
+  /** The camera of the film: where it goes, one step after the other, and what it left. It keeps drifting a little, so nothing ever stands still. */
+  private ride: { steps: Step[]; k: number; t: number; at: THREE.Vector3; to: THREE.Vector3 | null; yaw: number; pitch: number; zoom: number; was: number; there: boolean; arrive: (k: number) => void } | null = null;
+  /** The film waits, and its camera with it. */
+  halt = false;
+  roam(steps: Step[], arrive: (k: number) => void = () => {}) {
+    if (!steps.length || this.calm) { if (this.ride) { this.ride = null; this.back = true; this.wheeled = { z: 1, by: null }; this.goal = [this.front0(), 0.1]; } return; }
+    this.ride = { steps, k: -1, t: 0, at: this.at0.clone(), to: null, yaw: this.yaw, pitch: this.pitch, zoom: this.zoom, was: this.ride ? this.pan1 : 0, there: false, arrive };
+    this.leg(0);
+  }
+  private pan1 = 0;
+  private leg(k: number) { const c = this.ride!; c.k = k; c.t = 0; c.there = false; c.at.copy(this.at0); c.yaw = this.yaw; c.pitch = this.pitch; c.zoom = this.zoom; c.to = null; }
+  /** The spot where most of these lie close together. */
+  private thick(ids: number[]): THREE.Vector3 | null {
+    const own = ids.map((id) => this.at.get(id)).filter((i): i is number => i !== undefined); if (!own.length) return null;
+    const step = Math.ceil(own.length / 1500), cells = new Map<string, THREE.Vector3[]>(); let best: THREE.Vector3[] = [];
+    for (let k = 0; k < own.length; k += step) { const p = this.where(own[k]), key = [p.x, p.y, p.z].map((x) => Math.round(x / 0.3)).join(), l = cells.get(key) ?? []; l.push(p); cells.set(key, l); if (l.length > best.length) best = l; }
+    return best.reduce((a, p) => a.add(p), new THREE.Vector3()).divideScalar(best.length);
+  }
+  private ridden(dt: number) {
+    const c = this.ride; if (!c || this.reel || this.flight || !this.data) return;
+    this.rest = this.spin = this.tilt = this.swing = 0; this.goal = this.faced = this.glide = this.wheeled = null; this.back = false; this.panX = this.panY = 0;
+    const s = c.steps[c.k]; if (!this.halt) c.t += dt;
+    // The dots may still be on their way to the brain. Where they will lie is known before they are there.
+    if (!c.to) c.to = s.at?.length ? this.thick(s.at) ?? new THREE.Vector3() : new THREE.Vector3();
+    const p = c.to, far = Math.hypot(p.x, p.z), aimed = !!s.at?.length && p.length() > 0.12, x = s.secs ? Math.min(1, c.t / s.secs) : 1, k = x * x * x * (x * (x * 6 - 15) + 10), slow = s.turn ?? 0.05;
+    let yaw = aimed ? -Math.atan2(p.x, p.z) - 0.35 * Math.sign(p.x || 1) * Math.min(1, far) : c.yaw; yaw += Math.round((c.yaw - yaw) / (2 * Math.PI)) * 2 * Math.PI;
+    const pitch = aimed ? Math.max(-0.5, Math.min(0.75, 0.7 * Math.atan2(p.y, Math.max(0.2, far)))) : 0.1;
+    // Between two places it rises a little and comes down again, the way you would look up from one page to the next.
+    const hop = c.zoom > 1.7 && s.near > 1.7 ? 0.5 * Math.min(1, c.at.distanceTo(p) / 0.7) : 0;
+    this.yaw = c.yaw + c.was * c.t * (1 - k) + (yaw - c.yaw) * k + slow * c.t * k; this.pan1 = slow * k + c.was * (1 - k);
+    this.pitch = c.pitch + (pitch - c.pitch) * k;
+    // The closer it is, the larger the dots it came for.
+    this.uni.uRoll.value += (Math.max(0, Math.min(1, (this.zoom - 1.2) / 2)) * 1.5 - this.uni.uRoll.value) * Math.min(1, dt * 5);
+    this.zoom = Math.exp(Math.log(c.zoom) + (Math.log(s.near) - Math.log(c.zoom)) * k - hop * Math.sin(Math.PI * k) + 0.012 * c.t * k);
+    this.at0.lerpVectors(c.at, aimed ? p : NOWHERE, k);
+    if (x >= 1 && !c.there) { c.there = true; c.arrive(c.k); }
+    if (this.ride === c && c.there && c.t >= s.secs + (s.stay ?? 0) && c.k < c.steps.length - 1) { c.was = this.pan1; this.leg(c.k + 1); }
+  }
   /** Entries an assistant is reading flash one after another. */
   pulse(ids: number[]) {
     const gap = Math.min(70, 1800 / Math.max(1, ids.length));
@@ -1900,7 +1940,7 @@ export class BrainScene {
     if (now - this.turnedAt < 200) return;
     this.turnedAt = now; along(u.uTurned.value > 0.5 ? [u.uTurn.value, u.uLean.value] : null);
   }
-  private closer!: Closer; private openKey: string | null = null; private dotAt = 0.02; private middle = new THREE.Vector3(); private unstood = false;
+  private worded = 1; private closer!: Closer; private openKey: string | null = null; private dotAt = 0.02; private middle = new THREE.Vector3(); private unstood = false;
   /** The turn towards a part, and the way back to the middle. It runs on the same clock as the zoom. */
   private glide: { yaw: number; pitch: number; to: [number, number]; zoom: number; pan: [number, number]; at: THREE.Vector3; turns: boolean; zooms: boolean } | null = null;
   private sweep(yaw: number, pitch: number) {
@@ -2880,7 +2920,9 @@ export class BrainScene {
     u.uDeep.value += ((!this.layout ? 0 : this.layout.round ? 1 : 0.3) - u.uDeep.value) * near(4);
     u.uHush.value += ((this.focus ? -0.85 : this.hushed || this.hot ? 0.15 : 1) - u.uHush.value) * near(7);
     if (!this.homing && (this.quiet || u.uSwap.value > 0.55)) this.lineIn = Math.min(1, this.lineIn + dt * 2.6);
-    const shown = Math.max(0, flat * 2.2 - 1.2) * (this.lineIn);
+    // A chart can't be read without its words. A form can, so with the names off it has none.
+    const worded = l.tags || l.names || !this.sight || !kindOf(this.sight.s.kind).form ? 1 : 0; this.worded = this.calm ? worded : Math.max(0, Math.min(1, this.worded + (worded ? dt : -dt) * 5));
+    const shown = Math.max(0, flat * 2.2 - 1.2) * this.lineIn * this.worded;
     // What joins projects fills in along with them.
     (this.drawn.material as THREE.ShaderMaterial).uniforms.uOn.value = shown * (this.layout?.ways.length ? this.share : 1);
     this.drawn.visible = shown > 0.004;
@@ -2939,6 +2981,7 @@ export class BrainScene {
       if (g.zooms) { this.zoom = g.zoom ** (1 - k); this.panX = g.pan[0] * (1 - k); this.panY = g.pan[1] * (1 - k); this.at0.copy(g.at).multiplyScalar(1 - k); }
       if (!this.closer.moving) this.glide = null;
     }
+    this.ridden(dt);
     this.rig.rotation.set(this.pitch, this.yaw, 0, "XYZ"); if (this.dive?.sway) {
       // The head turns the place you go into towards you, and everything that belongs to it turns along.
       const d = this.dive, { from, to, end, turn } = d.sway!, q = SWAY.slerpQuaternions(from, to, between(d.organ ?? 1, 1, d.deep * 0.45)).premultiply(end);
@@ -2967,7 +3010,7 @@ export class BrainScene {
     }
     this.rig.scale.setScalar(grew * deep0); this.rule();
     for (const o of [this.flow, this.fibres, this.strings, this.struck]) this.closer.twist(o);
-    const names = this.whole() && !this.reading() && !this.closer.part && u.uMix.value < 0.03 && u.uMove.value >= 1 && !l.names && !this.reel;
+    const names = this.whole() && !this.reading() && !this.closer.part && u.uMix.value < 0.03 && u.uMove.value >= 1 && !l.names && !this.reel, told = names && l.tags;
     if (names && this.mouse && !this.down && !this.touch && !this.closer.held) { const on = this.pointed(), z = on?.zone ?? null; if (on && z !== this.closer.hot && this.body) this.closer.ahead(on, this.body); this.closer.hot = z; } else if (!this.closer.held) this.closer.hot = this.grab && (!this.touch || now - this.heldAt >= 180) ? this.grab.part.zone : null;
     const lean = laid ? this.layout?.lean ?? 0 : 0; this.lean += (lean - this.lean) * near(4);
     this.rig.position.copy(this.at0).add(this.middle); this.rig.position.x -= this.lean * (1 - Math.cos(this.yaw) ** 4); this.rig.position.applyQuaternion(this.rig.quaternion).negate();
@@ -2986,7 +3029,7 @@ export class BrainScene {
     this.wall += ((this.edges.wall ? 1 : 0) - this.wall) * k;
     const b = this.body, large = this.span.large * (1 - flat), hides = large * (1 - 0.85 * this.wall), apart = b?.parts?.length && !PHONE ? this.closer.burst.room * (1 - this.wall) * (1 - flat) : 0, left = this.outer + (e.l - this.outer) * (1 - (PHONE ? 0 : 0.42) * hides) * (1 - 0.45 * apart), right = e.r;
     this.cam.setViewOffset(w, h, (right - left) / 2, (e.b - e.t) / 2, w, h);
-    this.beside += ((names && w >= 560 ? (w - left - right < TIGHT ? 2 * BESIDE + 24 : 232 * apart) : 0) - this.beside) * k;
+    this.beside += ((told && w >= 560 ? (w - left - right < TIGHT ? 2 * BESIDE + 24 : 232 * apart) : 0) - this.beside) * k;
     const grow = 1 + u.uSplit.value * 0.42;
     const free = (h - e.t - e.b) / h, across = (w - left - right) / h;
     // A body that grew takes its new size along with its dots. Another shape has its own from the start.
@@ -3027,7 +3070,7 @@ export class BrainScene {
     this.alive(dt, now);
     if (this.reel || this.flight || this.stirs(now)) this.gl.render(this.scene, this.cam);
     this.showGrips();
-    this.closer.write(names, dt, this.rig, this.cam, w, h, (room3.wide || 1) * 0.9, Math.cos(this.yaw), w < 560, this.calm, w - left - right);
+    this.closer.write(told, dt, this.rig, this.cam, w, h, (room3.wide || 1) * 0.9, Math.cos(this.yaw), w < 560, this.calm, w - left - right);
 
     this.labels.style.opacity = String(shown);
     this.labels.style.visibility = shown > 0.01 ? "visible" : "hidden";

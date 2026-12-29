@@ -111,12 +111,14 @@ export interface LinkSide {
 }
 /** Two subjects and what they share. `ties` joins entries of one side with the other, by their place in the lists. */
 export interface Linked {
-  key: string; a: LinkSide; b: LinkSide; words: string[]; ties: [number, number][]; mine: boolean; fresh: boolean; ask?: string;
+  key: string; a: LinkSide; b: LinkSide; ties: [number, number][]; mine: boolean; fresh: boolean; ask?: string;
   told?: { say: string; real: boolean; by: string; at: number }; next: Question[];
 }
 export interface Nexts { asked: Linked[]; found: Linked[] }
-/** What an AI is busy with in “What's next”: understanding a question, explaining a connection, or looking something up. */
-export interface NextJob { doing: "ask" | "tell" | "research"; key: string; q?: string }
+/** Two subjects an AI compared, and whether there was anything in it. Without `real` it is still reading them. */
+export interface NextStep { a: Pick<LinkSide, "name" | "folderId">; b: Pick<LinkSide, "name" | "folderId">; real?: boolean }
+/** What an AI is busy with in “What's next”: looking for connections by itself, understanding a question, explaining a connection, or looking something up. `reads` is how many subjects it goes through. */
+export interface NextJob { doing: "search" | "ask" | "tell" | "research"; key: string; q?: string; reads?: number; steps?: NextStep[] }
 
 /** Column arrays, one slot per entry, so tens of thousands of dots stay cheap to send. */
 export interface BrainData {
