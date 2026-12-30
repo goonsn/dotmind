@@ -1,5 +1,6 @@
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { useApp } from "./store.ts";
+import { tr } from "../../shared/lang.ts";
 
 /** Marks words on the page without touching the page: the browser paints them. */
 const able = typeof CSS !== "undefined" && "highlights" in CSS;
@@ -48,10 +49,10 @@ export function Find({ box, close, ask, to, drawn }: { box: RefObject<HTMLElemen
   const step = (by: number) => { if (!many) return; const next = (at + by + many) % many; setAt(next); if (ask) to!(far[next]); };
   return (
     <div className="find-in" role="search">
-      <input autoFocus ref={field} value={q} placeholder="Find" aria-label="Find in this" onChange={(e) => setQ(e.target.value)}
+      <input autoFocus ref={field} value={q} placeholder={tr("Find")} aria-label={tr("Find in this")} onChange={(e) => setQ(e.target.value)}
         onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); close(); } if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); step(e.shiftKey ? -1 : 1); } }} />
-      <span role="status">{word.length < 2 ? "" : many ? `${at + 1} of ${many}` : "Not here"}</span>
-      <button className="quiet icon" aria-label="Close the field" onClick={close}><svg width="10" height="10" viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" strokeWidth="1.5" /></svg></button>
+      <span role="status">{word.length < 2 ? "" : many ? tr("{0} of {1}", at + 1, many) : tr("Not here")}</span>
+      <button className="quiet icon" aria-label={tr("Close the field")} onClick={close}><svg width="10" height="10" viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" strokeWidth="1.5" /></svg></button>
     </div>
   );
 }

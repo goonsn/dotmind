@@ -5,6 +5,7 @@ import { PHONE } from "./device.ts";
 import { calm } from "./flight.ts";
 import { ease, goes, usePull } from "./pull.ts";
 import { get, go, num, useApp } from "./store.ts";
+import { tr } from "../../shared/lang.ts";
 
 /** Whoever steps on quickly gets the picture turned once, when it has stopped. */
 export const steps = { last: 0, /** The entry it came to last. */ to: 0, way: 0 as -1 | 0 | 1, wait: () => (performance.now() - steps.last < 150 ? 150 : 0) };
@@ -70,7 +71,7 @@ export function useBeside(id: number, inTalk: boolean, on: boolean, box: RefObje
 }
 
 const Arrow = ({ way, go, off }: { way: 1 | -1; go: () => void; off: boolean }) => (
-  <button className="quiet icon" aria-label={way > 0 ? "Next entry" : "Previous entry"} title={PHONE ? undefined : way > 0 ? "Next entry, the right arrow key" : "Previous entry, the left arrow key"} aria-disabled={off} onClick={off ? undefined : go}>
+  <button className="quiet icon" aria-label={way > 0 ? tr("Next entry") : tr("Previous entry")} title={PHONE ? undefined : way > 0 ? tr("Next entry, the right arrow key") : tr("Previous entry, the left arrow key")} aria-disabled={off} onClick={off ? undefined : go}>
     <svg width="8" height="13" viewBox="0 0 8 13" fill="none" stroke="currentColor" strokeWidth="1.5"><path d={way > 0 ? "M1 1l5.5 5.5L1 12" : "M7 1L1.5 6.5 7 12"} /></svg>
   </button>
 );
@@ -81,7 +82,7 @@ export function Beside({ trail, step }: { trail: Trail | null; step: (way: 1 | -
   return (
     <span className="beside">
       <Arrow way={-1} off={trail.at < 1} go={() => step(-1)} />
-      {!PHONE && <small style={{ minWidth: `${of.length * 2 + 2}ch` }}>{num(trail.at + 1)} of {of}</small>}
+      {!PHONE && <small style={{ minWidth: `${of.length * 2 + 2}ch` }}>{tr("{0} of {1}", num(trail.at + 1), of)}</small>}
       <Arrow way={1} off={trail.at > trail.ids.length - 2} go={() => step(1)} />
     </span>
   );

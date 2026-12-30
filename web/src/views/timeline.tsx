@@ -6,6 +6,7 @@ import { PeriodStrip } from "../strip.tsx";
 import { readTalk } from "../talk.tsx";
 import { Dot, sourceOf, whoOf, Together } from "../ui.tsx";
 import { bare } from "../words.tsx";
+import { place, tr } from "../../../shared/lang.ts";
 
 /** What is on the page: everything the filter leaves in, from the newest down to the last one here. `size` is how long each was when it was read. */
 interface Got { list: Entry[]; size: Map<number, number> }
@@ -22,8 +23,8 @@ export function Timeline() {
     <section className="view timeline">
       <Heading />
       <div className="build">
-        <Together className="seg" aria-label="Whose words">
-          {([[undefined, "All words"], ["me", "Yours"], ["ai", "AI"], ["other", "Other people"]] as [Speaker | undefined, string][]).map(([s, n]) => <button key={n} aria-pressed={filter.speaker === s} onClick={() => say(s)}>{n}</button>)}
+        <Together className="seg" aria-label={tr("Whose words")}>
+          {([[undefined, tr("All words")], ["me", tr("Yours")], ["ai", tr("AI")], ["other", tr("Other people")]] as [Speaker | undefined, string][]).map(([s, n]) => <button key={n} aria-pressed={filter.speaker === s} onClick={() => say(s)}>{n}</button>)}
         </Together>
       </div>
       <PeriodStrip />
@@ -129,10 +130,10 @@ function Days({ id }: { id: string }) {
   const none = got && own.current && !got.list.length;
   return (
     <div className="days" ref={top} onScroll={() => { y.current = top.current!.scrollTop; if (news && y.current < 40 && got?.list[0]?.id === all.ids[0]) setNews(0); }}>
-      {news > 0 && <div className="news"><button className="line" onClick={() => { setNews(0); y.current = 0; own.current = false; setAgain((n) => n + 1); top.current!.scrollTo(0, 0); }}>{num(news)} new</button></div>}
-      {wrong && !got?.list.length ? <p className="center soft"><span>Couldn't open the timeline. <button className="link" onClick={() => setAgain((n) => n + 1)}>Try again</button></span></p>
-        : none && (brain!.ids.length || isFiltered(filter) ? <p className="center soft"><span>Nothing matches. <button className="link" onClick={() => filterBy({})}>Clear the filter</button></span></p>
-          : <p className="center soft"><span>Nothing in here yet. <button className="link" onClick={() => go({ screen: "bring-in" })}>Add something</button></span></p>)}
+      {news > 0 && <div className="news"><button className="line" onClick={() => { setNews(0); y.current = 0; own.current = false; setAgain((n) => n + 1); top.current!.scrollTo(0, 0); }}>{tr("{0} new", num(news))}</button></div>}
+      {wrong && !got?.list.length ? <p className="center soft"><span>{tr("Couldn't open the timeline.")}{" "}<button className="link" onClick={() => setAgain((n) => n + 1)}>{tr("Try again")}</button></span></p>
+        : none && (brain!.ids.length || isFiltered(filter) ? <p className="center soft"><span>{tr("Nothing matches.")}{" "}<button className="link" onClick={() => filterBy({})}>{tr("Clear the filter")}</button></span></p>
+          : <p className="center soft"><span>{tr("Nothing in here yet.")}{" "}<button className="link" onClick={() => go({ screen: "bring-in" })}>{tr("Add something")}</button></span></p>)}
       {days.map((d, i) => <Day key={d.t} {...d} year={!i || new Date(days[i - 1].t).getFullYear() !== new Date(d.t).getFullYear()} on={d.groups.some((g) => g.some((e) => e.id === entry)) ? entry : undefined} folders={folders} look={look} />)}
       <div ref={end} />
     </div>
@@ -146,14 +147,14 @@ const Day = memo(function Day({ t, groups, year, on }: DayProps) {
   const said = (e: Entry) => <button key={e.id} data-id={e.id} className={`said ${e.speaker} ${on === e.id ? "on" : ""}`} onClick={() => open(e.id)}><span className="meta"><b>{whoOf(e)}</b><time>{clock(e.ts)}</time></span><span className="body" dir="auto">{bare(e.text)}</span></button>;
   return (
     <div className="day">
-      <h2><b>{date.toLocaleDateString("en-GB", { day: "numeric", month: "short" })}</b><span>{date.toLocaleDateString("en-GB", { weekday: "short" })}{year ? `, ${date.getFullYear()}` : ""}</span></h2>
+      <h2><b>{date.toLocaleDateString(place("en-GB"), { day: "numeric", month: "short" })}</b><span>{date.toLocaleDateString(place("en-GB"), { weekday: "short" })}{year ? `, ${date.getFullYear()}` : ""}</span></h2>
       <div>
         {groups.map((g) => {
           const f = folderOf(g[0].folderId), l = [...g].reverse(), more = l.length > 8 ? l.length - 6 : 0;
           return (
             <article key={g[0].id}>
-              <header><Dot color={tintOf(g[0].folderId)} />{g[0].threadId ? <button className="link" title="Read the whole conversation" onClick={() => readTalk(l[0].id)}><b dir="auto">{g[0].threadTitle || "Conversation"}</b></button> : <b>{f?.name || "Unsorted"}</b>}<span>{g[0].threadId ? `${f?.name ?? "Unsorted"}, ` : ""}{sourceOf(g[0])}</span></header>
-              {more ? <>{l.slice(0, 3).map(said)}<button className="line rest" onClick={() => readTalk(l[3].id)}>{num(more)} more</button>{l.slice(-3).map(said)}</> : l.map(said)}
+              <header><Dot color={tintOf(g[0].folderId)} />{g[0].threadId ? <button className="link" title={tr("Read the whole conversation")} onClick={() => readTalk(l[0].id)}><b dir="auto">{g[0].threadTitle || tr("Conversation")}</b></button> : <b>{f?.name || tr("Unsorted")}</b>}<span>{g[0].threadId ? `${f?.name ?? tr("Unsorted")}, ` : ""}{sourceOf(g[0])}</span></header>
+              {more ? <>{l.slice(0, 3).map(said)}<button className="line rest" onClick={() => readTalk(l[3].id)}>{tr("{0} more", num(more))}</button>{l.slice(-3).map(said)}</> : l.map(said)}
             </article>
           );
         })}

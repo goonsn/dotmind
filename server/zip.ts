@@ -1,4 +1,5 @@
 import { inflateSync } from "fflate";
+import { key, tr } from "../shared/lang.ts";
 
 /** Where a zip's bytes come from: a piece of memory, or a file that is only read where it is needed. */
 export interface Source { size: number; read(at: number, n: number): Uint8Array }
@@ -9,10 +10,10 @@ export interface Packed { name: string; size: number; /** When it was last chang
 const DOS = "ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜø£Ø×ƒáíóúñÑªº¿®¬½¼¡«»░▒▓│┤ÁÂÀ©╣║╗╝¢¥┐└┴┬├─┼ãÃ╚╔╩╦╠═╬¤ðÐÊËÈıÍÎÏ┘┌█▄¦Ì▀ÓßÔÒõÕµþÞÚÛÙýÝ¯´\u00ad±‗¾¶§÷¸°¨·¹³²■\u00a0", strict = new TextDecoder("utf-8", { fatal: true });
 const nameFrom = (b: Uint8Array) => { try { return strict.decode(b); } catch { return [...b].map((c) => (c < 128 ? String.fromCharCode(c) : DOS[c - 128])).join(""); } };
 
-const BROKEN = "is broken or did not finish downloading. Download it again.";
+const BROKEN = key("is broken or did not finish downloading. Download it again.");
 /** The list at a zip's end, however long it is. Each file is only unpacked once it is opened. */
 export function listZip(src: Source): Packed[] {
-  const bad = (): never => { throw new Error(BROKEN); };
+  const bad = (): never => { throw new Error(tr(BROKEN)); };
   const view = (at: number, n: number) => { if (at < 0 || n < 0 || at + n > src.size) bad(); const b = src.read(at, n); return new DataView(b.buffer, b.byteOffset, b.byteLength); };
   const n = Math.min(src.size, 65_557), tail = n >= 22 ? view(src.size - n, n) : bad();
   let e = n - 22;
@@ -46,7 +47,7 @@ export function listZip(src: Source): Packed[] {
         if (from + packed > src.size) bad();
         const b = src.read(from, packed);
         if (!way) return b;
-        if (way !== 8) throw new Error("is packed in a way Mindspeck can't open. Make the zip again.");
+        if (way !== 8) throw new Error(tr("is packed in a way Mindspeck can't open. Make the zip again."));
         try { return inflateSync(b, { out: new Uint8Array(whole) }); } catch { return bad(); }
       },
     });

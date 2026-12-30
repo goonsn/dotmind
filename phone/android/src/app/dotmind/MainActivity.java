@@ -79,6 +79,8 @@ public final class MainActivity extends Activity {
     private long endedAt;
     /** What went missing because Android ended the app in between. */
     private String missed = "";
+    /** Said when the page can't say anything any more. The page gives it in the person's own language. */
+    private volatile String tired = "This phone ran out of memory. Your notes are safe. Tap to open them again.";
     /** What other apps handed over and the page has not seen yet, and where the files in it are. */
     private JSONArray handed = new JSONArray();
     private final List<Uri> shared = new CopyOnWriteArrayList<>();
@@ -173,7 +175,7 @@ public final class MainActivity extends Activity {
     /** The page ended three times in a few minutes. Better to say so than to try for ever. */
     private void tired() {
         android.widget.Button b = new android.widget.Button(this);
-        b.setText("This phone ran out of memory. Your notes are safe. Tap to open them again.");
+        b.setText(tired);
         b.setAllCaps(false);
         b.setTextColor(Color.WHITE);
         b.setTextSize(17);
@@ -286,6 +288,8 @@ public final class MainActivity extends Activity {
         /** One sentence about what went missing, once. */
         @JavascriptInterface
         public String missed() { String m = missed; missed = ""; return m; }
+        @JavascriptInterface
+        public void tired(String text) { tired = text; }
 
         /** What other apps handed over, once. */
         @JavascriptInterface

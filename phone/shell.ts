@@ -1,6 +1,8 @@
 /** Starts before the window. What the window asks the server for, it gets from the phone itself. */
+import "./words.ts";
 import { type Handed, readHanded } from "../shared/handed.ts";
 import { type Latest, type UpdateState, newer, readLatest } from "../shared/release.ts";
+import { key, lang, tr } from "../shared/lang.ts";
 
 interface Droid {
   about(): string; tint(color: string, dark: boolean): void;
@@ -15,6 +17,8 @@ interface Droid {
   missed?(): string;
   /** What other apps shared since the last time this was asked. */
   handed?(): string;
+  /** What stands there when the page ended again and again, and can't say it itself. */
+  tired?(text: string): void;
   /** Keeps the screen on. */
   stay?(on: boolean): void;
   /** Asks where a file should go, and writes it there. */
@@ -33,10 +37,16 @@ declare global { interface Window { Droid: Droid; dotmindPhone?: Phone } }
 /** What the next start should do: "look" reads the notes through, because part of them is damaged, and "empty" begins with nothing. */
 const wish = localStorage.getItem("dotmind.start") ?? "";
 if (wish === "empty") localStorage.removeItem("dotmind.start");
-const worker = new Worker(`/worker.js?${[wish, localStorage.getItem("dotmind.behind") ?? ""].filter(Boolean).join("&")}`, { type: "module" }), waiting = new Map<number, (m: any) => void>(), ears = new Set<Ear>();
+const worker = new Worker(`/worker.js?${[wish, localStorage.getItem("dotmind.behind") ?? "", lang === "en" ? "" : `lang=${lang}`].filter(Boolean).join("&")}`, { type: "module" }), waiting = new Map<number, (m: any) => void>(), ears = new Set<Ear>();
 let n = 0, broken = "";
 
-const hears = (id: number, ok: boolean, value: string) => worker.postMessage(ok ? { native: id, value } : { native: id, error: value });
+/** What Android's side says, in English. It is said here in the language of the window. */
+const NATIVE: string[] = [key("The update list is too long."), key("The new version is not the file it should be, so it was not installed."), key("The new version could not be downloaded."), key("There is not enough room on this phone for the new version."), key("Android did not install the new version. You can try again."), key("The download stopped. Check your internet and try again."), key("The new version did not install."), key("This phone does not let Mindspeck install the new version."),
+  key("That did not work."), key("The copy could not be kept."), key("The older copy could not be taken away."), key("This phone has no app for saving files."), key("Nothing can be saved there."), key("An older file is still in there. Save it under another name."), key("That address is not in the home network."), key("Too big."),
+  key("The file was not saved, because the phone closed Mindspeck in between. Please save it again."), key("That file didn't come in, because the phone closed Mindspeck in between. Please choose it again.")];
+const native = (text: string) => (NATIVE.includes(text) ? tr(text) : text);
+if (lang !== "en") window.Droid.tired?.(tr("This phone ran out of memory. Your notes are safe. Tap to open them again."));
+const hears = (id: number, ok: boolean, value: string) => worker.postMessage(ok ? { native: id, value } : { native: id, error: native(value) });
 const light = (c: string) => { const [r, g, b] = c.match(/[0-9a-f]{2}/gi)?.map((x) => parseInt(x, 16)) ?? [0, 0, 0]; return r * 0.3 + g * 0.6 + b * 0.1 > 140; };
 
 // ---- new versions ----
@@ -57,11 +67,11 @@ function fresh(what: string, value: string) {
       const l = readLatest(value, "apk");
       if (newer(l.version, version)) { found = l; say({ now: "found", to: l.version, news: l.news }); } else if (asked) say({ now: "newest" });
     } catch (e) { if (asked) say({ now: "failed", to: undefined, why: (e as Error).message }); }
-  } else if (what === "nolist") { if (asked) say({ now: "failed", to: undefined, why: "Could not look for updates. Check your internet and try again." }); }
+  } else if (what === "nolist") { if (asked) say({ now: "failed", to: undefined, why: tr("Could not look for updates. Check your internet and try again.") }); }
   else if (what === "part") say({ now: "fetching", part: +value });
   else if (what === "ready") say({ now: "starting" });
   else if (what === "stopped") say({ now: "found" });
-  else if (what === "failed") say({ now: "failed", why: value });
+  else if (what === "failed") say({ now: "failed", why: native(value) });
 }
 // Said once, the first time a new version runs.
 const before = localStorage.getItem("dotmind.version");
@@ -119,7 +129,7 @@ worker.onmessage = ({ data: m }) => {
     for (const e of ears) e.hear(m.event, m.data);
   }
   else if (m.broken) { broken = m.broken; for (const w of waiting.values()) w({ error: "stopped" }); waiting.clear(); if (m.how === "stale" && mend()) { if (wish) localStorage.setItem("dotmind.start", wish); } else fallen(m.how); }
-  else if (m.slow) note("Still opening your notes. This can take a minute.");
+  else if (m.slow) note(tr("Still opening your notes. This can take a minute."));
   else if (m.ready) { note(""); localStorage.removeItem("dotmind.start"); }
   else if (m.hurt) { localStorage.setItem("dotmind.start", "look"); if (!m.quiet) mend(); }
   else if ("behind" in m && !("kept" in m)) localStorage.setItem("dotmind.behind", "behind");
@@ -130,7 +140,7 @@ worker.onmessage = ({ data: m }) => {
   } else if ("handed" in m) handed?.(m);
   else if (m.id) { waiting.get(m.id)?.(m); waiting.delete(m.id); }
 };
-worker.onerror = (e) => { broken ||= e.message || "The app could not start."; fallen(); };
+worker.onerror = (e) => { broken ||= e.message || tr("The app could not start."); fallen(); };
 
 /** Those who wait for the second copy. */
 const keeping: (() => void)[] = [];
@@ -153,25 +163,25 @@ const note = (text: string) => shown(() => {
 
 /** What helps depends on what happened. */
 const HELP: Record<string, string> = {
-  held: "Your notes are still open in another window. They are safe.",
-  stale: "Your notes could not be opened just now. Nothing was changed.",
-  copy: "Your notes could not be read just now. They are still on this phone, and nothing was changed.",
-  broken: "Your notes on this phone are damaged, and the second copy did not open either. If you connected a computer, everything this phone sent is still there.",
-  full: "This phone is full, so your notes can't be opened. Make some room, then try again.",
-  "": "Your notes could not be opened on this phone. Update “Android System WebView” and Chrome in the Play Store, then try again.",
+  held: key("Your notes are still open in another window. They are safe."),
+  stale: key("Your notes could not be opened just now. Nothing was changed."),
+  copy: key("Your notes could not be read just now. They are still on this phone, and nothing was changed."),
+  broken: key("Your notes on this phone are damaged, and the second copy did not open either. If you connected a computer, everything this phone sent is still there."),
+  full: key("This phone is full, so your notes can't be opened. Make some room, then try again."),
+  "": key("Your notes could not be opened on this phone. Update “Android System WebView” and Chrome in the Play Store, then try again."),
 };
 function fallen(how = "") {
   shown(() => {
     note("");
     const p = document.createElement("div"), again = () => location.reload();
     p.style.cssText = "position:fixed;inset:0;z-index:99;background:#000;color:#fff;font:17px/1.5 sans-serif;padding:72px 28px;user-select:text;overflow:auto";
-    const text = document.createElement("p"), why = document.createElement("p"); text.style.margin = "0 0 28px"; text.textContent = HELP[how] ?? HELP[""];
+    const text = document.createElement("p"), why = document.createElement("p"); text.style.margin = "0 0 28px"; text.textContent = tr(HELP[how] ?? HELP[""]);
     const button = (label: string, main: boolean, run: (b: HTMLButtonElement) => void) => { const b = document.createElement("button"); b.style.cssText = `display:block;width:100%;max-width:320px;height:48px;margin:0 0 12px;border:1px solid #fff;border-radius:0;padding:0 16px;text-align:center;font:600 16px sans-serif;${main ? "background:#fff;color:#000" : "background:#000;color:#fff"}`; b.textContent = label; b.onclick = () => run(b); return b; };
-    p.append(text, button("Try again", true, again));
+    p.append(text, button(tr("Try again"), true, again));
     if (how === "broken") {
-      p.append(button("Keep the damaged file", false, (b) => { b.disabled = true; handed = (m) => { b.disabled = false; b.textContent = m.handed === "saved" ? "Kept" : m.why ?? "Keep the damaged file"; }; worker.postMessage({ hand: true }); }));
+      p.append(button(tr("Keep the damaged file"), false, (b) => { b.disabled = true; handed = (m) => { b.disabled = false; b.textContent = m.handed === "saved" ? tr("Kept") : m.why ?? tr("Keep the damaged file"); }; worker.postMessage({ hand: true }); }));
       let sure = false;
-      p.append(button("Start with nothing", false, (b) => { if (!sure) { sure = true; b.textContent = "Tap again to start with nothing"; return; } localStorage.setItem("dotmind.start", "empty"); again(); }));
+      p.append(button(tr("Start with nothing"), false, (b) => { if (!sure) { sure = true; b.textContent = tr("Tap again to start with nothing"); return; } localStorage.setItem("dotmind.start", "empty"); again(); }));
     }
     why.style.cssText = "margin-top:20px;font-size:13px;color:#aaa;overflow-wrap:anywhere"; why.textContent = broken; if (!HELP[how] || !how) p.append(why);
     document.body.append(p);
@@ -187,7 +197,7 @@ window.fetch = async (what: RequestInfo | URL, init?: RequestInit) => {
   const at = url.pathname, id = ++n;
   let body: any = {};
   // Looked at before it is read: a very large file would end the page.
-  if (at === "/api/file" && init?.body instanceof Blob && init.body.size > (/\.(mindspeck|dotmind)$/i.test(url.searchParams.get("name") ?? "") ? MOST_PACK : MOST)) return Response.json({ error: `${url.searchParams.get("name")} is too big for the phone. Bring it in on your computer, and it comes here once the two are connected.` }, { status: 400 });
+  if (at === "/api/file" && init?.body instanceof Blob && init.body.size > (/\.(mindspeck|dotmind)$/i.test(url.searchParams.get("name") ?? "") ? MOST_PACK : MOST)) return Response.json({ error: tr("{0} is too big for the phone. Bring it in on your computer, and it comes here once the two are connected.", url.searchParams.get("name")) }, { status: 400 });
   if (at === "/api/file" || at === "/api/picture") body = { name: url.searchParams.get("name"), ts: +(url.searchParams.get("ts") ?? Date.now()), pass: decodeURIComponent(new Headers(init?.headers).get("x-pass") ?? ""), bytes: new Uint8Array(await new Response(init?.body).arrayBuffer()) };
   else if (typeof init?.body === "string") body = JSON.parse(init.body);
   else if (url.search) body = Object.fromEntries(url.searchParams);
@@ -218,5 +228,5 @@ setInterval(() => {
   if (++minutes >= 10 && Date.now() - lately > 5000) { minutes = 0; worker.postMessage({ save: true }); }
 }, 60_000);
 setTimeout(() => worker.postMessage({ tick: true }), 1200);
-setTimeout(() => { const summary = window.Droid.missed?.(); if (summary) for (const e of ears) e.hear("change", { by: "You", undone: true, summary }); }, 4000);
+setTimeout(() => { const summary = native(window.Droid.missed?.() ?? ""); if (summary) for (const e of ears) e.hear("change", { by: "You", undone: true, summary }); }, 4000);
 export {};

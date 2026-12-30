@@ -3,6 +3,7 @@ import type { Entry } from "../shared/types.ts";
 import { firstSentence } from "./actions.ts";
 import { scrub } from "./scrub.ts";
 import type { Store } from "./store.ts";
+import { place, tr } from "../shared/lang.ts";
 
 /** One thing you said, and the entry or note it stands in. */
 export interface Said { id?: number; note?: number; ts: number; text: string; folderId: number | null }
@@ -20,7 +21,7 @@ export interface Pickup {
 }
 
 const READS = 400, DAY = 86_400_000;
-const date = (t: number) => new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+const date = (t: number) => new Date(t).toLocaleDateString(place("en-GB"), { day: "numeric", month: "long", year: "numeric" });
 const words = (t: string) => t.match(/[\p{L}\p{N}][\p{L}\p{N}'’]*/gu) ?? [];
 const flat = (t: string) => t.replace(/\s+/g, " ").trim();
 
@@ -110,13 +111,13 @@ export function lately(store: Store): number | null {
 
 export function pickup(store: Store, at: { folder?: number; thread?: number }, now = Date.now()): Pickup {
   const talk = at.thread ? store.threadRow(at.thread) : null, folder = talk ? talk.folder_id as number | null : at.folder ?? null, project = store.folders().find((f) => f.id === folder);
-  if (talk ? !talk.mine : !project) throw new Error("That project is gone.");
+  if (talk ? !talk.mine : !project) throw new Error(tr("That project is gone."));
   const here = talk ? "e.thread_id = ?" : "e.folder_id = ?", key = talk ? at.thread! : folder!;
   const mine = store.entries(ids(store, `${here} AND ${MINE} AND e.kind <> 'file'`, READS, key)), last = lastReal(mine);
   // What stands next in the conversation, also when it is hidden. Something hidden in between means nobody can say what was answered.
   const next = (e: { threadId: number | null; ts: number; id: number }) => (e.threadId ? store.get("SELECT id, speaker FROM entries WHERE thread_id = ? AND (ts > ? OR (ts = ? AND id > ?)) ORDER BY ts, id LIMIT 1", e.threadId, e.ts, e.ts, e.id) : undefined);
   const after = last && next(last), answer = after?.speaker === "ai" ? store.entry(after.id) : null;
-  const name = scrub(talk ? flat(talk.title ?? "") || "this conversation" : project!.name).text;
+  const name = scrub(talk ? flat(talk.title ?? "") || tr("this conversation") : project!.name).text;
 
   // The same words are said once, and not again when they already stand on top.
   const news = (list: Said[]) => { const once = new Set(last && last.text.length <= 400 ? [like(last.text)] : []); return list.filter((l) => (l.id !== last?.id || last!.text.length > 400) && !once.has(like(l.text)) && once.add(like(l.text))).slice(0, 3); };
@@ -151,15 +152,15 @@ export function pickup(store: Store, at: { folder?: number; thread?: number }, n
   function forChat(): string {
     // A key is taken out of the whole words, before a cut could leave half of it.
     const clean = (t: string, max: number) => { const s = scrub(t.trim()).text; return s.length > max ? `${cutAt(s, max - 2).replace(/…$/, "").trimEnd()} …` : s; };
-    let out = `Here is where I was with ${name}.`;
+    let out = tr("Here is where I was with {0}.", name);
     const add = (t: string) => { if (out.length + t.length > 3900) return false; out += t; return true; };
-    if (last) add(`\n\nI last wrote, on ${date(last.ts)}${inSource(last.source)}:\n${clean(last.text, 1900)}`);
-    if (answer) add(`\n\nThe answer, on ${date(answer.ts)}:\n${clean(answer.text, 1200)}`);
+    if (last) add(`\n\n${tr("I last wrote, on {0}{1}:", date(last.ts), inSource(last.source))}\n${clean(last.text, 1900)}`);
+    if (answer) add(`\n\n${tr("The answer, on {0}:", date(answer.ts))}\n${clean(answer.text, 1200)}`);
     const list = (head: string, some: string[]) => { let begun = false; for (const s of some) if (add(`${begun ? "" : `\n\n${head}`}\n${s}`)) begun = true; else break; };
-    list("Settled:", done.map((l) => `- ${clean(l.text, 240)} (${date(l.ts)})`));
-    list("Still open:", still.map((l) => `- ${clean(l.text, 240)} (${date(l.ts)})`));
+    list(tr("Settled:"), done.map((l) => `- ${clean(l.text, 240)} (${date(l.ts)})`));
+    list(tr("Still open:"), still.map((l) => `- ${clean(l.text, 240)} (${date(l.ts)})`));
     const [n] = notes, some = n ? store.open(store.note(n.id)!.lines).filter((l) => l.text.trim() && !/^#\s/.test(l.text)).slice(0, 8) : [];
-    if (some.length) list(`From the note “${clean(n.title, 160)}”:`, some.map((l) => clean(l.text, 400)));
+    if (some.length) list(tr("From the note “{0}”:", clean(n.title, 160)), some.map((l) => clean(l.text, 400)));
     return scrub(out).text.slice(0, 4000);
   }
 }

@@ -1,4 +1,5 @@
 /** Which organ each project lives in, by the project's number. In the whole body the heart stays the same project for good. */
+import { tr } from "./lang.ts";
 export type Homes = Record<string, string>;
 interface Sized { id: number; count: number }
 /** The organs, by the part of the body they are. The largest project gets the first one. */
@@ -22,7 +23,7 @@ export function settled(was: Homes, folders: Sized[], merged: (id: number) => bo
   // Whoever has come back goes first, before the one who stood in.
   for (const [id, had] of Object.entries(was ?? {}).map(([id, o]) => [id, String(o)]).sort((a, b) => +back(b[1]) - +back(a[1]))) {
     const organ = had.replace(/^was /, ""); if (!ORGANS.includes(organ)) continue;
-    if (!there.has(id)) { if (merged(+id)) out[id] = `was ${organ}`; } else if (!taken.has(organ)) { out[id] = organ; taken.add(organ); }
+    if (!there.has(id)) { if (merged(+id)) out[id] = tr("was {0}", organ); } else if (!taken.has(organ)) { out[id] = organ; taken.add(organ); }
   }
   const next = folders.filter((f) => f.id > 0 && f.count >= ENOUGH && !out[f.id]).sort(bySize);
   for (const organ of ORGANS) if (!taken.has(organ) && next.length) out[next.shift()!.id] = organ;

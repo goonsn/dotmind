@@ -1,4 +1,5 @@
 import type { Speaker } from "../shared/types.ts";
+import { tr } from "../shared/lang.ts";
 
 /**
  * Gemini chats as Google Takeout hands them over: a list of what was asked and answered, under
@@ -89,7 +90,7 @@ export function fromHtml(page: string, lost = { n: 0 }): Asked[] {
     return [{ ts: moment(words(lines[at])), asked: words(lines.slice(0, at).join("<br>").replace(/\n/g, "<br>")), answer: words(lines.slice(at + 1).join("<br>")) }];
   });
   lost.n += unread;
-  if (!all.length && unread) throw new Error("Mindspeck can't read the dates in this file. Make the export once more and pick JSON instead of HTML under “Multiple formats”.");
+  if (!all.length && unread) throw Object.assign(new Error(tr("Mindspeck can't read the dates in this file. Make the export once more and pick JSON instead of HTML under “Multiple formats”.")), { undated: true });
   return tidy(all);
 }
 

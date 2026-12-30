@@ -1,4 +1,5 @@
 /** The brain as a cloud of dots: two folded hemispheres and a cerebellum, made from BodyParts3D like the shapes in scans.ts. */
+import { tr } from "../../../shared/lang.ts";
 
 export function random(seed: number) {
   return () => {
@@ -60,7 +61,7 @@ const cache = new Map<string, Cloud>();
 export function brainCloud(n: number): Cloud {
   const id = String(n), hit = cache.get(id);
   if (hit) return hit;
-  if (!folds) throw new Error("The brain isn't here yet");
+  if (!folds) throw new Error(tr("The brain isn't here yet"));
   const from = folds, rnd = random(77);
   const pos = new Float32Array(n * 3);
   const shade = new Float32Array(n);

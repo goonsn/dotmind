@@ -1,4 +1,5 @@
 import type { Word } from "./brain/scene.ts";
+import { place, tr } from "../../shared/lang.ts";
 
 /** What a picture is drawn with. `as` gives a colour of the window as it is in a picture on another page. */
 export interface Theme { ink: string; bg: string; font: string; as?: (color: string) => string }
@@ -54,13 +55,13 @@ export function margins({ w, h }: { w: number; h: number }, line: boolean) {
   return { l: m, r: m, t: m + (line ? 12 : 0), b: m + (line ? 30 : 0) };
 }
 
-const long = (t: number) => new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+const long = (t: number) => new Date(t).toLocaleDateString(place("en-GB"), { day: "numeric", month: "long", year: "numeric" });
 /** How much there is and from when to when. One day says no more than how much. */
 export function summary(ts: number[]) {
   if (!ts.length) return "";
   let lo = Infinity, hi = -Infinity;
   for (const t of ts) { if (t < lo) lo = t; if (t > hi) hi = t; }
-  const n = `${ts.length.toLocaleString("en")} ${ts.length === 1 ? "thought" : "thoughts"}`, a = long(lo), b = long(hi);
-  return a === b ? n : `${n}. ${a} to ${b}.`;
+  const n = `${ts.length.toLocaleString(place("en"))} ${ts.length === 1 ? tr("thought") : tr("thoughts")}`, a = long(lo), b = long(hi);
+  return a === b ? n : tr("{0}. {1} to {2}.", n, a, b);
 }
 export const pictureName = (now = Date.now()) => `My brain, ${long(now)}.png`;

@@ -8,6 +8,7 @@ import { sounds } from "./sounds.ts";
 import { api, folderOf, get, go, num, run, set, tintOf, toast, useApp } from "./store.ts";
 import { Square } from "./square.tsx";
 import { Dot } from "./ui.tsx";
+import { tr } from "../../shared/lang.ts";
 
 export type Loose = Ends & { total: number };
 const args = (e: End) => ({ id: e.note ? `n${e.note}` : `e${e.id}`, ...(e.line && { line: e.line }) });
@@ -66,10 +67,10 @@ const show = (e: End) => { if (PHONE ? e.note : innerWidth <= 1080) set({ chatOp
 async function put(e: End, state: "later" | "no" | "again") {
   const back = () => void put(e, "again");
   if (!await run("loose_end", { ...args(e), state })) return;
-  if (state !== "again") toast(state === "later" ? "Gone for a week" : "It will not come back", back);
+  if (state !== "again") toast(state === "later" ? tr("Gone for a week") : tr("It will not come back"), back);
   await reload();
 }
-const Meta = ({ e }: { e: End }) => { const f = folderOf(e.folderId); return <small><Dot color={f ? tintOf(e.folderId) : -1} /><span dir="auto">{f?.name ?? "Unsorted"}</span><em>, {when(e.ts, Date.now()).replace(/^on /, "").replace(/ at .*/, "")}</em></small>; };
+const Meta = ({ e }: { e: End }) => { const f = folderOf(e.folderId); return <small><Dot color={f ? tintOf(e.folderId) : -1} /><span dir="auto">{f?.name ?? tr("Unsorted")}</span><em>, {when(e.ts, Date.now()).replace(/^on /, "").replace(/ at .*/, "")}</em></small>; };
 
 function Row({ held: { e, open, done }, mark }: { held: Held; mark: (key: string, on: boolean) => void }) {
   const [out, setOut] = useState(false), row = useRef<HTMLDivElement>(null);
@@ -93,13 +94,13 @@ function Row({ held: { e, open, done }, mark }: { held: Held; mark: (key: string
   useEffect(() => { if (!open) setOut(false); }, [open]);
   return (
     <div className="drops" data-open={open} data-done={done} inert={!open}><div className="end-box">
-      {PHONE && <><i className="end-way">Done</i><i className="end-way later">Later</i></>}
+      {PHONE && <><i className="end-way">{tr("Done")}</i><i className="end-way later">{tr("Later")}</i></>}
       <div className="end" ref={row}>
-        <Square on={done} label={`Finish: ${e.text}`} act={() => void finish()} />
+        <Square on={done} label={tr("Finish: {0}", e.text)} act={() => void finish()} />
         <button className="what" aria-expanded={PHONE ? out : undefined} onClick={() => (PHONE ? setOut(!out) : show(e))}><span className="t" dir="auto"><span>{e.text}</span></span><Meta e={e} /></button>
-        {!PHONE && <span className="end-does"><button onClick={() => void put(e, "later")}>Later</button><button onClick={() => void put(e, "no")}>Not a loose end</button></span>}
+        {!PHONE && <span className="end-does"><button onClick={() => void put(e, "later")}>{tr("Later")}</button><button onClick={() => void put(e, "no")}>{tr("Not a loose end")}</button></span>}
       </div>
-      {PHONE && <div className="drops" data-open={out} inert={!out}><div><div className="end-acts"><button className="line" onClick={() => void finish()}>Done</button><button className="line" onClick={() => void put(e, "later")}>Later</button><button className="line" onClick={() => show(e)}>Open</button><button className="line" onClick={() => void put(e, "no")}>Not a loose end</button></div></div></div>}
+      {PHONE && <div className="drops" data-open={out} inert={!out}><div><div className="end-acts"><button className="line" onClick={() => void finish()}>{tr("Done")}</button><button className="line" onClick={() => void put(e, "later")}>{tr("Later")}</button><button className="line" onClick={() => show(e)}>{tr("Open")}</button><button className="line" onClick={() => void put(e, "no")}>{tr("Not a loose end")}</button></div></div></div>}
     </div></div>
   );
 }
@@ -109,7 +110,7 @@ function Ask({ held: { e, open } }: { held: Held }) {
     <div className="drops" data-open={open} inert={!open}><div>
       <div className="end meant">
         <button className="what" onClick={() => show(e)}><span className="t" dir="auto"><span>{e.text}</span></span><Meta e={e} /></button>
-        <span className="end-does"><button onClick={() => void keep()}>Keep</button><button onClick={() => void put(e, "no")}>No</button></span>
+        <span className="end-does"><button onClick={() => void keep()}>{tr("Keep")}</button><button onClick={() => void put(e, "no")}>{tr("No")}</button></span>
       </div>
     </div></div>
   );
@@ -126,13 +127,13 @@ export function LooseEnds({ all, setAll }: { all: boolean; setAll: (on: boolean)
   if (!ends || (!held.length && !asks.length && !empty)) return null;
   return (
     <div className="loose">
-      {(held.length > 0 || empty) && <h4>Loose ends{all && total > 0 && <em>{num(total)}</em>}</h4>}
+      {(held.length > 0 || empty) && <h4>{tr("Loose ends")}{all && total > 0 && <em>{num(total)}</em>}</h4>}
       {held.map((h) => <Row key={h.e.key} held={h} mark={mark} />)}
-      {empty && !held.length && <p className="soft">Nothing left open.</p>}
-      {all && total > ends.open.length && <p className="soft">The {num(ends.open.length)} newest are shown.</p>}
-      {!all && total > 3 && <button className="link" onClick={() => setAll(true)}>All {num(total)}</button>}
+      {empty && !held.length && <p className="soft">{tr("Nothing left open.")}</p>}
+      {all && total > ends.open.length && <p className="soft">{tr("The {0} newest are shown.", num(ends.open.length))}</p>}
+      {!all && total > 3 && <button className="link" onClick={() => setAll(true)}>{tr("All {0}", num(total))}</button>}
       <div className="drops" data-open={asks.some((h) => h.open)}><div>
-        <h4>Did you mean to do {asks.length === 1 ? "this" : "these"}?</h4>
+        <h4>{asks.length === 1 ? tr("Did you mean to do this?") : tr("Did you mean to do these?")}</h4>
         {asks.map((h) => <Ask key={h.e.key} held={h} />)}
       </div></div>
     </div>

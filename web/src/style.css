@@ -202,8 +202,8 @@ input[type="range"]:focus-visible { outline: 2px solid var(--ink2); }
 .set { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 29px; width: 100%; }
 .set > span { white-space: nowrap; }
 .set select { min-height: 26px; padding: 1px 24px 1px 8px; max-width: 164px; font-size: 13px; }
-.set input[type="range"] { width: 92px; margin-left: auto; }
-.set output { width: 38px; text-align: right; font-variant-numeric: tabular-nums; color: var(--ink2); font-size: 12.5px; }
+.set input[type="range"] { flex: 0 1 92px; min-width: 48px; margin-left: auto; }
+.set output { flex: none; width: 38px; text-align: right; font-variant-numeric: tabular-nums; color: var(--ink2); font-size: 12.5px; }
 .set .switch { width: 32px; height: 17px; padding: 2px; }
 .set .switch i { width: 11px; height: 11px; }
 .set .switch[aria-checked="true"] i { transform: translateX(15px); }
@@ -369,6 +369,7 @@ input[type="color"]::-webkit-color-swatch { border: 0; }
 /* What there is to know on opening, over the examples. */
 .msgs { position: relative; overflow-x: hidden; }
 .today { flex: none; }
+.today h3::first-letter { text-transform: uppercase; }
 .today h3 { font-size: 22px; font-weight: 600; line-height: 1.2; letter-spacing: -0.02em; }
 .today > p { margin: 6px 0 14px; font-size: 12px; color: var(--ink2); }
 .today button:not(.another, .loose button, .back-to) { display: flex; align-items: center; justify-content: space-between; gap: 14px; width: 100%; padding: 10px 0; border-top: 1px solid var(--rule); text-align: start; }
@@ -1181,6 +1182,7 @@ a.btn.solid { color: var(--bg); }
 .intro-page > header { margin-bottom: 26px; }
 .intro-page h1 { font-size: 30px; outline: 0; }
 .intro-page header p { color: var(--ink2); margin-top: 8px; max-width: 54ch; font-size: 14.5px; }
+.intro-page > .language { margin-bottom: 14px; } .intro-page > .language select { min-height: 32px; max-width: none; padding-left: 10px; }
 .intro-page > h2 { font-size: 15px; margin: 28px 0 8px; }
 .intro-page > header + h2 { margin-top: 0; }
 .intro-page .sources-list div > b, .intro-page .steps div > b { font-size: 14.5px; }

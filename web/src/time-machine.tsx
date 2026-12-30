@@ -6,11 +6,12 @@ import { count, matcher, playYear, useApp } from "./store.ts";
 import { filterName } from "./stage.tsx";
 import { Together } from "./ui.tsx";
 import { FEW, inside, season, yearOf } from "./year.ts";
+import { place, tr } from "../../shared/lang.ts";
 
 /** Around New Year the year can be watched as a short film. */
 const YourYear = memo(function YourYear() {
   const brain = useApp((a) => a.brain), y = season(Date.now()), of = y ? yearOf(y) : null, enough = useMemo(() => !!of && !!brain && inside(brain, of) >= FEW, [brain, y]);
-  return of && enough ? <button className="line your-year" onClick={() => playYear(of)}>Your {of.label}</button> : null;
+  return of && enough ? <button className="line your-year" onClick={() => playYear(of)}>{tr("Your {0}", of.label)}</button> : null;
 });
 
 /** The weeks at the bottom, and the button that plays them. */
@@ -21,12 +22,12 @@ export function TimeMachine() {
     <>
       {past && (
         <div className="time-bar">
-          <Together className="choices" aria-label="How long it plays">{[15, 30, 60].map((s) => <button key={s} aria-pressed={past.secs === s} onClick={() => pace(s)}>{s} s</button>)}</Together>
-          {!PHONE && <button className="line" onClick={() => void film()}>Save as video</button>}
-          <button className="line" onClick={leavePast}>Back to today</button>
+          <Together className="choices" aria-label={tr("How long it plays")}>{[15, 30, 60].map((s) => <button key={s} aria-pressed={past.secs === s} onClick={() => pace(s)}>{s} s</button>)}</Together>
+          {!PHONE && <button className="line" onClick={() => void film()}>{tr("Save as video")}</button>}
+          <button className="line" onClick={leavePast}>{tr("Back to today")}</button>
         </div>
       )}
-      <button className="play" aria-label={playing ? "Pause" : "Play your brain from the start"} title={playing ? "Pause" : "Time machine: watch your brain grow"} onClick={play}>
+      <button className="play" aria-label={playing ? tr("Pause") : tr("Play your brain from the start")} title={playing ? tr("Pause") : tr("Time machine: watch your brain grow")} onClick={play}>
         <svg width="10" height="10" viewBox="0 0 14 14" fill="currentColor">{playing ? <path d="M2.5 1.5h3v11h-3zM8.5 1.5h3v11h-3z" /> : <path d="M3 1.2v11.6L12.4 7z" />}</svg>
       </button>
       {!past && <YourYear />}
@@ -42,8 +43,8 @@ export function PastHeading({ children }: { children?: ReactNode }) {
   const n = brain.ts.reduce((s, t, i) => s + (t <= past.t && (!m || m(i)) ? 1 : 0), 0);
   return (
     <div className="heading past">
-      <h1>{new Date(past.t).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}</h1>
-      <span>{count(n)}{m ? ` in ${filterName(filter) || "a selection"}` : ""}</span>
+      <h1>{new Date(past.t).toLocaleDateString(place("en-GB"), { day: "numeric", month: "long", year: "numeric" })}</h1>
+      <span>{count(n)}{m ? ` ${filterName(filter) ? tr("in {0}", filterName(filter)) : tr("in a selection")}` : ""}</span>
       {children}
     </div>
   );
@@ -56,7 +57,7 @@ export function Studio() {
   return (
     <div className="studio" hidden={!going}>
       <div ref={box} />
-      {on && <p role="status"><i style={{ width: `${(on.done / on.of) * 100}%` }} /><span>Saving your video, {Math.round(on.done)} of {Math.round(on.of)} s</span><button className="line" onClick={leavePast}>Cancel</button></p>}
+      {on && <p role="status"><i style={{ width: `${(on.done / on.of) * 100}%` }} /><span>{tr("Saving your video, {0} of {1} s", Math.round(on.done), Math.round(on.of))}</span><button className="line" onClick={leavePast}>{tr("Cancel")}</button></p>}
     </div>
   );
 }

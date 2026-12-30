@@ -6,13 +6,15 @@ import { colorOf } from "../../shared/palette.ts";
 import { drop, flush, keep, kept } from "./drafts.ts";
 import { applyLook } from "./theme.ts";
 import "./style.css";
+import { type Lang, tr } from "../../shared/lang.ts";
+import { respeak } from "./speak.ts";
 
 /** The box that opens over other programs. It is a page of its own, without the brain, so that it is there at once. */
 interface Project { id: number; name: string; color: number }
 const WORDS = "quick:anywhere", NONE = -1, SOON = 1100;
 async function ask<T>(path: string, body?: unknown): Promise<T> {
   const r = await fetch(`/api/${path}`, body === undefined ? undefined : { method: "POST", headers: { "content-type": "application/json", "x-dotmind": "1" }, body: JSON.stringify(body) }), j = await r.json();
-  if (!r.ok) throw new Error(j.error ?? "That didn't work.");
+  if (!r.ok) throw new Error(j.error ?? tr("That didn't work."));
   return j;
 }
 const dress = () => applyLook(parseLook(localStorage.look ?? ""));
@@ -29,7 +31,7 @@ function Jot() {
     clearTimeout(leave.current); setThere(on); setList(false); setSay("");
     if (!on) return flush();
     dress(); field.current!.focus();
-    void ask<{ folders: Project[]; record: string }>("state").then((s) => { setAll(s.folders); setSample(s.record === "sample"); }, () => {});
+    void ask<{ folders: Project[]; record: string; lang?: Lang }>("state").then((s) => { if (respeak(s.lang)) return; setAll(s.folders); setSample(s.record === "sample"); }, () => {});
     void ask("hint?text=").catch(() => {});
   }), []);
   useLayoutEffect(() => { const el = field.current!; el.style.height = "auto"; el.style.height = `${el.scrollHeight}px`; }, [text]);
@@ -52,13 +54,13 @@ function Jot() {
     sending.current = true;
     try {
       const r = await ask<{ id?: number; folder?: number | null; own?: boolean }>("act", { name: "remember", args: { text: words, quiet: true, ...(!sample && { folder: pick === NONE ? null : to?.name }) } });
-      if (!r.id && !r.own) return setSay("One of your rules keeps these words out, so nothing was kept.");
+      if (!r.id && !r.own) return setSay(tr("One of your rules keeps these words out, so nothing was kept."));
       // What was typed while it was on its way is the start of the next one.
       const more = field.current!.value.startsWith(words) ? field.current!.value.slice(words.length) : "";
       write(more); setPick(0); setGuess(null);
-      setSay(r.own ? "Kept in your own record." : `Kept in ${all.find((f) => f.id === r.folder)?.name ?? "Unsorted"}.`);
+      setSay(r.own ? tr("Kept in your own record.") : tr("Kept in {0}.", all.find((f) => f.id === r.folder)?.name ?? tr("Unsorted")));
       if (!more) leave.current = window.setTimeout(hide, SOON);
-    } catch (e) { setSay(e instanceof TypeError ? "Mindspeck didn't answer, so this isn't kept yet." : `This isn't kept yet. ${(e as Error).message}`); }
+    } catch (e) { setSay(e instanceof TypeError ? tr("Mindspeck didn't answer, so this isn't kept yet.") : tr("This isn't kept yet. {0}", (e as Error).message)); }
     finally { sending.current = false; }
   };
   const key = (e: Key<HTMLTextAreaElement>) => { if (!e.nativeEvent.isComposing && e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (!e.repeat) void send(); } };
@@ -71,13 +73,13 @@ function Jot() {
     b[(i + by + b.length) % b.length].focus();
   };
   return (
-    <section className="jot" ref={box} role="dialog" aria-label="Write a thought" onKeyDown={walk}>
+    <section className="jot" ref={box} role="dialog" aria-label={tr("Write a thought")} onKeyDown={walk}>
       <div className="quick-top">
-        <textarea ref={field} rows={1} value={text} placeholder="What's on your mind?" aria-label="Your thought" dir="auto" onChange={(e) => { clearTimeout(leave.current); setSay(""); write(e.target.value); }} onKeyDown={key} />
-        <div className="quick-to">{say && !text ? null : sample ? <span className="quick-tag">Your own record</span> : <button className="quick-tag" aria-expanded={list} aria-label={`Goes to ${to?.name ?? "Unsorted"}. Pick another project`} onClick={() => (list ? back() : setList(true))}><Tint color={to?.color} /><span>{to?.name ?? "Unsorted"}</span></button>}</div>
+        <textarea ref={field} rows={1} value={text} placeholder={tr("What's on your mind?")} aria-label={tr("Your thought")} dir="auto" onChange={(e) => { clearTimeout(leave.current); setSay(""); write(e.target.value); }} onKeyDown={key} />
+        <div className="quick-to">{say && !text ? null : sample ? <span className="quick-tag">{tr("Your own record")}</span> : <button className="quick-tag" aria-expanded={list} aria-label={tr("Goes to {0}. Pick another project", to?.name ?? tr("Unsorted"))} onClick={() => (list ? back() : setList(true))}><Tint color={to?.color} /><span>{to?.name ?? tr("Unsorted")}</span></button>}</div>
       </div>
-      <p className="quick-line" aria-live="polite"><span>{say || (there && sample ? "This goes into your own record, not into the sample." : "Enter keeps it. Esc puts it away.")}</span></p>
-      {list && <ul className="jot-list">{[...all, { id: NONE, name: "Unsorted", color: -1 }].map((f) => <li key={f.id}><button aria-current={(to?.id ?? NONE) === f.id || undefined} onClick={() => { setPick(f.id); back(); }}><Tint color={f.color} /><span>{f.name}</span></button></li>)}</ul>}
+      <p className="quick-line" aria-live="polite"><span>{say || (there && sample ? tr("This goes into your own record, not into the sample.") : tr("Enter keeps it. Esc puts it away."))}</span></p>
+      {list && <ul className="jot-list">{[...all, { id: NONE, name: tr("Unsorted"), color: -1 }].map((f) => <li key={f.id}><button aria-current={(to?.id ?? NONE) === f.id || undefined} onClick={() => { setPick(f.id); back(); }}><Tint color={f.color} /><span>{f.name}</span></button></li>)}</ul>}
     </section>
   );
 }

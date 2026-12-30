@@ -6,10 +6,11 @@ import { PHONE } from "./device.ts";
 import { openQuick } from "./quick.tsx";
 import { hereAgain } from "./today.tsx";
 import { Dot, useFocusBack, whoOf } from "./ui.tsx";
+import { place, tr } from "../../shared/lang.ts";
 
-const VIEWS: [string, Screen][] = [["Brain", "brain"], ["Timeline", "timeline"], ["Notes", "notes"], ["Write a note", "write"], ["What's next", "next"], ["Review notes", "review"], ["Add", "bring-in"], ["Connections", "connections"], ["Save your record to a file", "connections"]];
+const VIEWS: [string, Screen][] = [[tr("Brain"), "brain"], [tr("Timeline"), "timeline"], [tr("Notes"), "notes"], [tr("Write a note"), "write"], [tr("What's next"), "next"], [tr("Review notes"), "review"], [tr("Add"), "bring-in"], [tr("Connections"), "connections"], [tr("Save your record to a file"), "connections"]];
 /** Pages the menu only shows once they are asked for. Typing their name is asking. */
-const ASKED: [string, Screen][] = [["Table", "table"], ["Your focus over time", "waves"]];
+const ASKED: [string, Screen][] = [[tr("Table"), "table"], [tr("Your focus over time"), "waves"]];
 type Marks = [number, number][];
 interface Found {
   /** What was typed when this was found. */
@@ -70,16 +71,16 @@ export function Palette() {
     if (is) out.push({ key: "ask", label: "", hint: PHONE ? undefined : "Enter", run: () => {} });
     const was = is ? null : hereAgain(today);
     if (was) out.push({ key: "here", ...was, run: does(was.run) });
-    if (!is) out.push({ key: "quick", label: "Write a thought", hint: PHONE ? undefined : "N", run: does(() => openQuick()) });
-    if (["your year in dots", "my year in dots", "year in dots"].some((s) => meant.length > 2 && s.startsWith(meant.toLowerCase()))) out.push({ key: "year", label: "Your year", hint: "Play", exact: /year/i.test(meant), run: does(() => playYear(yearOf(season(Date.now()) ?? new Date().getFullYear()))) });
-    for (const { f, fit } of folders.map((f) => ({ f, fit: is ? named(f.name, meant) : 1 })).filter((x) => x.fit).sort((a, b) => b.fit - a.fit).slice(0, 5)) out.push({ key: `f${f.id}`, label: f.name, hint: "Project", dot: f.color, exact: fit > 1 && !got.fixed, run: does(() => go({ screen: get().view.screen, filter: { folders: [f.id] } })) });
-    for (const n of got.notes) out.push({ key: `n${n.id}`, label: n.title, under: n.line, hint: "Note", dot: tintOf(n.folderId) ?? -1, exact: n.exact, run: does(() => go({ screen: "notes", note: n.id, entry: undefined }, hitsOf(n.line, n.hits))) });
+    if (!is) out.push({ key: "quick", label: tr("Write a thought"), hint: PHONE ? undefined : "N", run: does(() => openQuick()) });
+    if ([tr("your year in dots"), tr("my year in dots"), tr("year in dots")].some((s) => meant.length > 2 && s.startsWith(meant.toLowerCase()))) out.push({ key: "year", label: tr("Your year"), hint: tr("Play"), exact: /year/i.test(meant), run: does(() => playYear(yearOf(season(Date.now()) ?? new Date().getFullYear()))) });
+    for (const { f, fit } of folders.map((f) => ({ f, fit: is ? named(f.name, meant) : 1 })).filter((x) => x.fit).sort((a, b) => b.fit - a.fit).slice(0, 5)) out.push({ key: `f${f.id}`, label: f.name, hint: tr("Project"), dot: f.color, exact: fit > 1 && !got.fixed, run: does(() => go({ screen: get().view.screen, filter: { folders: [f.id] } })) });
+    for (const n of got.notes) out.push({ key: `n${n.id}`, label: n.title, under: n.line, hint: tr("Note"), dot: tintOf(n.folderId) ?? -1, exact: n.exact, run: does(() => go({ screen: "notes", note: n.id, entry: undefined }, hitsOf(n.line, n.hits))) });
     for (const [label, screen] of is ? [...VIEWS, ...ASKED] : VIEWS) if (!is || named(label, meant)) out.push({ key: label, label, exact: !!is && label.toLowerCase() === is.toLowerCase(), run: does(() => go(screen === "write" ? { screen, note: undefined } : { screen })) });
     for (const e of got.entries) out.push({ key: `e${e.id}`, label: <Marked text={e.part} hits={e.hits} />, under: [whoOf(e), day(e.ts), e.threadTitle].filter(Boolean).join(", "), dot: tintOf(e.folderId) ?? -1, more: e.inThread, exact: got.exact, run: does(() => go({ entry: e.id }, hitsOf(e.part, e.hits), got.entries.map((x) => x.id))) });
     const all = `“${meant.replace(/^"([^"]*)"$/, "$1")}”`;
     // Exactly what was found here, since "show" by itself only takes whole words.
     const light = async () => { const ids = got.ids ?? (await api<Found>(`find?q=${encodeURIComponent(meant)}&lit=1`)).ids; await api("act", { name: "show", args: { ids, label: all } }); };
-    if (got.total > 1) out.push({ key: "all", label: `Light everything that mentions ${all}`, hint: "Show", run: does(() => void light().catch(() => filterBy({}))) });
+    if (got.total > 1) out.push({ key: "all", label: tr("Light everything that mentions {0}", all), hint: tr("Show"), run: does(() => void light().catch(() => filterBy({}))) });
     return out;
   }, [got, folders, today]);
   const by = pick === null ? -1 : items.findIndex((it) => it.key === pick), at = by >= 0 ? by : Math.max(0, items.findIndex((it) => it.exact));
@@ -90,10 +91,10 @@ export function Palette() {
   const move = (by: number) => setPick(items[Math.max(0, Math.min(items.length - 1, at + by))]?.key ?? null);
 
   const first = items.findIndex((it) => it.key[0] === "e" || it.key === "all");
-  const says = got.fixed ? <><span>Showing results for {got.fixed.to}</span> <button className="link" onClick={() => { setPick(null); setQ(got.fixed!.as); box.current?.focus(); }}>Search for {got.fixed.from} instead</button></>
-    : got.failed ? <>Can't search right now. Try again in a moment.</> : got.unsure ? null : got.q.length > 1 && items.length === 1 ? <>Nothing mentions “{got.q.replace(/^"([^"]*)"?$/, "$1")}”.</>
-    : got.count > 4 ? <>{count(got.count)} mention {got.words.join(" and ")}, the first on {new Date(got.first).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}</>
-    : got.entries.length > 0 && !got.total && !got.named && got.words.length < 4 ? <>Nothing mentions all of that. These come closest.</> : null;
+  const says = got.fixed ? <><span>{tr("Showing results for {0}", got.fixed.to)}</span> <button className="link" onClick={() => { setPick(null); setQ(got.fixed!.as); box.current?.focus(); }}>{tr("Search for {0} instead", got.fixed.from)}</button></>
+    : got.failed ? <>{tr("Can't search right now. Try again in a moment.")}</> : got.unsure ? null : got.q.length > 1 && items.length === 1 ? <>{tr("Nothing mentions “{0}”.", got.q.replace(/^"([^"]*)"?$/, "$1"))}</>
+    : got.count > 4 ? <>{tr("{0} mention {1}, the first on {2}", count(got.count), got.words.join(` ${tr("and")} `), new Date(got.first).toLocaleDateString(place("en-GB"), { day: "numeric", month: "long", year: "numeric" }))}</>
+    : got.entries.length > 0 && !got.total && !got.named && got.words.length < 4 ? <>{tr("Nothing mentions all of that. These come closest.")}</> : null;
   const line = says && <li key="says" className="says" role="presentation">{says}</li>;
   return (
     <div className={`veil finds ${brain ? "bare" : ""}`} onPointerDown={(e) => e.target === e.currentTarget && close()} onKeyDown={(e) => {
@@ -101,22 +102,22 @@ export function Palette() {
       // Tab stays in the box, and there is little else to go to.
       if (e.key === "Tab") { const all = [...e.currentTarget.querySelectorAll<HTMLElement>("input, .link")], to = all.indexOf(document.activeElement as HTMLElement) + (e.shiftKey ? -1 : 1); e.preventDefault(); all.at(to % all.length)?.focus(); }
     }}>
-      <div className="palette" role="dialog" aria-modal="true" aria-label="Ask or search">
-        <input autoFocus ref={box} value={q} placeholder="Ask, search, or jump to a project" aria-label="Ask or search" role="combobox" aria-expanded={items.length > 0} aria-controls="found" aria-autocomplete="list" aria-activedescendant={items[at] && `found-${items[at].key}`} onChange={(e) => { enter.current = false; setPick(null); setQ(e.target.value); }}
+      <div className="palette" role="dialog" aria-modal="true" aria-label={tr("Ask or search")}>
+        <input autoFocus ref={box} value={q} placeholder={tr("Ask, search, or jump to a project")} aria-label={tr("Ask or search")} role="combobox" aria-expanded={items.length > 0} aria-controls="found" aria-autocomplete="list" aria-activedescendant={items[at] && `found-${items[at].key}`} onChange={(e) => { enter.current = false; setPick(null); setQ(e.target.value); }}
           onKeyDown={(e) => {
             if (e.key === "ArrowDown") { e.preventDefault(); move(1); }
             if (e.key === "ArrowUp") { e.preventDefault(); move(-1); }
             if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); if (by < 0 && got.q !== typed) enter.current = true; else run(items[at]); }
           }} />
-        <ul ref={list} id="found" tabIndex={-1} role="listbox" aria-label="Found" onMouseDown={(e) => e.preventDefault()}>
+        <ul ref={list} id="found" tabIndex={-1} role="listbox" aria-label={tr("Found")} onMouseDown={(e) => e.preventDefault()}>
           {items.map((it, i) => [
             i === first && line,
             <li key={it.key} id={`found-${it.key}`} role="option" aria-selected={i === at} className={it.under ? "tall" : undefined} onClick={() => run(it)}
               // Rows that move under a mouse that lies still are not pointed at.
               onMouseMove={(e) => { const p = `${e.screenX},${e.screenY}`, was = mouse.current; mouse.current = p; if (was && was !== p) setPick(it.key); }}>
               {it.dot !== undefined ? <Dot color={it.dot} /> : <i className="gap" />}
-              <span>{it.key === "ask" ? `Ask your AI: “${typed}”` : it.label}{it.under && <small>{it.under}</small>}</span>
-              {(it.more ?? 0) > 1 && <i className="many">{it.more} in this conversation</i>}
+              <span>{it.key === "ask" ? tr("Ask your AI: “{0}”", typed) : it.label}{it.under && <small>{it.under}</small>}</span>
+              {(it.more ?? 0) > 1 && <i className="many">{tr("{0} in this conversation", it.more)}</i>}
               {it.hint && (it.key !== "ask" || i === at) && <em>{it.hint}</em>}
             </li>,
           ])}

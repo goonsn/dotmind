@@ -1,5 +1,6 @@
 /** The line from a device to the one with the main copy. */
 import { type Keys, PORT, half, hex, keysOf, lock, meet, promise, random, unhex, unlock } from "../shared/channel.ts";
+import { tr } from "../shared/lang.ts";
 
 type Bytes = Uint8Array<ArrayBuffer>;
 /** What only the device itself can do. */
@@ -15,8 +16,8 @@ export interface About { name: string; engine: string; claudeModel: string; clau
   gemini?: { in: boolean } }
 export interface Spot { id: string; name: string; host: string; port: number }
 
-export class Away extends Error { constructor(name = "") { super(`${name || "The other device"} can't be reached right now.`); } }
-export class Dropped extends Error { constructor(name = "") { super(`${name || "The other device"} no longer knows this device. Connect it again.`); } }
+export class Away extends Error { constructor(name = "") { super(tr("{0} can't be reached right now.", name || tr("The other device"))); } }
+export class Dropped extends Error { constructor(name = "") { super(tr("{0} no longer knows this device. Connect it again.", name || tr("The other device"))); } }
 
 const text = new TextEncoder(), words = new TextDecoder();
 const at = (host: string, port: number) => `http://${host}:${port}`;
@@ -37,21 +38,21 @@ export async function look(wire: Wire, find?: string): Promise<Spot[]> {
 
 /** Meets the other device. The number has to be the same on both screens before anything is kept. */
 export async function greet(wire: Wire, host: string, port: number, phone: string, name: string) {
-  if (!nearby(host)) throw new Error("Type the address the other device shows, like 192.168.1.20.");
+  if (!nearby(host)) throw new Error(tr("Type the address the other device shows, like 192.168.1.20."));
   const say = async (body: object) => {
     const r = await wire.post(`${at(host, port)}/pair`, text.encode(JSON.stringify(body)) as Bytes, 8000).catch(() => null);
-    if (!r) throw new Error("There is no answer. Check that both are on the same Wi-Fi.");
-    if (r.status !== 200) throw new Error("Press “Connect a device” in Mindspeck on the other one first.");
+    if (!r) throw new Error(tr("There is no answer. Check that both are on the same Wi-Fi."));
+    if (r.status !== 200) throw new Error(tr("Press “Connect a device” in Mindspeck on the other one first."));
     const j = JSON.parse(words.decode(r.bytes));
     if (j.error) throw new Error(j.error);
     return j;
   };
   const own = await half(), one = await say({ step: 1, id: phone, name, open: hex(own.open) }), open = unhex(one.open);
   const { nonce } = await say({ step: 2, sid: one.sid, nonce: hex(own.nonce) }), its = unhex(nonce);
-  if (its.length !== 16 || await promise(open, own.open, its) !== one.promise) throw new Error("Something is wrong on this network. Nothing was connected.");
+  if (its.length !== 16 || await promise(open, own.open, its) !== one.promise) throw new Error(tr("Something is wrong on this network. Nothing was connected."));
   const { number, secret } = await meet(own, open, { open, nonce: its }, own);
   const pc: Pc = { id: String(one.id), name: String(one.name).slice(0, 40), secret, host, port, phone };
-  if (!/^[0-9a-f]{32}$/.test(pc.id)) throw new Error("That is not Mindspeck.");
+  if (!/^[0-9a-f]{32}$/.test(pc.id)) throw new Error(tr("That is not Mindspeck."));
   return { number, pc, answer: () => say({ step: 3, sid: one.sid }).then((r) => r.answer as "wait" | "yes" | "no") };
 }
 export const defaultPort = PORT;

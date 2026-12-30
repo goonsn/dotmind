@@ -4,8 +4,9 @@ import { type KindName, type Order, type Sight, kindOf } from "../../../shared/s
 import type { BrainData, Dim, Folder } from "../../../shared/types.ts";
 import { random } from "./shape.ts";
 import { grow } from "./tree.ts";
-import { BOTH, flat, real, spread } from "./flat.ts";
+import { BOTH, flat, noWeek, real, spread } from "./flat.ts";
 import { DAY, date, dayAt, dayOf, facts, gaps, lasted, lately, parts, runs, share, some, today } from "./facts.ts";
+import { place, tr } from "../../../shared/lang.ts";
 
 /** Which way the text runs from its point: -1 leftwards, 0 centred, 1 rightwards. `up` moves it above (1) or below (-1). */
 export interface Label { text: string; x: number; y: number; z: number; /** How far it stands out from the middle of a slab, on whichever side is looked at. */ out: number; /** Turned, in degrees. */ turn: number; a: -1 | 0 | 1; up: -1 | 0 | 1; kind: "" | "box" | "soft" | "big"; rank: number; ids?: number[]; /** Its colour, when that is not the one of all text. */ ink?: Ink; /** Labels of one row: when its name has to make way, its numbers go too. */ row?: string; /** The whole name, where there was only room for some of it. */ full?: string; /** Seen from the front it stays, whatever leans over it. */ clear?: boolean }
@@ -43,7 +44,7 @@ export interface Room { w: number; h: number; /** Size of one pixel. */ px: numb
 const TIME = new Set<Dim>(["year", "month", "week", "day"]);
 const TAU = Math.PI * 2;
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
-const num = (n: number) => n.toLocaleString("en");
+const num = (n: number) => n.toLocaleString(place("en"));
 const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
 /** The highest of very many: Math.max can't be handed a hundred thousand at once. */
 const highest = (a: number[], least: number) => a.reduce((x, y) => (y > x ? y : x), least);
@@ -499,18 +500,18 @@ function split(d: BrainData, folders: Folder[], ids: number[], dim: Dim, order: 
   for (const i of ids) { const k = keysFor(d, i, dim)[0] ?? "none"; const l = by.get(k); if (l) l.push(i); else by.set(k, [i]); }
   const seen = new Map([...by].filter(([k]) => k !== "none").map(([k, l]) => [k, l.length]));
   const axis: Axis[] = seen.size ? axisFor(d, dim, seen, folders) : [];
-  if (by.has("none")) axis.push({ key: "none", label: "No tag" });
+  if (by.has("none")) axis.push({ key: "none", label: tr("No tag") });
   const long = (key: string, label: string) => {
     if (holes || !["month", "week", "day"].includes(dim)) return label;
-    if (dim === "month") return new Date(+key.slice(0, 4), +key.slice(5) - 1).toLocaleString("en", { month: "short", year: "numeric" });
-    return dim === "week" ? `Week of ${date(+key)}` : date(+key);
+    if (dim === "month") return new Date(+key.slice(0, 4), +key.slice(5) - 1).toLocaleString(place("en"), { month: "short", year: "numeric" });
+    return dim === "week" ? tr("Week of {0}", date(+key)) : date(+key);
   };
   let list: Group[] = axis.map((a) => ({ key: a.key, label: long(a.key, a.label), color: a.color, ids: by.get(a.key) ?? [] }));
   const timed = TIME.has(dim);
   if (!timed || !holes) list = list.filter((g) => g.ids.length);
   const folded = list.filter((g) => merge.includes(`${dim}:${g.key}`));
   if (folded.length > 1) {
-    const one = { key: "merged", label: folded.length < 3 ? folded.map((g) => g.label).join(" and ") : `${folded.length} merged`, color: folded[0].color, ids: folded.flatMap((g) => g.ids) };
+    const one = { key: "merged", label: folded.length < 3 ? folded.map((g) => g.label).join(` ${tr("and")} `) : tr("{0} merged", folded.length), color: folded[0].color, ids: folded.flatMap((g) => g.ids) };
     list = list.flatMap((g) => (g === folded[0] ? [one] : folded.includes(g) ? [] : [g]));
   }
   if (keep && !timed && dim !== "weekday" && dim !== "hour" && list.length > keep + 1) {
@@ -518,7 +519,7 @@ function split(d: BrainData, folders: Folder[], ids: number[], dim: Dim, order: 
     const big = new Set([...list].sort((a, b) => +stars.includes(b.key) - +stars.includes(a.key) || b.ids.length - a.ids.length).slice(0, keep));
     const rest = list.filter((g) => !big.has(g));
     list = list.filter((g) => big.has(g));
-    list.push({ key: "rest", label: `${rest.length} smaller`, color: -1, ids: rest.flatMap((g) => g.ids) });
+    list.push({ key: "rest", label: tr("{0} smaller", rest.length), color: -1, ids: rest.flatMap((g) => g.ids) });
   }
   const first = (g: Group) => g.ids.reduce((t, i) => Math.min(t, d.ts[i]), Infinity);
   if (order === "count") list.sort((a, b) => b.ids.length - a.ids.length);
@@ -560,7 +561,7 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
   if (!kind.form && !s.flat) b.thick = 0.075;
   const done = (face: [number, number] = [-0.34, 0.2], about = false): Arrangement => { if (s.flat) { b.press(s.kind === "galaxy"); face = [0, 0]; about = false; const own = new Map((all.length ? [...A, ...B] : []).map((g) => [g.ids, g.color] as const)); for (const l of b.labels) if (l.ids && l.kind !== "soft") l.ink ??= own.get(l.ids); }
     if (all.length) { const whole = new Map([...A, ...B, ...F.topics].map((g) => [g.ids, g.label] as const)); for (const l of b.labels) if (l.ids && l.text.includes("\u2026")) l.full = whole.get(l.ids); }
-    b.plaster(); b.fit(face, about); return ({ fan: b.heaps.length ? b.fan(b.spread) : undefined, ways: b.ways, balls: b.balls, solid: b.solid, grain: b.grain, grainFace: b.grainFace, grainOf: b.grainOf, face, pos: b.pos, on: b.on, dot: b.dot(), labels: b.labels, lines: b.lines, strength: b.strength, inks: b.inks, round: !!kind.form && !s.flat, deep: b.deep, w: room.w, h: room.h, ask: kind.ask, answer: all.length ? F.answer : "Nothing matches what you have picked." }); };
+    b.plaster(); b.fit(face, about); return ({ fan: b.heaps.length ? b.fan(b.spread) : undefined, ways: b.ways, balls: b.balls, solid: b.solid, grain: b.grain, grainFace: b.grainFace, grainOf: b.grainOf, face, pos: b.pos, on: b.on, dot: b.dot(), labels: b.labels, lines: b.lines, strength: b.strength, inks: b.inks, round: !!kind.form && !s.flat, deep: b.deep, w: room.w, h: room.h, ask: kind.ask, answer: all.length ? F.answer : tr("Nothing matches what you have picked.") }); };
   if (!all.length) return done();
 
   const ax = axesOf(d, all, s);
@@ -608,7 +609,7 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
     else for (let m = new Date(new Date(lo).getFullYear(), new Date(lo).getMonth() + 1); m.getTime() < hi; m = new Date(m.getFullYear(), m.getMonth() + 1)) {
       if ((m.getFullYear() * 12 + m.getMonth()) % big) continue;
       // The same step all the way. January is written as its year.
-      const at = X(m.getTime()), year = String(m.getFullYear()), text = m.getMonth() ? m.toLocaleString("en", { month: "short" }) + (first && m.getMonth() < 11 ? ` ${year}` : "") : year; first = false;
+      const at = X(m.getTime()), year = String(m.getFullYear()), text = m.getMonth() ? m.toLocaleString(place("en"), { month: "short" }) + (first && m.getMonth() < 11 ? ` ${year}` : "") : year; first = false;
       b.line(at, y0, at, y1, 0.1); b.label(text, at, y0, 0, { up: -1, kind: "soft", rank: 50 });
     }
     return X;
@@ -662,7 +663,7 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
           for (const q of [i0, i1]) quad(P(q, f, -t), P(q, h, -t), P(q, h, t), P(q, f, t));
         }
         for (const f of [w0, w1]) quad(P(i0, f, -t), P(i1, f, -t), P(i1, f, t), P(i0, f, t));
-        const far = P(R + 0.13, m, 0), x = Math.sin(m); b.label(name(g).replace("Week of ", "").replace(/ \d{4}$/, ""), far[0], far[1], Math.abs(x) < 0.15 ? 0 : x > 0 ? 1 : -1, { z: far[2], up: Math.abs(x) < 0.15 ? (Math.cos(m) > 0 ? 1 : -1) : 0, kind: "soft", rank: g.ids.length, ids: g.ids });
+        const far = P(R + 0.13, m, 0), x = Math.sin(m); b.label(noWeek(name(g)).replace(/ (?:de )?\d{4}$/, ""), far[0], far[1], Math.abs(x) < 0.15 ? 0 : x > 0 ? 1 : -1, { z: far[2], up: Math.abs(x) < 0.15 ? (Math.cos(m) > 0 ? 1 : -1) : 0, kind: "soft", rank: g.ids.length, ids: g.ids });
       });
       // Fans of thread cross the hollow and tie each project's stretches together.
       B.forEach((g, k) => { for (let j = 1; j < hub[k].length; j++) { const from = b.strength.length; for (let w = 0; w < 7; w++) { const o = hub[k][j - 1], q = hub[k][j], s0 = P(o.r, o.m + (w / 6 - 0.5) * o.w, 0), s1 = P(q.r, q.m + (w / 6 - 0.5) * q.w, 0), mid: At = [(s0[0] + s1[0]) * 0.13, (s0[1] + s1[1]) * 0.13, 0]; b.trail((t) => { const u = 1 - t; return [0, 1, 2].map((z) => u * u * s0[z] + 2 * u * t * mid[z] + t * t * s1[z]) as At; }, 26, 0.4, g.color ?? k); } b.ways.push({ from, to: b.strength.length, label: g.label, ink: g.color ?? k, ends: [hub[k][j - 1], hub[k][j]].map((h) => ({ label: h.g.label, ids: h.ids })) }); } });
@@ -696,7 +697,7 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
         b.world(g.ids, p, r, [3, 0, 2, 1, 4, 5, 7, 6][i % 8]); b.label(name(g), p[0] + at[0], p[1] + at[1], 0, { z: p[2] + at[2], up: -1, rank: g.ids.length, ids: g.ids });
         if (q) b.trail((t) => lie([q * wide * Math.cos(t * TAU), 0, q * wide * Math.sin(t * TAU)]), 150, 0.13);
       }
-      if (loose.length) { const at = hang(sun); b.star(loose, [0, 0, 0], sun); b.label("Unsorted", at[0], at[1], 0, { z: at[2], up: -1, kind: "soft", rank: loose.length, ids: loose }); }
+      if (loose.length) { const at = hang(sun); b.star(loose, [0, 0, 0], sun); b.label(tr("Unsorted"), at[0], at[1], 0, { z: at[2], up: -1, kind: "soft", rank: loose.length, ids: loose }); }
       return done(face);
     }
     case "shells": {
@@ -811,7 +812,7 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
       const fall = (): At => { const r = 0.1 + 0.62 * Math.sqrt(rnd()) * (0.6 + 0.4 * rnd()), a = rnd() * TAU; return [r * Math.cos(a), t.ground - 0.03 + 0.012 * rnd() + 0.03 * Math.exp(-r * 6), r * Math.sin(a)]; };
       for (const i of loose) b.put(i, ...fall());
       for (let j = 0; j < 2600; j++) speck(fall(), [0, 0, 0], loose.length && rnd() < 0.4 ? loose[Math.floor(rnd() * loose.length)] : -3);
-      if (loose.length) b.label("Unsorted", 0, t.ground - 0.05, 0, { z: 0.45, up: -1, kind: "soft", rank: 1e6, ids: loose });
+      if (loose.length) b.label(tr("Unsorted"), 0, t.ground - 0.05, 0, { z: 0.45, up: -1, kind: "soft", rank: 1e6, ids: loose });
       b.room(1.5, total);
       return done([-0.3, 0.1], true);
     }
@@ -821,7 +822,7 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
       const cw = 2.3 / Math.max(5, cols), ch = Math.min(cw * (tight ? 2.6 : 1.25), (tight ? 2.3 * Math.min(1.5, H / W) * 0.8 : 1.62) / Math.max(3, B.length)), wide = cw * cols, tall = ch * B.length, y0 = tall / 2, max = highest(cell.flat().map((l) => l.length), 1), big = Math.min(cw, ch) * 0.46;
       // The names stand on the left only, so the balls move over to keep the whole in the middle.
       const lead = longest(B) + 8 * px, grown = Math.min((W * 0.97 - lead) / wide, (H * 0.94 - 60 * px) / tall), x0 = -wide / 2 + (s.flat ? 0 : (lead * 0.5) / grown);
-      const when = (k: number) => { const a = A[k * per].label.replace("Week of ", ""), z = A[Math.min(A.length, (k + 1) * per) - 1].label.replace("Week of ", ""); return a === z ? a : `${a} to ${z}`; };
+      const when = (k: number) => { const a = noWeek(A[k * per].label), z = noWeek(A[Math.min(A.length, (k + 1) * per) - 1].label); return a === z ? a : tr("{0} to {1}", a, z); };
       const heap = Math.min(big / Math.sqrt(max), (tight ? 2.1 : 1.95) * px); b.spread = Math.max(0, big / (heap * Math.sqrt(max)) - 1);
       B.forEach((g, r) => {
         const y = y0 - (r + 0.5) * ch;
@@ -831,7 +832,7 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
           const at: At = [x0 + (k + 0.5) * cw, y, 0]; if (s.flat) b.heap(ids, at, heap * Math.sqrt(ids.length)); else b.pearl(ids, at, big * Math.max(0.13, Math.sqrt(ids.length / max)));
         });
       });
-      feet(Array.from({ length: cols }, (_, k) => ({ ...A[k * per], ids: A.slice(k * per, (k + 1) * per).flatMap((g) => g.ids), label: per > 1 ? A[k * per].label.replace("Week of ", "") : when(k) })), (k) => x0 + (k + 0.5) * cw, -y0 - 10 * px, cw * grown * 1.12, "");
+      feet(Array.from({ length: cols }, (_, k) => ({ ...A[k * per], ids: A.slice(k * per, (k + 1) * per).flatMap((g) => g.ids), label: per > 1 ? noWeek(A[k * per].label) : when(k) })), (k) => x0 + (k + 0.5) * cw, -y0 - 10 * px, cw * grown * 1.12, "");
       return done([-0.12, 0.08]);
     }
     case "folders": {
@@ -842,7 +843,7 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
         if (w > 26 * px) b.label(name(g, w / px), x, y + h + head / 2 + 1 * px, 1, { z: z + 0.2, out: 0, rank: 1000 + g.ids.length, ids: g.ids, clear: true });
         const inner = boxes(c[i].map((l) => (l.length ? Math.pow(l.length, 0.8) + 0.4 : 0)), x, y, w, h);
         const last = Math.max(1, ...c[i].map((l, k) => (l.length ? k : 0)));
-        c[i].forEach((ids, k) => { if (!ids.length) return; const o = inner[k], front = z + (s.flat ? 0 : 0.03 + 0.17 * (k / last)), m = 2.5 * px, room = o.w > 70 * px && o.h > 42 * px, t = room ? 13 * px : 0, area = (o.w - 2 * m) * (o.h - 2 * m - t); if (room) b.label(fitted(B[k].label.replace("Week of ", "").replace(/ \d{4}$/, ""), (o.w - 2 * m) / px, "soft"), o.x + m, o.y + o.h - 6 * px, 1, { z: front, out: 0.012, kind: "soft", rank: ids.length, ids }); if (s.flat) b.frame(o.x, o.y, o.w, o.h, 0.7, A[i].color ?? "ink"); if (!s.flat) { b.thick = (front + 0.42) / 2; b.mid = (front - 0.42) / 2; } b.fill(ids, area, (u, v) => [o.x + m + v * (o.w - 2 * m), o.y + m + u * (o.h - 2 * m - (s.flat ? t : 0)), 0], { fine: s.flat ? Math.max(2.8, Math.min(5.4, Math.sqrt(area / (px * px * ids.length)) * 0.32)) : 1.9 }); b.thick = 0; if (!s.flat) { b.mid = front + 0.003; b.frame(o.x + m, o.y + m, o.w - 2 * m, o.h - 2 * m, 0.42, A[i].color ?? "ink"); } b.mid = 0; });
+        c[i].forEach((ids, k) => { if (!ids.length) return; const o = inner[k], front = z + (s.flat ? 0 : 0.03 + 0.17 * (k / last)), m = 2.5 * px, room = o.w > 70 * px && o.h > 42 * px, t = room ? 13 * px : 0, area = (o.w - 2 * m) * (o.h - 2 * m - t); if (room) b.label(fitted(noWeek(B[k].label).replace(/ (?:de )?\d{4}$/, ""), (o.w - 2 * m) / px, "soft"), o.x + m, o.y + o.h - 6 * px, 1, { z: front, out: 0.012, kind: "soft", rank: ids.length, ids }); if (s.flat) b.frame(o.x, o.y, o.w, o.h, 0.7, A[i].color ?? "ink"); if (!s.flat) { b.thick = (front + 0.42) / 2; b.mid = (front - 0.42) / 2; } b.fill(ids, area, (u, v) => [o.x + m + v * (o.w - 2 * m), o.y + m + u * (o.h - 2 * m - (s.flat ? t : 0)), 0], { fine: s.flat ? Math.max(2.8, Math.min(5.4, Math.sqrt(area / (px * px * ids.length)) * 0.32)) : 1.9 }); b.thick = 0; if (!s.flat) { b.mid = front + 0.003; b.frame(o.x + m, o.y + m, o.w - 2 * m, o.h - 2 * m, 0.42, A[i].color ?? "ink"); } b.mid = 0; });
       });
       return done([-0.3, 0.16]);
     }
@@ -879,7 +880,7 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
       });
       const y = base + (mean / high) * h;
       for (let x = L + ml; x < L + W; x += 12 * px) b.line(x, y, Math.min(L + W, x + 6 * px), y, 0.8, "ink", b.thick + 0.004);
-      b.label(`usual, ${num(Math.round(mean))}`, L + ml + 6 * px, y + 3 * px, 1, { z: b.thick * 1.5, up: 1, kind: "box", rank: 1e8 });
+      b.label(tr("usual, {0}", num(Math.round(mean))), L + ml + 6 * px, y + 3 * px, 1, { z: b.thick * 1.5, up: 1, kind: "box", rank: 1e8 });
       feet(A, X, base - 5 * px, cw);
       return done();
     }
@@ -944,7 +945,7 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
           const end = Math.max(e, a + bw), h = pitch * 0.74;
           b.line(a, y, end, y, 0.42); b.line(a, y - 4 * px, a, y + 4 * px, 0.6);
           bin.forEach((l, j) => { if (!l.length) return; const q = Math.sqrt(l.length) / max, t = h * Math.min(1, 0.42 + q * 1.1); b.block(l, x0 + (j - 0.12) * bw, y - t / 2, bw * 1.24, t, { bare: true, fine: lerp(4, 2.7, Math.min(1, q * 1.8)) }); });
-          b.label(name(g), x0 - 12 * px, y, -1, { rank: 100 + g.ids.length, ids: g.ids, row: g.key }); if (!tight && real(g)) b.label(`${lasted(span / DAY)}${live ? ", still going" : ""}`, x0 + w + 12 * px, y, 1, { kind: "soft", rank: 90, ids: g.ids, row: g.key });
+          b.label(name(g), x0 - 12 * px, y, -1, { rank: 100 + g.ids.length, ids: g.ids, row: g.key }); if (!tight && real(g)) b.label(`${lasted(span / DAY)}${live ? tr(", still going") : ""}`, x0 + w + 12 * px, y, 1, { kind: "soft", rank: 90, ids: g.ids, row: g.key });
         });
         return done();
       }
@@ -964,7 +965,7 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
       b.line(x0, base, x0 + w, base, 0.5);
       let e = at; while (count[e + 1] === most) e++;
       b.line(x0 + at * day, base, x0 + at * day, -H / 2 + foot, 0.6); b.line(x0 + (e + 1) * day, base, x0 + (e + 1) * day, -H / 2 + foot, 0.6);
-      b.label(`${most} at once`, x0 + ((at + e + 1) / 2) * day, base + h + 5 * px, 0, { up: 1, kind: "box", rank: 1e9 });
+      b.label(tr("{0} at once", most), x0 + ((at + e + 1) / 2) * day, base + h + 5 * px, 0, { up: 1, kind: "box", rank: 1e9 });
       return done();
     }
     case "bars": {
@@ -998,7 +999,7 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
         b.label(name(B[k]), xe + 10 * px, Y(spot(N - 1)), 1, { rank: 100 + B[k].ids.length, ids: B[k].ids });
       });
       const every = Math.max(1, Math.ceil((52 * px) / sw)); part.forEach((p, j) => { if (j % every === 0) b.label(p[0].label, X(j), -H / 2 + foot - 5 * px, 0, { up: -1, kind: "soft", rank: 50 }); });
-      if (topics > K) b.label(`The first ${K} of ${num(topics)}`, x0 + w + 10 * px, -H / 2 + foot - 5 * px, 1, { up: -1, kind: "soft", rank: 1e8 });
+      if (topics > K) b.label(tr("The first {0} of {1}", K, num(topics)), x0 + w + 10 * px, -H / 2 + foot - 5 * px, 1, { up: -1, kind: "soft", rank: 1e8 });
       return done();
     }
     case "together": {
@@ -1014,7 +1015,7 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
         const shape = (r: number, t: number) => { const c: [number, number][] = p === q ? [[x - r, y], [x, y + r], [x + r, y]] : [[x - r, y], [x, y + r], [x + r, y], [x, y - r]]; c.forEach((v, j) => { const e = c[(j + 1) % c.length]; b.line(...v, ...e, t); }); };
         shape(half, 0.15);
         if (l.length) { const r = half * (p === q ? 0.86 : Math.max(0.5, Math.min(1, Math.sqrt(l.length) / max) * 0.94)); b.fill(l, r * r * (p === q ? 1 : 2), (u, v) => { const s0 = Math.sqrt(v); return p === q ? [x + (u * 2 - 1) * r * s0, y + r * (1 - s0), 0] : [x + (u - v) * r, y + (u + v - 1) * r, 0]; }, { fine: 3.4 }); }
-        if (hit) { shape(half * 1.04, 1); b.label(tight ? some(met, "day") : `${fitted(B[p].label, 150, "box")} and ${fitted(B[q].label, 150, "box")}, ${some(met, "day")}`, x, y + half * 1.04 + 7 * px, 0, { up: 1, kind: "box", rank: 1e9 }); }
+        if (hit) { shape(half * 1.04, 1); b.label(tight ? some(met, "day") : tr("{0} and {1}, {2}", fitted(B[p].label, 150, "box"), fitted(B[q].label, 150, "box"), some(met, "day")), x, y + half * 1.04 + 7 * px, 0, { up: 1, kind: "box", rank: 1e9 }); }
       }
       B.forEach((g, p) => b.label(name(g, tight ? 96 : 124), x0 + (p + 0.5) * side, y0 - 9 * px, 1, { turn: tight ? 90 : 52, rank: 100 + g.ids.length, ids: g.ids }));
       return done();
@@ -1032,7 +1033,7 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
         const m = h * part; if (h % 3 === 0) b.label(`${String(h).padStart(2, "0")}:00`, Math.sin(m) * (R + 14 * px), Math.cos(m) * (R + 13 * px), Math.abs(Math.sin(m)) < 0.1 ? 0 : Math.sin(m) > 0 ? 1 : -1, { up: Math.abs(Math.sin(m)) < 0.1 ? (Math.cos(m) > 0 ? 1 : -1) : 0, kind: "soft", rank: 60 });
       });
       b.arc(R, 0, TAU, 0.6); b.arc(r0 * 0.94, 0, TAU, 0.3);
-      b.label(`${String(best).padStart(2, "0")}:00`, 0, 6 * px, 0, { kind: "big", rank: 1e9 }); b.label("busiest hour", 0, -20 * px, 0, { kind: "soft", rank: 1e9 });
+      b.label(`${String(best).padStart(2, "0")}:00`, 0, 6 * px, 0, { kind: "big", rank: 1e9 }); b.label(tr("busiest hour"), 0, -20 * px, 0, { kind: "soft", rank: 1e9 });
       return done();
     }
     case "calendar": {
@@ -1045,7 +1046,7 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
       const rows = Math.ceil(n / cols), side = shapeOf(cols), bw = side * 7.8, bh = side * 7.5, max = Math.sqrt(Math.max(...[...by.values()].map((l) => l.length))), from = months[0].getTime(), top = [...by].filter(([k]) => dayAt(k) >= from).sort((x, y) => y[1].length - x[1].length)[0]; b.thick = Math.min(b.thick, side * 0.4);
       months.forEach((m, k) => {
         const x0 = (k % cols - cols / 2) * bw + side * 0.4, y0 = (rows / 2 - Math.floor(k / cols)) * bh, lead = (m.getDay() + 6) % 7, days = new Date(m.getFullYear(), m.getMonth() + 1, 0).getDate(), all = Array.from({ length: days }, (_, i) => by.get(dayOf(new Date(m.getFullYear(), m.getMonth(), i + 1).getTime()))?.length ?? 0);
-        b.label(m.toLocaleString("en", { month: "long", ...(k === 0 || m.getMonth() === 0 ? { year: "numeric" } : {}) }), x0, y0 - side * 0.62, 1, { rank: 500 }); if (sum(all)) b.label(num(sum(all)), x0 + side * 7, y0 - side * 0.62, -1, { kind: "soft", rank: 400 });
+        b.label(m.toLocaleString(place("en"), { month: "long", ...(k === 0 || m.getMonth() === 0 ? { year: "numeric" } : {}) }), x0, y0 - side * 0.62, 1, { rank: 500 }); if (sum(all)) b.label(num(sum(all)), x0 + side * 7, y0 - side * 0.62, -1, { kind: "soft", rank: 400 });
         b.line(x0, y0 - side * 1.08, x0 + side * 7, y0 - side * 1.08, 0.7);
         for (let i = 0; i < days; i++) {
           const key = dayOf(new Date(m.getFullYear(), m.getMonth(), i + 1).getTime()), l = by.get(key), x = x0 + ((lead + i) % 7) * side, y = y0 - side * (2.2 + Math.floor((lead + i) / 7)), g = side * 0.05;
@@ -1073,8 +1074,8 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
         b.label(name(g), x0 + w + 10 * px, base + 7 * px, 1, { rank: 100 + g.ids.length, ids: g.ids });
       });
       b.mid += gap * 0.7;
-      b.label("same day", x0 + first / 2, base - 5 * px, 0, { up: -1, kind: "soft", rank: 1e5 });
-      let last = -Infinity; for (const [v, n] of [[1, "1 day"], [2, "2"], [4, "4"], [7, "7"], [14, "14"], [30, "30"], [90, "90"], [365, "1 year"]] as [number, string][]) { const x = from + U(v) * wide; if (Math.log(v) > far || x - last < 26 * px) continue; last = x; b.label(n, x, base - 5 * px, 0, { up: -1, kind: "soft", rank: 9e4 - v }); }
+      b.label(tr("same day"), x0 + first / 2, base - 5 * px, 0, { up: -1, kind: "soft", rank: 1e5 });
+      let last = -Infinity; for (const [v, n] of [[1, tr("1 day")], [2, "2"], [4, "4"], [7, "7"], [14, "14"], [30, "30"], [90, "90"], [365, tr("1 year")]] as [number, string][]) { const x = from + U(v) * wide; if (Math.log(v) > far || x - last < 26 * px) continue; last = x; b.label(n, x, base - 5 * px, 0, { up: -1, kind: "soft", rank: 9e4 - v }); }
       return done(W < 1.8 ? [-0.2, 0.7] : [-0.36, 0.56]);
     }
     case "quiet": {
@@ -1093,8 +1094,8 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
         b.frame(a, y, e - a, h, 1);
         // Each pause is marked up to the sound it interrupts.
         if (k) for (const x of [a, e]) b.line(x, y + h, x, mid, 0.2);
-        if (!k) { b.line(a, y + h, a, mid + amp * 0.5, 0.6); b.line(e, y + h, e, mid + amp * 0.5, 0.6); b.line(a, mid + amp * 0.5, e, mid + amp * 0.5, 0.6); b.label(String(g.n), (a + e) / 2, mid + amp * 0.5 + 24 * px, 0, { up: 1, kind: "big", rank: 1e9 }); b.label("days of silence", (a + e) / 2, mid + amp * 0.5 + 6 * px, 0, { up: 1, kind: "soft", rank: 1e9 }); }
-        else b.label(`${g.n} days`, (a + e) / 2, y + h + 4 * px, 0, { up: 1, kind: "soft", rank: 500 - k });
+        if (!k) { b.line(a, y + h, a, mid + amp * 0.5, 0.6); b.line(e, y + h, e, mid + amp * 0.5, 0.6); b.line(a, mid + amp * 0.5, e, mid + amp * 0.5, 0.6); b.label(String(g.n), (a + e) / 2, mid + amp * 0.5 + 24 * px, 0, { up: 1, kind: "big", rank: 1e9 }); b.label(tr("days of silence"), (a + e) / 2, mid + amp * 0.5 + 6 * px, 0, { up: 1, kind: "soft", rank: 1e9 }); }
+        else b.label(tr("{0} days", g.n), (a + e) / 2, y + h + 4 * px, 0, { up: 1, kind: "soft", rank: 500 - k });
       });
       return done();
     }
@@ -1112,8 +1113,8 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
       b.fill(all, (run[M] / M) * w, (u, v) => { const q = u * run[M]; let a = 0, e = M; while (e - a > 1) { const m = (a + e) >> 1; if (run[m] <= q) a = m; else e = m; } const f = (q - run[a]) / (run[a + 1] - run[a]); return [X0(a + f), lerp(low, Y(lerp(pace[a], pace[a + 1], f)), 0.01 + v * 0.98), 0]; }, { fine: 2.8, cells: [M / 2, 1], mesh: (t, v) => [lerp(x0, x0 + w, t), lerp(low, Y(pace[Math.round(t * M)]), v), 0] });
       // Green while it rises, red while it falls.
       for (let k = 0; k < M; k++) b.pen([X0(k), Y(pace[k]), 0], [X0(k + 1), Y(pace[k + 1]), 0], 1.7, pace[k + 1] >= pace[k] ? "up" : "down");
-      b.label("a day", x0 + w + 8 * px, T, 1, { up: -1, kind: "soft", rank: 70 });
-      const end = pace[M], peak = Math.max(...pace), text = `peak ${say(peak)}`;
+      b.label(tr("a day"), x0 + w + 8 * px, T, 1, { up: -1, kind: "soft", rank: 70 });
+      const end = pace[M], peak = Math.max(...pace), text = tr("peak {0}", say(peak));
       b.label(say(end), x0 + w + 6 * px, Y(end), 1, { kind: "box", rank: 1e9 });
       b.label(text, Math.min(x0 + w - (textWidth(text, "box") / 2) * px, hold(text, X0(pace.indexOf(peak)))), Y(peak) + 6 * px, 0, { up: 1, kind: "box", rank: 1e9 });
       return done();
@@ -1122,8 +1123,8 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
       b.twin = false;
       // On a narrow page the month before goes first, and then the curve.
       const head = 30 * px, foot = 30 * px, pitch = Math.min(0.2, (H - head - foot) / B.length), ml = longest(B), top = T - head, lo = weekStart(t0), days = (t1 - lo) / DAY + 1, old = now - t0 >= 30 * DAY, slim = W < 420 * px;
-      const heads = [slim ? "30 days" : "Last 30 days", ...(old && !slim ? [tight ? "Before" : "Before that"] : []), ...(old ? ["Change"] : []), "Total"], nums = (slim ? 54 : tight ? 62 : 84) * px, col = (k: number) => L + W - nums * (heads.length - 1 - k), x0 = L + ml, w = Math.max(0, W - ml - nums * heads.length - 10 * px), curve = w >= 90 * px;
-      heads.forEach((t, k) => b.label(t, col(k), T - 4 * px, -1, { up: -1, kind: "soft", rank: 1e9 })); if (curve) b.label("Since the start", x0, T - 4 * px, 1, { up: -1, kind: "soft", rank: 1e9 });
+      const heads = [slim ? tr("30 days") : tr("Last 30 days"), ...(old && !slim ? [tight ? tr("Before") : tr("Before that")] : []), ...(old ? [tr("Change")] : []), tr("Total")], nums = (slim ? 54 : tight ? 62 : 84) * px, col = (k: number) => L + W - nums * (heads.length - 1 - k), x0 = L + ml, w = Math.max(0, W - ml - nums * heads.length - 10 * px), curve = w >= 90 * px;
+      heads.forEach((t, k) => b.label(t, col(k), T - 4 * px, -1, { up: -1, kind: "soft", rank: 1e9 })); if (curve) b.label(tr("Since the start"), x0, T - 4 * px, 1, { up: -1, kind: "soft", rank: 1e9 });
       b.line(L, top, L + W, top, 1);
       const change = (by: number) => (by ? `${by > 0 ? "+" : "\u2212"}${num(Math.abs(by))}` : "0"), row = (l: { late: number; before: number; by: number }, n: number) => [num(l.late), ...(old && !slim ? [num(l.before)] : []), ...(old ? [change(l.by)] : []), num(n)];
       const N = 48, bins = B.map((g) => { const r = new Array(N).fill(0); for (const i of g.ids) r[Math.min(N - 1, Math.floor(((d.ts[i] - lo) / DAY / days) * N))]++; return r; });
@@ -1133,13 +1134,13 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
         if (curve) { b.band(g.ids, x0, x0 + w, () => y + 2 * px, Y, { fine: 3.4 }); b.edge(x0, x0 + w, Y, 0.95, "ink", 200); }
         else g.ids.forEach((i, j) => b.put(i, L + ((j + 0.5) / g.ids.length) * W, y + 1.5 * px));
         b.label(fitted(g.label, most), x0 - 12 * px, y + pitch / 2, -1, { rank: 100 + g.ids.length, ids: g.ids, row: g.key });
-        const at = heads.indexOf("Change");
-        row(l, g.ids.length).forEach((v, j) => b.label(v, col(j), y + pitch / 2, -1, { kind: heads[j].startsWith("Before") || (j === at && !by) ? "soft" : "", rank: 90, row: g.key }));
+        const at = heads.indexOf(tr("Change"));
+        row(l, g.ids.length).forEach((v, j) => b.label(v, col(j), y + pitch / 2, -1, { kind: (heads[j] === tr("Before") || heads[j] === tr("Before that")) || (j === at && !by) ? "soft" : "", rank: 90, row: g.key }));
         if (by && !slim) { const m = y + pitch / 2, q = by > 0 ? 1 : -1, z = 4.5 * px, x = col(at) - (textWidth(change(by)) + 14) * px; b.path([[x - z, m - q * z * 0.7], [x, m + q * z * 0.8], [x + z, m - q * z * 0.7], [x - z, m - q * z * 0.7]], 1, by > 0 ? "up" : "down"); }
         b.line(L, y, L + W, y, 0.22);
       });
       const y = top - B.length * pitch; b.line(L, y, L + W, y, 1); b.line(L, y - 3 * px, L + W, y - 3 * px, 1);
-      b.label("Everything", x0 - 12 * px, y - 18 * px, -1, { rank: 1e8 }); row(lately(d, all, now), total).forEach((v, j) => b.label(v, col(j), y - 18 * px, -1, { rank: 1e8 }));
+      b.label(tr("Everything"), x0 - 12 * px, y - 18 * px, -1, { rank: 1e8 }); row(lately(d, all, now), total).forEach((v, j) => b.label(v, col(j), y - 18 * px, -1, { rank: 1e8 }));
       return done([-0.12, 0.06]);
     }
     case "forgotten": {

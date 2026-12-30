@@ -1,3 +1,4 @@
+import { key, tr } from "./lang.ts";
 export type Speaker = "me" | "ai" | "other";
 
 export interface Folder {
@@ -148,11 +149,11 @@ export const SOURCE_NAMES: Record<string, string> = {
   "gemini-cli": "Gemini CLI",
   whatsapp: "WhatsApp",
   antigravity: "Antigravity",
-  folder: "Notes folder",
-  file: "Files",
-  written: "Written here",
-  assistant: "Saved by an assistant",
-  sample: "Sample",
+  folder: key("Notes folder"),
+  file: key("Files"),
+  written: key("Written here"),
+  assistant: key("Saved by an assistant"),
+  sample: key("Sample"),
 };
 /** Where something was said, at the end of a line: " in Claude". */
-export const inSource = (s: string) => (s === "written" || s === "assistant" || s === "sample" ? "" : ` in ${s === "folder" ? "your notes folder" : s === "file" ? "a file" : SOURCE_NAMES[s] ?? s}`);
+export const inSource = (s: string) => (s === "written" || s === "assistant" || s === "sample" ? "" : ` ${tr("in {0}", s === "folder" ? tr("your notes folder") : s === "file" ? tr("a file") : SOURCE_NAMES[s] ?? s)}`);

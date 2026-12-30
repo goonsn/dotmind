@@ -6,6 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { isLocal, LOCAL } from "../shared/ids.ts";
 import { mend } from "./mend.ts";
 import { Store } from "./store.ts";
+import { tr } from "../shared/lang.ts";
 
 export interface Copy { file: string; at: number; entries: number; notes: number; size: number }
 /** Why the record can't be opened. */
@@ -62,7 +63,7 @@ export class Copies {
       if (!now.rows) return null;
       if (last) try { if (look(join(this.dir, last.file)).mark === now.mark) return last; } catch { /* a new one is needed all the more */ }
       const size = statSync(store.path).size, disk = statfsSync(this.dir);
-      if (disk.bavail * disk.bsize < size * 2 + 200_000_000) throw new Error("There is not enough room on your disk for a copy of your notes.");
+      if (disk.bavail * disk.bsize < size * 2 + 200_000_000) throw new Error(tr("There is not enough room on your disk for a copy of your notes."));
       alone(next);
       store.copyTo(next);
       look(next, true);
@@ -173,7 +174,7 @@ export class Copies {
   }
   /** Asks for a copy to be used at the next start, when nothing has the record open. */
   ask(file: string) {
-    if (!this.list().some((c) => c.file === file)) throw new Error("That copy is not there any more.");
+    if (!this.list().some((c) => c.file === file)) throw new Error(tr("That copy is not there any more."));
     writeFileSync(join(this.dir, "use.json"), JSON.stringify({ file }));
   }
   asked(): string {

@@ -1,20 +1,21 @@
 import { PALETTES, type PaletteName, blend, contrast, luminance } from "./palette.ts";
+import { key } from "./lang.ts";
 
 /** What the dots are arranged into. */
 export const BODIES = {
-  brain: "Brain", spine: "Brain and spine", nerves: "Nervous system", grown: "Growing body",
-  heart: "Heart", lungs: "Lungs", airways: "Airways", thyroid: "Thyroid",
-  stomach: "Stomach", liver: "Liver", gallbladder: "Gallbladder", kidneys: "Kidneys", gut: "Intestines",
-  skeleton: "Skeleton", skull: "Skull", hand: "Hand", foot: "Foot",
-  eye: "Eye", ear: "Inner ear", neuron: "Nerve cell", net: "Nerve network",
-  cell: "Cell", blood: "Blood cells", dna: "DNA", virus: "Virus",
+  brain: key("Brain"), spine: key("Brain and spine"), nerves: key("Nervous system"), grown: key("Growing body"),
+  heart: key("Heart"), lungs: key("Lungs"), airways: key("Airways"), thyroid: key("Thyroid"),
+  stomach: key("Stomach"), liver: key("Liver"), gallbladder: key("Gallbladder"), kidneys: key("Kidneys"), gut: key("Intestines"),
+  skeleton: key("Skeleton"), skull: key("Skull"), hand: key("Hand"), foot: key("Foot"),
+  eye: key("Eye"), ear: key("Inner ear"), neuron: key("Nerve cell"), net: key("Nerve network"),
+  cell: key("Cell"), blood: key("Blood cells"), dna: key("DNA"), virus: key("Virus"),
 } as const;
 export type BodyName = keyof typeof BODIES;
 /** Only shapes that really carry a beat or a signal have a pulse. */
 export const PULSING: BodyName[] = ["spine", "nerves", "grown", "heart", "neuron", "net"];
-export const FORMS = { round: "Round", square: "Square", diamond: "Diamond", ring: "Ring" } as const;
+export const FORMS = { round: key("Round"), square: key("Square"), diamond: key("Diamond"), ring: key("Ring") } as const;
 export type DotForm = keyof typeof FORMS;
-export const LINKS = { strands: "Strands", dots: "Dots", lightning: "Lightning" } as const;
+export const LINKS = { strands: key("Strands"), dots: key("Dots"), lightning: key("Lightning") } as const;
 export type LinkStyle = keyof typeof LINKS;
 
 /** Every setting in the look panel. An empty colour means "whatever reads best on its background". */
@@ -138,7 +139,7 @@ export function worn(l: Look): Look & { rest: string } {
 /** Only the palettes that hold every colour travel. A ramp, one colour or colours picked by hand stay what you chose. */
 export const drifting = (l: Look) => l.drift && !l.one && (l.palette === "dotmind" || l.palette === "neon") && !Object.keys(l.own).length;
 /** Ready-made colours for "one colour". */
-export const ONES: [string, string][] = [["Blue", "#2f8bff"], ["Teal", "#14c8b4"], ["Green", "#3fd45a"], ["Yellow", "#ffd22e"], ["Orange", "#ff8a1f"], ["Red", "#ff4338"], ["Pink", "#ff5fb4"], ["Purple", "#9d6bff"], ["Grey", "#a0a0a0"]];
+export const ONES: [string, string][] = [[key("Blue"), "#2f8bff"], [key("Teal"), "#14c8b4"], [key("Green"), "#3fd45a"], [key("Yellow"), "#ffd22e"], [key("Orange"), "#ff8a1f"], [key("Red"), "#ff4338"], [key("Pink"), "#ff5fb4"], [key("Purple"), "#9d6bff"], [key("Grey"), "#a0a0a0"]];
 /** Black or white, whichever can be read on this background. */
 export const inkOn = (bg: string) => (luminance(bg) > 0.3 ? "#000000" : "#ffffff");
 /** A quieter tone of the text, never so quiet that it is hard to read on this background. */

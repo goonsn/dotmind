@@ -9,6 +9,7 @@ import { useSought } from "./marks.tsx";
 import { readTalk } from "./talk.tsx";
 import { Words } from "./words.tsx";
 import { Dot, EntryRow, Select, forgetPeeks, fromOf, useFocusIn, whoOf, Together } from "./ui.tsx";
+import { tr } from "../../shared/lang.ts";
 
 interface Full { entry: Entry; history: { n: number; text: string | null; editor: string; at: number; hash: string }[]; thread: Entry[]; threadSize: number; near: Entry[] | null }
 
@@ -42,7 +43,7 @@ export function EntryPanel({ id }: { id: number }) {
     if (!draft) return;
     if (!draft.made) keep(key, { text: draft.text, made: at0 }); // its entry got a lasting number, and from now on it knows it again
     if (!draft.made || draft.made === at0) { setEdit(draft.text); return; }
-    const first = `Unsaved correction, ${day(draft.at)}, ${clock(draft.at)}`;
+    const first = tr("Unsaved correction, {0}, {1}", day(draft.at), clock(draft.at));
     let title = first;
     for (let n = 2; kept(`write:${title}`); n++) title = `${first}, ${n}`;
     keep(`write:${title}`, { title, text: draft.text }); drop(key);
@@ -68,61 +69,60 @@ export function EntryPanel({ id }: { id: number }) {
     const t = setTimeout(() => void api<Entry[] | null>(`near?id=${id}`).then((near) => live && setD((x) => (x?.entry.id === id ? { ...x, near: near ?? [] } : x))).catch(() => {}), steps.wait());
     return () => { live = false; clearTimeout(t); };
   }, [id, waits]);
-  if (wrong && (wrong === "gone" || d?.entry.id !== id)) return <aside className="panel" ref={panel} tabIndex={-1} aria-label="Entry"><header><button className="quiet" onClick={() => open(undefined)}>Close</button></header><p className="soft">{wrong === "gone" ? "This entry is no longer in the record." : <>Couldn't open this entry. <button className="link" onClick={() => setAgain((n) => n + 1)}>Try again</button></>}</p></aside>;
-  if (!d || (d.entry.id !== id)) return <aside className="panel" ref={panel} tabIndex={-1} aria-label="Entry" aria-busy="true" />;
+  if (wrong && (wrong === "gone" || d?.entry.id !== id)) return <aside className="panel" ref={panel} tabIndex={-1} aria-label={tr("Entry")}><header><button className="quiet" onClick={() => open(undefined)}>{tr("Close")}</button></header><p className="soft">{wrong === "gone" ? tr("This entry is no longer in the record.") : <>{tr("Couldn't open this entry.")}{" "}<button className="link" onClick={() => setAgain((n) => n + 1)}>{tr("Try again")}</button></>}</p></aside>;
+  if (!d || (d.entry.id !== id)) return <aside className="panel" ref={panel} tabIndex={-1} aria-label={tr("Entry")} aria-busy="true" />;
   const e = d.entry;
   const f = folderOf(e.folderId);
   const at = tab === "thread" && !e.threadId ? "near" : tab;
   const leave = () => { drop(key); setEdit(null); };
   const act = (body: object) => api("entry", { id, ...body }).then(() => forgetPeeks()).catch(fail);
   return (
-    <aside className="panel" ref={panel} tabIndex={-1} aria-label="Entry">
-      {from && <button className="quiet to-pickup" onClick={() => open(undefined)}><svg width="8" height="13" viewBox="0 0 8 13" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M7 1L1.5 6.5 7 12" /></svg>Back to Where was I</button>}
+    <aside className="panel" ref={panel} tabIndex={-1} aria-label={tr("Entry")}>
+      {from && <button className="quiet to-pickup" onClick={() => open(undefined)}><svg width="8" height="13" viewBox="0 0 8 13" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M7 1L1.5 6.5 7 12" /></svg>{tr("Back to Where was I")}</button>}
       <header>
         <span className="who"><Dot color={tintOf(e.folderId)} size={9} /> <span><b>{whoOf(e)}</b>{fromOf(e)}</span></span>
         <Beside trail={trail} step={step} />
-        <button className="quiet icon" aria-label="Close" onClick={() => go({ entry: undefined, pickup: undefined })}><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" strokeWidth="1.4" /></svg></button>
+        <button className="quiet icon" aria-label={tr("Close")} onClick={() => go({ entry: undefined, pickup: undefined })}><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" strokeWidth="1.4" /></svg></button>
       </header>
       <div className="panel-body" ref={box}>
         <p className="when">{day(e.ts)}, {clock(e.ts)}{e.threadTitle ? ` · ${e.threadTitle}` : ""}</p>
         {edit === null ? <div className={`words ${e.speaker}`} dir="auto"><Words text={e.text} tick={e.speaker === "me" ? (line, on, nth) => void tick({ id, line, nth }, on) : undefined} /></div> : (
           <div className="edit">
-            <textarea autoFocus={edit === e.text} dir="auto" aria-label="The words of this entry" value={edit} onKeyDown={(x) => { if (x.key === "Escape") { x.stopPropagation(); if (edit === e.text) leave(); else x.currentTarget.blur(); } }} onChange={(x) => { const text = x.target.value; setEdit(text); if (text === e.text) drop(key); else keep(key, { text, made: e.ts }); }} rows={Math.min(14, 3 + edit.length / 44)} />
-            <div className="row"><button className="solid" onClick={() => void api("entry", { id, do: "edit", text: edit }).then(() => { forgetPeeks(); leave(); }).catch(fail)}>Save</button><button className="quiet" onClick={leave}>Cancel</button></div>
-            <p className="soft small">{edit !== e.text && "Not saved yet. "}The wording from before stays in the history.</p>
+            <textarea autoFocus={edit === e.text} dir="auto" aria-label={tr("The words of this entry")} value={edit} onKeyDown={(x) => { if (x.key === "Escape") { x.stopPropagation(); if (edit === e.text) leave(); else x.currentTarget.blur(); } }} onChange={(x) => { const text = x.target.value; setEdit(text); if (text === e.text) drop(key); else keep(key, { text, made: e.ts }); }} rows={Math.min(14, 3 + edit.length / 44)} />
+            <div className="row"><button className="solid" onClick={() => void api("entry", { id, do: "edit", text: edit }).then(() => { forgetPeeks(); leave(); }).catch(fail)}>{tr("Save")}</button><button className="quiet" onClick={leave}>{tr("Cancel")}</button></div>
+            <p className="soft small">{tr("{0}The wording from before stays in the history.", edit !== e.text && `${tr("Not saved yet.")} `)}</p>
           </div>
         )}
-        {e.tags.length > 0 && <div className="tags">{e.tags.map((t) => <button key={t} title="Remove this tag" onClick={() => void act({ do: "untag", tag: t })}>{t}</button>)}</div>}
-        {e.private && <p className="notice">Private. No assistant can read this, and it is left out of the brain, search and notes.</p>}
+        {e.tags.length > 0 && <div className="tags">{e.tags.map((t) => <button key={t} title={tr("Remove this tag")} onClick={() => void act({ do: "untag", tag: t })}>{t}</button>)}</div>}
+        {e.private && <p className="notice">{tr("Private. No assistant can read this, and it is left out of the brain, search and notes.")}</p>}
 
         <div className="does">
-          <label className="move">Project
-            <Select key={id} value={e.folderId ?? 0} onPick={(v) => file(folders.find((o) => o.id === +v)?.name ?? "Unsorted")}>
-              <option value={0}>Unsorted</option>
+          <label className="move">{tr("Project")}<Select key={id} value={e.folderId ?? 0} onPick={(v) => file(folders.find((o) => o.id === +v)?.name ?? tr("Unsorted"))}>
+              <option value={0}>{tr("Unsorted")}</option>
               {folders.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
             </Select>
           </label>
-          {e.threadId && d.threadSize > 1 && <div className="moved"><Drop open={!!filed?.open}>{filed && <p>Moved to {filed.to}. <button className="link" onClick={() => { setFiled({ ...filed, open: false }); void run("file_entries", { ids: [`e${id}`], folder: filed.to, conversations: true }); }}>Move the whole conversation ({num(d.threadSize)})</button></p>}</Drop></div>}
-          {!e.private && !/^\s*(?:[-*•]|\d+[.)])\s+\[ \]\s/m.test(e.text) && (e.tags.includes("loose end") ? <button className="line" onClick={() => void tick({ id }, true)}>Done</button> : <button className="line" onClick={() => void tick({ id }, false)}>Add to loose ends</button>)}
-          <button className="line" onClick={() => setEdit((x) => x ?? e.text)}>Correct</button>
-          <button className="line" onClick={() => void copy(e.text, "Entry")}>Copy</button>
-          <button className="line" onClick={() => void act({ do: "private", on: !e.private })}>{e.private ? "Make readable" : "Make private"}</button>
-          {e.threadId && <button className="line" onClick={() => void run("not_mine", { id: `e${id}` }).then(() => open(undefined))}>Not mine</button>}
-          {!erase ? <button className="line" onClick={() => setErase(true)}>Erase</button> : (
-            <div className="sure"><p>Erase these words for good? This can't be undone.</p><div className="row"><button className="danger" onClick={() => void act({ do: "erase" }).then(() => { drop(key); if (steps.to !== id || !(step(1) || step(-1))) open(undefined); })}>Erase</button><button className="quiet" onClick={() => setErase(false)}>Keep</button></div></div>
+          {e.threadId && d.threadSize > 1 && <div className="moved"><Drop open={!!filed?.open}>{filed && <p>{tr("Moved to {0}.", filed.to)}{" "}<button className="link" onClick={() => { setFiled({ ...filed, open: false }); void run("file_entries", { ids: [`e${id}`], folder: filed.to, conversations: true }); }}>{tr("Move the whole conversation ({0})", num(d.threadSize))}</button></p>}</Drop></div>}
+          {!e.private && !/^\s*(?:[-*•]|\d+[.)])\s+\[ \]\s/m.test(e.text) && (e.tags.includes("loose end") ? <button className="line" onClick={() => void tick({ id }, true)}>{tr("Done")}</button> : <button className="line" onClick={() => void tick({ id }, false)}>{tr("Add to loose ends")}</button>)}
+          <button className="line" onClick={() => setEdit((x) => x ?? e.text)}>{tr("Correct")}</button>
+          <button className="line" onClick={() => void copy(e.text, tr("Entry"))}>{tr("Copy")}</button>
+          <button className="line" onClick={() => void act({ do: "private", on: !e.private })}>{e.private ? tr("Make readable") : tr("Make private")}</button>
+          {e.threadId && <button className="line" onClick={() => void run("not_mine", { id: `e${id}` }).then(() => open(undefined))}>{tr("Not mine")}</button>}
+          {!erase ? <button className="line" onClick={() => setErase(true)}>{tr("Erase")}</button> : (
+            <div className="sure"><p>{tr("Erase these words for good? This can't be undone.")}</p><div className="row"><button className="danger" onClick={() => void act({ do: "erase" }).then(() => { drop(key); if (steps.to !== id || !(step(1) || step(-1))) open(undefined); })}>{tr("Erase")}</button><button className="quiet" onClick={() => setErase(false)}>{tr("Keep")}</button></div></div>
           )}
         </div>
 
         <Together className="tabs" role="tablist">
-          <button role="tab" aria-selected={at === "near"} onClick={() => setTab("near")}>Related</button>
-          {e.threadId && <button role="tab" aria-selected={at === "thread"} onClick={() => setTab("thread")}>Conversation <span>{num(d.threadSize)}</span></button>}
-          <button role="tab" aria-selected={at === "history"} onClick={() => setTab("history")}>History <span>{d.history.length}</span></button>
+          <button role="tab" aria-selected={at === "near"} onClick={() => setTab("near")}>{tr("Related")}</button>
+          {e.threadId && <button role="tab" aria-selected={at === "thread"} onClick={() => setTab("thread")}>{tr("Conversation")}{" "}<span>{num(d.threadSize)}</span></button>}
+          <button role="tab" aria-selected={at === "history"} onClick={() => setTab("history")}>{tr("History")}{" "}<span>{d.history.length}</span></button>
         </Together>
-        {at === "near" && d.near && (d.near.length ? d.near.map((x) => <EntryRow key={x.id} e={x} />) : <p className="soft">Nothing else mentions these words yet.{e.threadId && d.threadSize > 1 && <> <button className="link" onClick={() => setTab("thread")}>See its conversation</button></>}</p>)}
-        {at === "thread" && (<><div className="row all">{d.threadSize > 1 && <button className="line" onClick={() => readTalk(id)}>Read it all</button>}{!e.private && <button className="line" onClick={() => go({ entry: undefined, pickup: { thread: e.threadId! } })}>Where was I</button>}</div>{d.thread.map((x) => <EntryRow key={x.id} e={x} active={x.id === id} showFolder={false} />)}</>)}
+        {at === "near" && d.near && (d.near.length ? d.near.map((x) => <EntryRow key={x.id} e={x} />) : <p className="soft">{tr("Nothing else mentions these words yet.")}{e.threadId && d.threadSize > 1 && <> <button className="link" onClick={() => setTab("thread")}>{tr("See its conversation")}</button></>}</p>)}
+        {at === "thread" && (<><div className="row all">{d.threadSize > 1 && <button className="line" onClick={() => readTalk(id)}>{tr("Read it all")}</button>}{!e.private && <button className="line" onClick={() => go({ entry: undefined, pickup: { thread: e.threadId! } })}>{tr("Where was I")}</button>}</div>{d.thread.map((x) => <EntryRow key={x.id} e={x} active={x.id === id} showFolder={false} />)}</>)}
         {at === "history" && (
           <ol className="history">
-            {d.history.map((h) => <li key={h.n}><b>{h.n === 1 ? "First wording" : `Version ${h.n}`}</b><span>{day(h.at)} by {h.editor}</span>{h.n !== d.entry.version && <p>{h.text ?? "Erased"}</p>}<code title="The seal links this version to every one before it">{h.hash.slice(0, 16)}</code></li>)}
+            {d.history.map((h) => <li key={h.n}><b>{h.n === 1 ? tr("First wording") : tr("Version {0}", h.n)}</b><span>{tr("{0} by {1}", day(h.at), h.editor)}</span>{h.n !== d.entry.version && <p>{h.text ?? tr("Erased")}</p>}<code title={tr("The seal links this version to every one before it")}>{h.hash.slice(0, 16)}</code></li>)}
           </ol>
         )}
       </div>

@@ -1,8 +1,9 @@
 import type { BrainData, Dim, Filter, Folder } from "./types.ts";
 import { SOURCE_NAMES, SPEAKERS } from "./types.ts";
+import { key, place, tr } from "./lang.ts";
 
-const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-const SPEAKER_NAMES = ["You", "AI", "Other people"];
+const WEEKDAYS = [key("Mon"), key("Tue"), key("Wed"), key("Thu"), key("Fri"), key("Sat"), key("Sun")];
+const SPEAKER_NAMES = [key("You"), key("AI"), key("Other people")];
 const DAY = 86400000;
 
 export interface Axis {
@@ -58,7 +59,7 @@ export function axisFor(d: BrainData, dim: Dim, seen: Map<string, number>, folde
   if (dim === "folder") {
     const byId = new Map(folders.map((f) => [String(f.id), f]));
     return keys.sort((a, b) => (a === "0" ? 1 : b === "0" ? -1 : byCount(a, b)))
-      .map((key) => ({ key, label: byId.get(key)?.name ?? "Unsorted", color: byId.get(key)?.color ?? -1 }));
+      .map((key) => ({ key, label: byId.get(key)?.name ?? tr("Unsorted"), color: byId.get(key)?.color ?? -1 }));
   }
   if (dim === "month") {
     keys.sort();
@@ -68,7 +69,7 @@ export function axisFor(d: BrainData, dim: Dim, seen: Map<string, number>, folde
     const last = keys.at(-1)!;
     for (;;) {
       const key = `${y}-${String(m).padStart(2, "0")}`;
-      const name = new Date(y, m - 1).toLocaleString("en", { month: "short" });
+      const name = new Date(y, m - 1).toLocaleString(place("en"), { month: "short" });
       out.push({ key, label: m === 1 || !out.length ? `${name} ${String(y).slice(2)}` : name });
       if (key >= last) return out;
       if (++m > 12) { m = 1; y++; }
@@ -83,14 +84,14 @@ export function axisFor(d: BrainData, dim: Dim, seen: Map<string, number>, folde
     const out: Axis[] = [];
     // Half a day of slack keeps the step on Monday across clock changes.
     for (let t = nums[0]; t <= nums.at(-1)!; t = dim === "week" ? weekStart(t + 7.5 * DAY) : new Date(new Date(t).getFullYear(), new Date(t).getMonth(), new Date(t).getDate() + 1).getTime()) {
-      out.push({ key: String(t), label: new Date(t).toLocaleDateString("en", { day: "numeric", month: "short" }) });
+      out.push({ key: String(t), label: new Date(t).toLocaleDateString(place("en"), { day: "numeric", month: "short" }) });
     }
     return out;
   }
-  if (dim === "weekday") return WEEKDAYS.map((label, k) => ({ key: String(k), label }));
+  if (dim === "weekday") return WEEKDAYS.map((label, k) => ({ key: String(k), label: tr(label) }));
   if (dim === "hour") return Array.from({ length: 24 }, (_, h) => ({ key: String(h), label: String(h).padStart(2, "0") }));
-  const name = (k: string) => dim === "source" ? SOURCE_NAMES[d.sources[+k]] ?? d.sources[+k]
-    : dim === "speaker" ? SPEAKER_NAMES[+k] : d.tagNames[+k];
+  const name = (k: string) => dim === "source" ? tr(SOURCE_NAMES[d.sources[+k]] ?? d.sources[+k])
+    : dim === "speaker" ? tr(SPEAKER_NAMES[+k]) : d.tagNames[+k];
   return keys.sort(byCount).map((key) => ({ key, label: name(key) }));
 }
 

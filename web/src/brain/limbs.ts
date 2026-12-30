@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { BONES } from "./anatomy.ts";
+import { tr } from "../../../shared/lang.ts";
 
 /**
  * What can move by itself on a shape that stands alone: the ball of the eye, and the bones of the skeleton.
@@ -92,8 +93,8 @@ class Limb {
 
 /** A place on the skeleton you can take hold of. */
 export interface Hold { name: string; bone: number; at: V }
-const both = (name: string, bone: number, p: V): Hold[] => [{ name: `Left ${name}`, bone, at: p }, { name: `Right ${name}`, bone: bone + 7, at: [-p[0], p[1], p[2]] }];
-export const HOLDS: readonly Hold[] = [{ name: "Head", bone: HEAD, at: CROWN }, ...both("elbow", 1, ARM.bend), ...both("hand", 2, ARM.hold), ...both("knee", 4, LEG.bend), ...both("foot", 6, LEG.hold)];
+const both = (left: string, right: string, bone: number, p: V): Hold[] => [{ name: left, bone, at: p }, { name: right, bone: bone + 7, at: [-p[0], p[1], p[2]] }];
+export const HOLDS: readonly Hold[] = [{ name: tr("Head"), bone: HEAD, at: CROWN }, ...both(tr("Left elbow"), tr("Right elbow"), 1, ARM.bend), ...both(tr("Left hand"), tr("Right hand"), 2, ARM.hold), ...both(tr("Left knee"), tr("Right knee"), 4, LEG.bend), ...both(tr("Left foot"), tr("Right foot"), 6, LEG.hold)];
 
 export class Limbs {
   readonly uni: ReturnType<typeof limbUni>;

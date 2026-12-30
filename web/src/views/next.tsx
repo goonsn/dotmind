@@ -10,11 +10,12 @@ import { calm } from "../flight.ts";
 import { Back } from "../phone.tsx";
 import { api, count, day, fail, get, go, loadNexts, open, set, signIn, tintOf, toast, useApp } from "../store.ts";
 import { Dot, PeekTip, Popover, useSize } from "../ui.tsx";
+import { tr } from "../../../shared/lang.ts";
 
 type Rgb = number[];
 const rgb = (h: string): Rgb => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)), mix = (a: Rgb, b: Rgb, t: number) => a.map((v, i) => v + (b[i] - v) * t);
 /** Nothing is claimed about two subjects until an AI has read them. */
-const UNREAD = "Your AI hasn't read these two yet.";
+const UNREAD = tr("Your AI hasn't read these two yet.");
 const says = (l: Linked) => l.told?.say ?? UNREAD;
 /** The colour its dots have right now, also while the colours of the brain slowly shift. */
 const colour = (s: Pick<LinkSide, "folderId">): Rgb => {
@@ -155,9 +156,9 @@ function Pick({ value, label, onChange }: { value: string; label: string; onChan
         }} />
       {on && all.length > 0 && (
         <Popover close={() => setOn(false)} className="picks"><div id={list} role="listbox" aria-label={label}>
-          {mine.length > 0 && <h3>Projects</h3>}
+          {mine.length > 0 && <h3>{tr("Projects")}</h3>}
           {mine.map((f, i) => <button type="button" key={f.id} {...one(i)} onClick={() => take(f.name)}><Dot color={tintOf(f.id)} /><span>{f.name}</span><em>{count(f.count)}</em></button>)}
-          {more.length > 0 && <h3>Names that come up often</h3>}
+          {more.length > 0 && <h3>{tr("Names that come up often")}</h3>}
           {more.map((t, i) => <button type="button" key={t} {...one(mine.length + i)} onClick={() => take(t)}><span>{t}</span></button>)}
         </div></Popover>
       )}
@@ -175,7 +176,7 @@ function AskRow({ own }: { own: boolean }) {
   const go = async (e: FormEvent) => {
     e.preventDefault();
     if (busy) return;
-    if (own ? !q.trim() : !a.trim() || !b.trim()) { toast(own ? "Type your question first" : "Pick two subjects first"); return; }
+    if (own ? !q.trim() : !a.trim() || !b.trim()) { toast(own ? tr("Type your question first") : tr("Pick two subjects first")); return; }
     setBusy(true); set({ nextError: null });
     try {
       if (own && hasAi()) { await api("next/think", { doing: "ask", ask: q }); return; }
@@ -187,9 +188,9 @@ function AskRow({ own }: { own: boolean }) {
   };
   return (
     <form className="ask-row" onSubmit={go}>
-      {own ? <input className="own" autoFocus value={q} maxLength={300} placeholder="What do my notes on sleep and school have in common?" aria-label="Your question" onChange={(e) => setQ(e.target.value)} />
-        : <div className="two-picks"><span>Find a connection between</span><Pick value={a} onChange={setA} label="one subject" /><span>and</span><Pick value={b} onChange={setB} label="another" /></div>}
-      <button className="solid" disabled={busy || !!job}>{busy || job?.doing === "ask" ? "Looking" : "Find it"}</button>
+      {own ? <input className="own" autoFocus value={q} maxLength={300} placeholder={tr("What do my notes on sleep and school have in common?")} aria-label={tr("Your question")} onChange={(e) => setQ(e.target.value)} />
+        : <div className="two-picks"><span>{tr("Find a connection between")}</span><Pick value={a} onChange={setA} label={tr("one subject")} /><span>{tr("and")}</span><Pick value={b} onChange={setB} label={tr("another")} /></div>}
+      <button className="solid" disabled={busy || !!job}>{busy || job?.doing === "ask" ? tr("Looking") : tr("Find it")}</button>
     </form>
   );
 }
@@ -197,21 +198,21 @@ function AskRow({ own }: { own: boolean }) {
 // ---- one connection ----
 
 const Pair = ({ link: { a, b } }: { link: Linked }) => <span className="pair"><span><Dot color={tintOf(a.folderId)} size={9} /><b>{a.name}</b><i /></span><span><Dot color={tintOf(b.folderId)} size={9} /><b>{b.name}</b></span></span>;
-const Busy = ({ text }: { text: string }) => <div className="next-busy" role="status"><span className="thinking"><i /><i /><i /></span><span>{text}</span><button className="link" onClick={() => void api("next/stop", {}).catch(fail)}>Stop</button></div>;
+const Busy = ({ text }: { text: string }) => <div className="next-busy" role="status"><span className="thinking"><i /><i /><i /></span><span>{text}</span><button className="link" onClick={() => void api("next/stop", {}).catch(fail)}>{tr("Stop")}</button></div>;
 
 function Trouble() {
   const e = useApp((a) => a.nextError), who = e?.signedOut;
   if (!e) return null;
-  return <p className="trouble" role="alert">{e.text}{who && !PHONE && <> <button className="link" onClick={() => { set({ nextError: null }); void signIn(false, who === "gemini" ? "gemini" : "claude"); }}>Sign in</button></>}</p>;
+  return <p className="trouble" role="alert">{e.text}{who && !PHONE && <> <button className="link" onClick={() => { set({ nextError: null }); void signIn(false, who === "gemini" ? "gemini" : "claude"); }}>{tr("Sign in")}</button></>}</p>;
 }
 
 function Side({ s }: { s: LinkSide }) {
   const [all, setAll] = useState(false), few = PHONE ? 2 : 3;
   return (
     <div>
-      <h3><Dot color={tintOf(s.folderId)} size={9} />From {s.name}</h3>
-      {s.entries.slice(0, all ? 99 : few).map((e) => <button key={e.id} className="from" onClick={() => open(e.id)}><time>{day(e.ts)}, {e.source === "written" ? "written here" : `${e.speaker === "me" ? "you" : "AI"} in ${SOURCE_NAMES[e.source] ?? e.source}`}</time><span>{e.text}</span></button>)}
-      {s.entries.length > few && <button className="link small" onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show ${s.entries.length - few} more`}</button>}
+      <h3><Dot color={tintOf(s.folderId)} size={9} />{tr("From {0}", s.name)}</h3>
+      {s.entries.slice(0, all ? 99 : few).map((e) => <button key={e.id} className="from" onClick={() => open(e.id)}><time>{day(e.ts)}, {e.source === "written" ? tr("written here") : e.speaker === "me" ? tr("you in {0}", tr(SOURCE_NAMES[e.source] ?? e.source)) : tr("AI in {0}", tr(SOURCE_NAMES[e.source] ?? e.source))}</time><span>{e.text}</span></button>)}
+      {s.entries.length > few && <button className="link small" onClick={() => setAll(!all)}>{all ? tr("Show fewer") : tr("Show {0} more", s.entries.length - few)}</button>}
     </div>
   );
 }
@@ -221,13 +222,13 @@ function Ask({ link, q, first, who, web }: { link: Linked; q: Question; first: b
   const job = useApp((a) => a.nextJob), busy = job?.doing === "research" && job.key === link.key && job.q === q.q;
   return (
     <li>
-      <div className="ask-line"><span>{q.q}</span>{!busy && web && <button className={first && !q.found ? "solid" : "line"} disabled={!!job} onClick={() => void think({ doing: "research", key: link.key, q: q.q })}>{q.found ? "Look again" : "Research it for me"}</button>}</div>
-      {busy && <Busy text={`${who} is searching the web`} />}
+      <div className="ask-line"><span>{q.q}</span>{!busy && web && <button className={first && !q.found ? "solid" : "line"} disabled={!!job} onClick={() => void think({ doing: "research", key: link.key, q: q.q })}>{q.found ? tr("Look again") : tr("Research it for me")}</button>}</div>
+      {busy && <Busy text={tr("{0} is searching the web", who)} />}
       {q.found && !busy && (
         <div className="found-out">
           {q.found.text.split(/\n+/).map((p, i) => <p key={i}>{p}</p>)}
-          {q.found.sources.length > 0 ? <ol>{q.found.sources.map((s) => <li key={s.url}><a href={s.url} target="_blank" rel="noreferrer">{s.title}</a> <span>{host(s.url)}</span></li>)}</ol> : <p className="soft small">It named no pages for this, so check it before you rely on it.</p>}
-          <p className="soft small">Looked up by {q.found.by}, {day(q.found.at)}</p>
+          {q.found.sources.length > 0 ? <ol>{q.found.sources.map((s) => <li key={s.url}><a href={s.url} target="_blank" rel="noreferrer">{s.title}</a> <span>{host(s.url)}</span></li>)}</ol> : <p className="soft small">{tr("It named no pages for this, so check it before you rely on it.")}</p>}
+          <p className="soft small">{tr("Looked up by {0}, {1}", q.found.by, day(q.found.at))}</p>
         </div>
       )}
     </li>
@@ -235,7 +236,7 @@ function Ask({ link, q, first, who, web }: { link: Linked; q: Question; first: b
 }
 
 /** Without an AI there is nobody to look. */
-const Wants = () => <div className="explain"><button className="solid" onClick={() => go({ screen: "connections" })}>{PHONE ? "Connect your computer" : "Connect an AI"}</button><span className="soft small">{PHONE ? "Your AI searches through your computer." : "This needs Claude, Gemini or an AI on this computer."}</span></div>;
+const Wants = () => <div className="explain"><button className="solid" onClick={() => go({ screen: "connections" })}>{PHONE ? tr("Connect your computer") : tr("Connect an AI")}</button><span className="soft small">{PHONE ? tr("Your AI searches through your computer.") : tr("This needs Claude, Gemini or an AI on this computer.")}</span></div>;
 
 function Open({ link }: { link: Linked }) {
   const wrong = useApp((a) => a.nextError);
@@ -249,26 +250,26 @@ function Open({ link }: { link: Linked }) {
       ...link.next.flatMap((q) => (q.found ? [{ text: `## ${q.q}`, cites: [], by }, ...q.found.text.split(/\n+/).map((text) => ({ text, cites: [], by })), ...q.found.sources.map((s) => ({ text: `- ${s.title}: ${s.url}`, cites: [], by }))] : [])),
       ...(link.next.some((q) => !q.found) ? [{ text: "## Still to look into", cites: [], by }, ...link.next.filter((q) => !q.found).map((q) => ({ text: `- ${q.q}`, cites: [], by }))] : []),
     ];
-    try { setNote((await api<{ id: number }>("note", { title: `${a.name} and ${b.name}`, lines, folderId: a.folderId })).id); toast("Saved as a note"); } catch (e) { fail(e); }
+    try { setNote((await api<{ id: number }>("note", { title: `${a.name} and ${b.name}`, lines, folderId: a.folderId })).id); toast(tr("Saved as a note")); } catch (e) { fail(e); }
   };
   return (
     <article className="open-link">
       <Halves link={link} />
       <div className="link-body">
-        {link.ask && <p className="soft asked">You asked: {link.ask}</p>}
+        {link.ask && <p className="soft asked">{tr("You asked: {0}", link.ask)}</p>}
         <p className="say">{says(link)}</p>
-        {telling ? <Busy text={`${who || "Your AI"} is reading your notes on both`} /> : !link.told && (ai
-          ? <div className="explain"><button className="solid" disabled={!!job} onClick={() => void think({ doing: "tell", key: link.key })}>Explain it with {who}</button><span className="soft small">{who} reads up to {count(reads, "matching entry", "matching entries")}. Private ones are never sent.</span></div>
+        {telling ? <Busy text={tr("{0} is reading your notes on both", who || tr("Your AI"))} /> : !link.told && (ai
+          ? <div className="explain"><button className="solid" disabled={!!job} onClick={() => void think({ doing: "tell", key: link.key })}>{tr("Explain it with {0}", who)}</button><span className="soft small">{tr("{0} reads up to {1}. Private ones are never sent.", who, count(reads, tr("matching entry"), tr("matching entries")))}</span></div>
           : <Wants />)}
         {!wrong?.seek && <Trouble />}
         <div className="two"><Side key={`a${link.key}`} s={a} /><Side key={`b${link.key}`} s={b} /></div>
-        {link.next.length > 0 && <section className="look-into"><h3>You could look into</h3><ul>{link.next.map((q, i) => <Ask key={q.q} link={link} q={q} first={i === link.next.findIndex((x) => !x.found)} who={who} web={web} />)}</ul>
-          {!web && <p className="soft small">Looking things up online needs Claude or Gemini.</p>}</section>}
+        {link.next.length > 0 && <section className="look-into"><h3>{tr("You could look into")}</h3><ul>{link.next.map((q, i) => <Ask key={q.q} link={link} q={q} first={i === link.next.findIndex((x) => !x.found)} who={who} web={web} />)}</ul>
+          {!web && <p className="soft small">{tr("Looking things up online needs Claude or Gemini.")}</p>}</section>}
         <footer>
-          {link.told && <button className="line" onClick={() => (note ? go({ screen: "notes", note }) : void keep())}>{note ? "Open the note" : "Save as a note"}</button>}
-          {link.told && ai && !telling && <button className="link" disabled={!!job} onClick={() => void think({ doing: "tell", key: link.key })}>Explain it again</button>}
-          <button className="link" onClick={drop}>{link.mine ? "Remove this" : "Hide this"}</button>
-          {link.told && <span className="soft small">Explained by {link.told.by}, {day(link.told.at)}</span>}
+          {link.told && <button className="line" onClick={() => (note ? go({ screen: "notes", note }) : void keep())}>{note ? tr("Open the note") : tr("Save as a note")}</button>}
+          {link.told && ai && !telling && <button className="link" disabled={!!job} onClick={() => void think({ doing: "tell", key: link.key })}>{tr("Explain it again")}</button>}
+          <button className="link" onClick={drop}>{link.mine ? tr("Remove this") : tr("Hide this")}</button>
+          {link.told && <span className="soft small">{tr("Explained by {0}, {1}", link.told.by, day(link.told.at))}</span>}
         </footer>
       </div>
     </article>
@@ -281,21 +282,21 @@ function Open({ link }: { link: Linked }) {
 function Seek({ some }: { some: boolean }) {
   const job = useApp((a) => a.nextJob), server = useApp((a) => a.server!), none = useApp((a) => a.nextNone), error = useApp((a) => a.nextError);
   const [how, setHow] = useState<"" | "two" | "own">("");
-  const ai = server.engine !== "none", who = ai ? engineName(server.engine, server.claudeModel).split(" ")[0] : "Your AI", on = job?.doing === "search", steps = on ? job.steps ?? [] : [], now = steps.at(-1);
+  const ai = server.engine !== "none", who = ai ? engineName(server.engine, server.claudeModel).split(" ")[0] : tr("Your AI"), on = job?.doing === "search", steps = on ? job.steps ?? [] : [], now = steps.at(-1);
   const few = server.folders.filter((f) => f.count > 2).length < 2;
   return (
     <div className="seek">
       <div className="seek-words" aria-live="polite">
         {on ? <>
-          <h2>{now && now.real === undefined ? `Comparing ${now.a.name} and ${now.b.name}` : now ? "Looking for the next pair" : `${who} is reading your ${job.reads ? `${job.reads} projects` : "projects"}`}</h2>
-          {steps.length > 0 ? <ul>{steps.map((s, i) => <li key={i}><span>{s.a.name} and {s.b.name}</span><em>{s.real === undefined ? "Reading both" : s.real ? "Found one" : "Nothing real"}</em></li>)}</ul> : <p>First a little of everything, then the pairs that look promising.</p>}
-          <Busy text="This takes a minute or two. You can do something else meanwhile." />
+          <h2>{now && now.real === undefined ? tr("Comparing {0} and {1}", now.a.name, now.b.name) : now ? tr("Looking for the next pair") : job.reads ? tr("{0} is reading your {1} projects", who, job.reads) : tr("{0} is reading your projects", who)}</h2>
+          {steps.length > 0 ? <ul>{steps.map((s, i) => <li key={i}><span>{tr("{0} and {1}", s.a.name, s.b.name)}</span><em>{s.real === undefined ? tr("Reading both") : s.real ? tr("Found one") : tr("Nothing real")}</em></li>)}</ul> : <p>{tr("First a little of everything, then the pairs that look promising.")}</p>}
+          <Busy text={tr("This takes a minute or two. You can do something else meanwhile.")} />
         </> : <>
-          <h2>{none ? "Nothing really belongs together this time" : some ? "Do you want to find another connection?" : "Do you want to find a connection?"}</h2>
-          <p>{few ? "Once you have saved things about a few different subjects, your AI can look for what connects them." : none ? `${who} compared the most promising pairs and found no true connection. Add more, or ask about two subjects yourself.` : `${who} reads through your projects and looks for ideas that belong together. Private entries are never sent.`}</p>
-          {!few && (ai ? <div className="seek-go"><button className="solid" disabled={!!job} onClick={() => { set({ nextOpen: "" }); void think({ doing: "search" }); }}>{none ? "Search again" : "Yes, search"}</button>{!how && <button className="link" onClick={() => setHow("two")}>Ask about two subjects</button>}</div> : <Wants />)}
-          {!few && ai && how && <><AskRow own={how === "own"} /><button className="link small" onClick={() => setHow(how === "own" ? "two" : "own")}>{how === "own" ? "Pick two subjects instead" : "Ask in your own words instead"}</button></>}
-          {job?.doing === "ask" && <Busy text="Your AI is working out which subjects you mean" />}
+          <h2>{none ? tr("Nothing really belongs together this time") : some ? tr("Do you want to find another connection?") : tr("Do you want to find a connection?")}</h2>
+          <p>{few ? tr("Once you have saved things about a few different subjects, your AI can look for what connects them.") : none ? tr("{0} compared the most promising pairs and found no true connection. Add more, or ask about two subjects yourself.", who) : tr("{0} reads through your projects and looks for ideas that belong together. Private entries are never sent.", who)}</p>
+          {!few && (ai ? <div className="seek-go"><button className="solid" disabled={!!job} onClick={() => { set({ nextOpen: "" }); void think({ doing: "search" }); }}>{none ? tr("Search again") : tr("Yes, search")}</button>{!how && <button className="link" onClick={() => setHow("two")}>{tr("Ask about two subjects")}</button>}</div> : <Wants />)}
+          {!few && ai && how && <><AskRow own={how === "own"} /><button className="link small" onClick={() => setHow(how === "own" ? "two" : "own")}>{how === "own" ? tr("Pick two subjects instead") : tr("Ask in your own words instead")}</button></>}
+          {job?.doing === "ask" && <Busy text={tr("Your AI is working out which subjects you mean")} />}
           {error?.seek && <Trouble />}
         </>}
       </div>
@@ -312,7 +313,7 @@ const Item = ({ link, on }: { link: Linked; on: boolean }) => (
     const cols = e.currentTarget.closest<HTMLElement>(".next-cols")!;
     requestAnimationFrame(() => stacked(cols) && follow(cols));
   }}>
-    <Pair link={link} /><span className="link-says">{says(link)}</span>{link.fresh && <em className="tag">New</em>}
+    <Pair link={link} /><span className="link-says">{says(link)}</span>{link.fresh && <em className="tag">{tr("New")}</em>}
   </button>
 );
 
@@ -342,17 +343,17 @@ export function Next() {
     see.observe(at);
     return () => see.disconnect();
   }, [!!link]);
-  if (PHONE && link) return <section className="view next" ref={page}><Back label="What's next" to={() => set({ nextOpen: "", nextError: null })} /><Open key={link.key} link={link} /></section>;
+  if (PHONE && link) return <section className="view next" ref={page}><Back label={tr("What's next")} to={() => set({ nextOpen: "", nextError: null })} /><Open key={link.key} link={link} /></section>;
   return (
     <section className="view next" ref={page}>
       <div className="next-page">
-        <h1>What's next</h1>
+        <h1>{tr("What's next")}</h1>
         <Seek some={all.length > 0} />
         {nexts && all.length > 0 && (
           <div className="next-cols" ref={cols}>
             <div className="link-list">
-              {nexts!.asked.length > 0 && <><h2>You asked</h2>{nexts!.asked.map((l) => <Item key={l.key} link={l} on={l === link} />)}</>}
-              {nexts!.found.length > 0 && <><h2>Your AI found{fresh > 0 && <span>{fresh} new</span>}</h2>{nexts!.found.map((l) => <Item key={l.key} link={l} on={l === link} />)}</>}
+              {nexts!.asked.length > 0 && <><h2>{tr("You asked")}</h2>{nexts!.asked.map((l) => <Item key={l.key} link={l} on={l === link} />)}</>}
+              {nexts!.found.length > 0 && <><h2>{tr("Your AI found")}{fresh > 0 && <span>{tr("{0} new", fresh)}</span>}</h2>{nexts!.found.map((l) => <Item key={l.key} link={l} on={l === link} />)}</>}
             </div>
             {link && <Open key={link.key} link={link} />}
           </div>

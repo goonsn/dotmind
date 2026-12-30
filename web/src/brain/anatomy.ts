@@ -1,4 +1,5 @@
 import type { ScanName } from "./scans.ts";
+import { tr } from "../../../shared/lang.ts";
 
 type V = [number, number, number];
 /** Where a model lies in the real body. The table was measured from the same scan the models come from, in millimetres. */
@@ -18,24 +19,24 @@ const FOOT: Place = { file: "foot", scale: all(92.794527), at: [-97.405461, 4.20
 export const BONES: Place = { file: "skeleton", scale: all(696.632612), at: [0.252327, 782.89505, 109.0215] };
 /** Every part of the grown body. The number of a part is its place in this list. */
 export const PARTS: readonly PartSpec[] = [
-  { key: "brain", name: "Brain", room: 10000, share: 0 },
-  { key: "spine", name: "Spine", room: 10000, share: 0, model: { file: "backbone", scale: all(332.65), at: [-0.694, 1132.13, 54.7] } },
-  { key: "ribs", name: "Ribs", room: 4000, share: 3 },
-  { key: "arms", name: "Arms", room: 2200, share: 1.6 },
-  { key: "legs", name: "Legs", room: 3400, share: 2.6 },
-  { key: "lefthand", name: "Left hand", room: 700, share: 1.2, model: HAND, flip: true },
-  { key: "righthand", name: "Right hand", room: 700, share: 1.2, model: HAND },
-  { key: "leftfoot", name: "Left foot", room: 500, share: 1, model: FOOT, flip: true },
-  { key: "rightfoot", name: "Right foot", room: 500, share: 1, model: FOOT },
-  { key: "skull", name: "Skull", room: 2000, share: 1.6, model: { file: "skull", scale: all(104.702439), at: [-0.666, 1528.95, 86.416] } },
-  { key: "heart", name: "Heart", room: 1400, share: 1.4, model: { file: "heart", scale: all(68.103215), at: [21.772362, 1245.581624, 113.607419] } },
-  { key: "lungs", name: "Lungs", room: 1800, share: 1.8, model: { file: "lungs", scale: all(110), at: [4.446, 1266, 95] } },
-  { key: "liver", name: "Liver", room: 1400, share: 1.4, model: { file: "liver", scale: all(97.334588), at: [-10.3486, 1105.54, 122.87085] } },
-  { key: "stomach", name: "Stomach", room: 1000, share: 1, model: { file: "stomach", scale: all(108.110893), at: [19.94985, 1099.125438, 132.296438] } },
-  { key: "kidneys", name: "Kidneys", room: 1000, share: 1, model: { file: "kidneys", scale: all(157.750238), at: [1.4038, 955.36975, 94.65065] } },
-  { key: "gut", name: "Intestines", room: 1600, share: 1.6, model: { file: "gut", scale: all(152.277619), at: [-4.6505, 917.2185, 104.1059] } },
-  { key: "thyroid", name: "Thyroid", room: 600, share: 0.6, model: { file: "thyroid", scale: all(41.7), at: [0, 1390.8, 102.7] } },
-  { key: "gallbladder", name: "Gallbladder", room: 400, share: 0.4, model: { file: "gallbladder", scale: all(45.2998), at: [-29.0307, 1083.0786, 142.5066] } },
+  { key: "brain", name: tr("Brain"), room: 10000, share: 0 },
+  { key: "spine", name: tr("Spine"), room: 10000, share: 0, model: { file: "backbone", scale: all(332.65), at: [-0.694, 1132.13, 54.7] } },
+  { key: "ribs", name: tr("Ribs"), room: 4000, share: 3 },
+  { key: "arms", name: tr("Arms"), room: 2200, share: 1.6 },
+  { key: "legs", name: tr("Legs"), room: 3400, share: 2.6 },
+  { key: "lefthand", name: tr("Left hand"), room: 700, share: 1.2, model: HAND, flip: true },
+  { key: "righthand", name: tr("Right hand"), room: 700, share: 1.2, model: HAND },
+  { key: "leftfoot", name: tr("Left foot"), room: 500, share: 1, model: FOOT, flip: true },
+  { key: "rightfoot", name: tr("Right foot"), room: 500, share: 1, model: FOOT },
+  { key: "skull", name: tr("Skull"), room: 2000, share: 1.6, model: { file: "skull", scale: all(104.702439), at: [-0.666, 1528.95, 86.416] } },
+  { key: "heart", name: tr("Heart"), room: 1400, share: 1.4, model: { file: "heart", scale: all(68.103215), at: [21.772362, 1245.581624, 113.607419] } },
+  { key: "lungs", name: tr("Lungs"), room: 1800, share: 1.8, model: { file: "lungs", scale: all(110), at: [4.446, 1266, 95] } },
+  { key: "liver", name: tr("Liver"), room: 1400, share: 1.4, model: { file: "liver", scale: all(97.334588), at: [-10.3486, 1105.54, 122.87085] } },
+  { key: "stomach", name: tr("Stomach"), room: 1000, share: 1, model: { file: "stomach", scale: all(108.110893), at: [19.94985, 1099.125438, 132.296438] } },
+  { key: "kidneys", name: tr("Kidneys"), room: 1000, share: 1, model: { file: "kidneys", scale: all(157.750238), at: [1.4038, 955.36975, 94.65065] } },
+  { key: "gut", name: tr("Intestines"), room: 1600, share: 1.6, model: { file: "gut", scale: all(152.277619), at: [-4.6505, 917.2185, 104.1059] } },
+  { key: "thyroid", name: tr("Thyroid"), room: 600, share: 0.6, model: { file: "thyroid", scale: all(41.7), at: [0, 1390.8, 102.7] } },
+  { key: "gallbladder", name: tr("Gallbladder"), room: 400, share: 0.4, model: { file: "gallbladder", scale: all(45.2998), at: [-29.0307, 1083.0786, 142.5066] } },
 ];
 export const [BRAIN, SPINE, RIBS, ARMS, LEGS, LEFT_HAND, RIGHT_HAND, LEFT_FOOT, RIGHT_FOOT, SKULL, HEART] = PARTS.keys();
 /** Which part each layer of the skeleton belongs to. Both bones of the forearm are the arm's. */

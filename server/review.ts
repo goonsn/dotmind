@@ -1,7 +1,10 @@
 import { rows } from "../shared/diff.ts";
 import type { NoteLine, ReviewItem } from "../shared/types.ts";
 import type { ChangeRow, Store, Undo } from "./store.ts";
+import { key } from "../shared/lang.ts";
 
+/** Said by the window, like the other words for what was done. */
+const HELD = key("Checked");
 const plain = (text: string): NoteLine[] => text.split("\n").map((t) => ({ text: t, cites: [], by: "" }));
 const read = (json: unknown) => (typeof json === "string" ? JSON.parse(json) as NoteLine[] : null);
 
@@ -60,7 +63,7 @@ export function review(store: Store, ids: number[]): ReviewItem[] {
     if (made && gone) continue;
     const texts2 = (l: NoteLine[]) => l.map((x) => x.text), diff = before ? rows(texts2(before), texts2(now)) : [];
     const did = gone ? "Removed" : made ? "Added" : diff.some((r) => r.is === "added" || r.is === "cut") ? "Updated" : diff.some((r) => r.is === "reworded") || was.lines !== n.lines ? "Adjusted"
-      : was.title !== n.title ? "Renamed" : was.folder_id !== n.folder_id ? "Moved" : "Checked";
+      : was.title !== n.title ? "Renamed" : was.folder_id !== n.folder_id ? "Moved" : HELD;
     out.push({ ...base, kind: "note", did, title: n.title as string, was: was.title === n.title ? undefined : was.title as string, folderId: n.folder_id as number | null, before: gone ? now : before, after: gone ? null : now });
   }
   return out.sort((a, b) => a.changes[0] - b.changes[0]);

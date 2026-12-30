@@ -27,6 +27,8 @@ await build({ ...shared, entryPoints: [join(here, "shell.ts")], outfile: join(ou
 const rules = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'";
 const page = readFileSync(join(out, "index.html"), "utf8")
   .replace(/<link rel="manifest"[^>]*>\s*/, "")
+  // A computer's server makes this one. Here the shell brings the words.
+  .replace(/<script src="\/words\.js"><\/script>\s*/, "")
   .replace('<meta charset="utf-8" />', `<meta charset="utf-8" />\n    <meta http-equiv="Content-Security-Policy" content="${rules}" />\n    <script src="/shell.js"></script>`);
 if (!page.includes("/shell.js")) throw new Error("The page has changed, so the phone's part did not go in.");
 writeFileSync(join(out, "index.html"), page);

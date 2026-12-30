@@ -2,6 +2,7 @@
 import { type About, Away, Dropped, Link, type Pc, type Wire, defaultPort, greet, look } from "./link.ts";
 import type { Replica } from "./replica.ts";
 import type { Host } from "./host.ts";
+import { tr } from "../shared/lang.ts";
 
 /** What the window shows about the device this one follows. */
 export interface MainState { id: string; name: string; now: "none" | "syncing" | "ok" | "away" | "dropped"; at: number; waiting: number; part: number | null; why: string }
@@ -36,7 +37,7 @@ export function join({ copy, wire, name, id, host, send, busy, before, moved, ke
   /** Soon after a change, and once for many. */
   const soon = () => { if (!link || now === "dropped") return; said(); clearTimeout(timer); timer = setTimeout(() => void sync().catch(() => {}), 2500); (timer as { unref?(): void }).unref?.(); };
   function sync(all = false): Promise<void> {
-    if (!link || now === "dropped") return Promise.reject(link ? new Dropped(link.pc.name) : new Error("Connect another device first."));
+    if (!link || now === "dropped") return Promise.reject(link ? new Dropped(link.pc.name) : new Error(tr("Connect another device first.")));
     if (running) return all ? running.catch(() => {}).then(() => sync(true)) : running;
     const to = link;
     return (running = (async () => {
@@ -45,11 +46,11 @@ export function join({ copy, wire, name, id, host, send, busy, before, moved, ke
         const wrong = await copy.push(to);
         // The computer has an older Mindspeck, which does not know what the phone can do.
         const old = wrong.some((w) => w.includes("There is no tool called"));
-        if (old) send("change", { by: "You", undone: true, summary: "Update Mindspeck on your computer to do that from here. It could not be kept" });
-        else if (wrong.length) send("change", { by: "You", undone: true, summary: wrong.length === 1 ? `One change could not be kept: ${wrong[0]}` : `${wrong.length} changes could not be kept. ${wrong[0]}` });
+        if (old) send("change", { by: "You", undone: true, summary: tr("Update Mindspeck on your computer to do that from here. It could not be kept") });
+        else if (wrong.length) send("change", { by: "You", undone: true, summary: wrong.length === 1 ? tr("One change could not be kept: {0}", wrong[0]) : tr("{0} changes could not be kept. {1}", wrong.length, wrong[0]) });
         const came = all || !busy() ? await copy.pull(to) : null;
         now = "ok"; held = came === null;
-        if (held) { why = "New things come in when you close this note."; return; }
+        if (held) { why = tr("New things come in when you close this note."); return; }
         if (came) send("changed", {});
         why = ""; lastAt = Date.now(); copy.jot("synced", String(lastAt));
       } catch (e) {
@@ -71,7 +72,7 @@ export function join({ copy, wire, name, id, host, send, busy, before, moved, ke
     "GET /api/devices": () => ({ name, main: state(), host: host.state() }),
     // This device has the main copy, and others join it.
     "POST /api/devices/pair": (a) => {
-      if (a.on && link) throw new Error(`This one follows ${link.pc.name}. Connect the new device to ${link.pc.name} instead.`);
+      if (a.on && link) throw new Error(tr("This one follows {0}. Connect the new device to {0} instead.", link.pc.name));
       if (a.on) copy.settle();
       return host.pair(!!a.on);
     },
@@ -82,7 +83,7 @@ export function join({ copy, wire, name, id, host, send, busy, before, moved, ke
     "POST /api/main/awake": () => { tick(); return {}; },
     "POST /api/main/find": () => look(wire),
     "POST /api/main/meet": async (a) => {
-      if (host.busy) throw new Error("Other devices follow this one. Disconnect them first, and connect them to the main one afterwards.");
+      if (host.busy) throw new Error(tr("Other devices follow this one. Disconnect them first, and connect them to the main one afterwards."));
       await host.pair(false);
       const [at, port] = String(a.host).trim().split(":");
       meeting = await greet(wire, at, +port || a.port || defaultPort, id, name);
@@ -93,9 +94,9 @@ export function join({ copy, wire, name, id, host, send, busy, before, moved, ke
       if (!m || !a.yes) { meeting = null; return { ok: false }; }
       for (let i = 0; meeting === m; i++) {
         const said = await m.answer();
-        if (said === "no") { meeting = null; throw new Error(`${m.pc.name} said the numbers were different, so nothing was connected.`); }
+        if (said === "no") { meeting = null; throw new Error(tr("{0} said the numbers were different, so nothing was connected.", m.pc.name)); }
         if (said === "yes") break;
-        if (i > 170) { meeting = null; throw new Error(`Nobody answered on ${m.pc.name}. Try again.`); }
+        if (i > 170) { meeting = null; throw new Error(tr("Nobody answered on {0}. Try again.", m.pc.name)); }
         await wait(1000);
       }
       if (meeting !== m) return { ok: false };

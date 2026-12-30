@@ -4,6 +4,7 @@ import { firstSentence } from "./actions.ts";
 import { MINE, cutAt, ids, own, sentences } from "./pickup.ts";
 import type { Store } from "./store.ts";
 import { TODO, TODO_WAS, isStop, saysTodo, stem, words } from "./words.ts";
+import { tr } from "../shared/lang.ts";
 
 /** One thing you still mean to do. `line` is set when it is one line with a square in it, in an entry or in a note. */
 export interface End { key: string; id?: number; note?: number; line?: string; ts: number; folderId: number | null; text: string }
@@ -148,11 +149,11 @@ export function setEnd(store: Store, actor: string, at: { id?: number; note?: nu
     return 0;
   }
   const done = state === "done", e = at.id ? store.entry(at.id, actor === "You") : null, note = at.note ? store.note(at.note) : null;
-  if (!e && !note) throw new Error("That is gone.");
-  const name = cutAt(flat(at.line ?? firstSentence(e!.text, 80)), 60).replace(/[.!]$/, ""), says = done ? `Finished “${name}”` : `“${name}” is open again`;
+  if (!e && !note) throw new Error(tr("That is gone."));
+  const name = cutAt(flat(at.line ?? firstSentence(e!.text, 80)), 60).replace(/[.!]$/, ""), says = done ? tr("Finished “{0}”", name) : tr("“{0}” is open again", name);
   if (key in later || no.includes(key)) { delete later[key]; no.splice(0, no.length, ...no.filter((k) => k !== key)); keep(); }
   if (at.line) {
-    const none = () => new Error(done ? "That line is not open any more." : "That line is not there any more.");
+    const none = () => new Error(done ? tr("That line is not open any more.") : tr("That line is not there any more."));
     if (e) {
       const text = ticked(e.text, at.line, done, at.nth);
       if (text === null) throw none();
@@ -170,8 +171,8 @@ export function setEnd(store: Store, actor: string, at: { id?: number; note?: nu
     if (!hit) throw none();
     return store.change(actor, says, () => store.saveNote({ id: note!.id, title: note!.title, lines, by: actor, looked: false })).changeId;
   }
-  if (!e) throw new Error("Which line of the note?");
-  return store.change(actor, done ? says : e.tags.includes(DONE) ? says : `“${name}” is a loose end`, () => { store.tag([e.id], LOOSE, !done); store.tag([e.id], DONE, done); }).changeId;
+  if (!e) throw new Error(tr("Which line of the note?"));
+  return store.change(actor, done ? says : e.tags.includes(DONE) ? says : tr("“{0}” is a loose end", name), () => { store.tag([e.id], LOOSE, !done); store.tag([e.id], DONE, done); }).changeId;
 }
 
 /** Takes "to do" from old entries that only had it because a common word was in them. Nobody's own tag is touched. A little at a time, and written down in one go. */

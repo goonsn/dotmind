@@ -1,4 +1,5 @@
 import type { BrainData, Folder } from "./types.ts";
+import { key, tr } from "./lang.ts";
 
 /** The big groups that projects are gathered into, until you sort them yourself. `name` is what a project's own name gives away, `words` is what its notes talk about. */
 export const GROUPS: { name: string; hint: RegExp; words: string }[] = [
@@ -16,15 +17,15 @@ export const GROUPS: { name: string; hint: RegExp; words: string }[] = [
 export const REST = "Everything else";
 /** The five big folders, and what each is made of. */
 export const BIG: [string, string[]][] = [
-  ["Games and shows", ["Games", "Shows and books"]], ["Apps and making", ["Apps and code", "Making things"]], ["Life and home", ["Health and food", "Home and trips", "Money and shopping"]],
-  ["School and work", ["School and learning", "Work"]], ["Notes and the rest", ["Notes to self", REST]],
+  [key("Games and shows"), ["Games", "Shows and books"]], [key("Apps and making"), ["Apps and code", "Making things"]], [key("Life and home"), ["Health and food", "Home and trips", "Money and shopping"]],
+  [key("School and work"), ["School and learning", "Work"]], [key("Notes and the rest"), ["Notes to self", REST]],
 ];
 const LAST = BIG[BIG.length - 1][0], known = BIG.map(([n]) => n);
 export const bigOf = (name: string) => BIG.find(([, of]) => of.includes(name))?.[0] ?? name;
 /** The big folder a project is in. */
 export const homeOf = (map: GroupMap, id: number) => bigOf(map[id] ?? REST);
 /** What a big folder is called: your name for it, or its own. */
-export const calledIn = (map: GroupMap, group: string) => map[`as:${group}`] ?? group;
+export const calledIn = (map: GroupMap, group: string) => map[`as:${group}`] ?? tr(group);
 /** Which group each project is in, by its number. Only your own choices are kept; the rest is worked out. "as:" and a group is the name you gave that group. */
 export type GroupMap = Record<string, string>;
 export const byName = (name: string) => GROUPS.find((g) => g.hint.test(name.replace(/[_-]+(?=[A-Z])/g, " ")))?.name;

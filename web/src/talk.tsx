@@ -4,6 +4,7 @@ import { PHONE } from "./device.ts";
 import { Find, useFinding } from "./marks.tsx";
 import { useFocusBack, whoOf } from "./ui.tsx";
 import { Words } from "./words.tsx";
+import { tr } from "../../shared/lang.ts";
 
 interface Part { title: string; size: number; at: number; from: number; entries: Entry[] }
 const PAGE = 60;
@@ -57,29 +58,29 @@ export function Talk({ id }: { id: number }) {
   const all = async () => {
     const out: Entry[] = [];
     for (let r: Part; ;) { r = await part(`&from=${out.length}&n=100`); out.push(...r.entries); if (!r.entries.length || out.length >= r.size) break; }
-    await copy(out.map((e) => `${whoOf(e)}, ${day(e.ts)} ${clock(e.ts)}\n${e.text}`).join("\n\n"), "Conversation");
+    await copy(out.map((e) => `${whoOf(e)}, ${day(e.ts)} ${clock(e.ts)}\n${e.text}`).join("\n\n"), tr("Conversation"));
   };
   let last = "";
   return (
-    <aside className="panel talk" aria-label="Conversation">
+    <aside className="panel talk" aria-label={tr("Conversation")}>
       <header>
-        <div><h2 dir="auto">{d?.title || "Conversation"}</h2>{d && <p className="soft">{count(d.size, "message", "messages")}</p>}</div>
-        <button className="quiet icon" aria-label="Close" onClick={closeTalk}><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" strokeWidth="1.4" /></svg></button>
+        <div><h2 dir="auto">{d?.title || tr("Conversation")}</h2>{d && <p className="soft">{count(d.size, tr("message"), tr("messages"))}</p>}</div>
+        <button className="quiet icon" aria-label={tr("Close")} onClick={closeTalk}><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" strokeWidth="1.4" /></svg></button>
       </header>
       {d && <div className="talk-bar">
-        <button className="line" onClick={() => jump(0)}>Start</button><button className="line" onClick={() => jump(d.size - 1, "end")}>End</button>
-        {finding ? <Find box={box} close={() => { setFinding(false); box.current?.focus({ preventScroll: true }); }} drawn={d} to={(at) => jump(at, "center")} ask={(q) => api<number[]>("thread/find", { id, q })} /> : <button className="line" onClick={() => setFinding(true)}>Find</button>}
-        <button className="line right" onClick={() => void all().catch(fail)}>Copy</button>
+        <button className="line" onClick={() => jump(0)}>{tr("Start")}</button><button className="line" onClick={() => jump(d.size - 1, "end")}>{tr("End")}</button>
+        {finding ? <Find box={box} close={() => { setFinding(false); box.current?.focus({ preventScroll: true }); }} drawn={d} to={(at) => jump(at, "center")} ask={(q) => api<number[]>("thread/find", { id, q })} /> : <button className="line" onClick={() => setFinding(true)}>{tr("Find")}</button>}
+        <button className="line right" onClick={() => void all().catch(fail)}>{tr("Copy")}</button>
       </div>}
       <div className="panel-body" ref={box} tabIndex={0} onScroll={more}>
-        {wrong && <p className="soft">{wrong} <button className="link" onClick={start}>Try again</button></p>}
+        {wrong && <p className="soft">{wrong} <button className="link" onClick={start}>{tr("Try again")}</button></p>}
         {d?.entries.map((e, i) => {
           const today = day(e.ts), fresh = today !== last;
           last = today;
           return (
             <article key={e.id} data-at={d.from + i} className={e.id === id ? "on" : ""}>
               {fresh && <h3>{today}</h3>}
-              <header><button className="link" title="Open this message" onClick={() => { closeTalk(); go({ entry: e.id }); }}>{whoOf(e)}</button><time>{clock(e.ts)}</time><span>{num(d.from + i + 1)}</span></header>
+              <header><button className="link" title={tr("Open this message")} onClick={() => { closeTalk(); go({ entry: e.id }); }}>{whoOf(e)}</button><time>{clock(e.ts)}</time><span>{num(d.from + i + 1)}</span></header>
               <div dir="auto"><Words text={e.text} /></div>
             </article>
           );

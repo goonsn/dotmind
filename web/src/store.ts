@@ -16,6 +16,8 @@ import { draftsOf, keep, kept, renumber, settle } from "./drafts.ts";
 import type { Today } from "../../server/today.ts";
 import type { Loose } from "./ends.tsx";
 import type { BrainData, Check, Checks, Entry, Filter, Folder, NextJob, Nexts, NoteMeta, Period, View } from "../../shared/types.ts";
+import { type Lang, place, small, tr } from "../../shared/lang.ts";
+import { greetIn, respeak } from "./speak.ts";
 
 export interface Msg { id: number; who: "me" | "ai"; text: string; chips: string[]; done: boolean; error?: string; signedOut?: boolean | "claude" | "gemini"; yes?: boolean; review?: { ids: number[]; by: string; n: number } }
 export interface Toast { text: string; undo?: () => void; /** What the button says when it isn't Undo. */ label?: string; /** The change it takes back. */ change?: number; key: number }
@@ -25,7 +27,7 @@ export interface Server {
   rules: { id: number; kind: string; value: string }[]; view: View; working: { agent: string; doing: string } | null;
   importing: { source: string; done: number; total: number; kept: number } | null; sorting: { stage: "folders" | "chats" | "notes"; done: number; total: number } | null; claudeModel: string;
   live: Record<string, boolean>; claudeApp: { met: number; saved: number }; antigravity: { met: number; saved: number }; gemini: { in: boolean; known: boolean; signing: boolean }; follow: { path: string; whose: string; gone?: boolean; blind?: string[]; missing?: number }[]; reading: boolean; engine: string; greeted: boolean; claude: { in: boolean; plan: string; known: boolean; signing: boolean };
-  look: string; sight: string; spaces: string; groups: GroupMap;
+  look: string; sight: string; spaces: string; groups: GroupMap; lang?: Lang;
   /** Which organ of the whole body each project lives in. */
   homes?: Homes;
   /** The device this one follows, if it does. */
@@ -98,9 +100,9 @@ export const useApp = <T,>(pick: (a: App) => T): T => useSyncExternalStore((f) =
 export async function api<T = any>(path: string, body?: unknown): Promise<T> {
   const r = await fetch(`/api/${path}`, body === undefined ? undefined : {
     method: "POST", headers: { "content-type": "application/json", "x-dotmind": "1" }, body: body instanceof Blob ? body : JSON.stringify(body),
-  }).catch(() => { throw new Error("Mindspeck isn't answering. Try again in a moment."); });
+  }).catch(() => { throw new Error(tr("Mindspeck isn't answering. Try again in a moment.")); });
   const j = await r.json();
-  if (!r.ok) throw new Error(j.error ?? "That didn't work. Try again in a moment.");
+  if (!r.ok) throw new Error(j.error ?? tr("That didn't work. Try again in a moment."));
   return j;
 }
 
@@ -138,7 +140,7 @@ export function writing(chat = false) {
 
 /** What was asked for isn't there any more, which is not the same as no answer. */
 export const isGone = (e: unknown) => /\bgone\.$/.test((e as Error).message ?? "");
-export const copy = (text: string, what: string) => navigator.clipboard.writeText(text).then(() => toast(`${what} copied`), () => toast("It could not be copied. Click in the window once and try again."));
+export const copy = (text: string, what: string) => navigator.clipboard.writeText(text).then(() => toast(tr("{0} copied", what)), () => toast(tr("It could not be copied. Click in the window once and try again.")));
 
 const NOTHING: string[] = [];
 /** The project that is chosen, when it is one and all of it. */
@@ -275,7 +277,7 @@ export function useTenants(): Record<string, Folder> | null {
 /** Shares the organs out again by how large the projects are today. */
 export function dealOrgans() {
   const homes = app.server?.homes;
-  void api("homes", {}).then(() => { void refresh(); toast("The organs are shared out again", () => void api("homes", { homes }).then(refresh, fail)); }, fail);
+  void api("homes", {}).then(() => { void refresh(); toast(tr("The organs are shared out again"), () => void api("homes", { homes }).then(refresh, fail)); }, fail);
 }
 export function resetView() { setLook({ ...PLAIN }); setSight({ ...SIGHT }); }
 /** Takes over settings an assistant changed, unless you are changing them yourself right now. */
@@ -306,6 +308,7 @@ export async function refresh() {
     // At the start both at once. Later the brain, which is large, only when it is another one than the window has.
     if (!app.whole) [server, got] = await Promise.all([api<Server>("state"), api<BrainData>("brain")]);
     else { server = await api<Server>("state"); now = server.stamp; got = now && now === stamp ? app.whole : await api<BrainData>("brain"); }
+    if (respeak(server.lang)) return;
     if (!held || again > 1) break;
   }
   // A slow answer never puts an older record back.
@@ -316,7 +319,10 @@ export async function refresh() {
   draftsOf(server.record);
   const away = settle(server.notes), aside = app.view.screen === "write" && away.get(app.view.note ?? 0);
   // Only for someone who is new. Chats that come in meanwhile don't close it.
-  if (!app.server && !server.greeted && server.record === "mine" && (!server.ownCount || localStorage.getItem(SETUP))) next.intro = true;
+  if (!app.server && !server.greeted && server.record === "mine" && (!server.ownCount || localStorage.getItem(SETUP))) {
+    next.intro = true;
+    const own = greetIn(); if (own) void api("setting", { key: "language", value: own }).catch(() => {});
+  }
   // The same entries stay the same picture. Drawing them again would only blink.
   const still = app.brain && whole === app.whole && next.sight === app.sight && next.space === app.space && same(next.spaces, app.spaces) && same(server.folders, app.server?.folders);
   set({ ...next, view: aside ? { ...app.view, note: aside } : app.view, brain: still ? app.brain : showing(next) });
@@ -335,12 +341,12 @@ const vaultName = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
 /** Brings a folder of notes in and keeps following it. */
 export function importVault(path: string, whose?: string) {
   const ai = /\b(?:claude|chatgpt|gpt|codex|gemini|ai)\b/i.test(vaultName(path));
-  return api("follow", { path, whose: whose ?? (ai ? "ai" : "me") }).then(() => { if (!whose) toast(`Importing ${vaultName(path)}`); }).catch(fail);
+  return api("follow", { path, whose: whose ?? (ai ? "ai" : "me") }).then(() => { if (!whose) toast(tr("Importing {0}", vaultName(path))); }).catch(fail);
 }
 export async function signIn(inWindow = false, who: "claude" | "gemini" = "claude") {
   const name = who === "gemini" ? "Google" : "Claude";
   const { end, saving } = await api<{ end: string; saving?: boolean }>(`${who}/signin`, { window: inWindow }).catch((e) => { fail(e); return { end: "stopped", saving: false }; });
-  if (end === "in") toast(saving ? "Signed in. Your Claude Code chats are saved here from now on." : `Signed in to ${name}`); else if (end === "failed") toast("The sign-in wasn't finished. Nothing has changed.");
+  if (end === "in") toast(saving ? tr("Signed in. Your Claude Code chats are saved here from now on.") : tr("Signed in to {0}", name)); else if (end === "failed") toast(tr("The sign-in wasn't finished. Nothing has changed."));
 }
 export const detect = () => api<Found>("detect").then((found) => set({ found })).catch(() => {});
 
@@ -380,7 +386,7 @@ export function ask(text: string) {
     const there = kept("chat")?.text.trim() ?? "";
     if (there !== words) keep("chat", { text: there ? `${there}\n${words}` : words });
     set({ palette: false, chatOpen: true, boxed: app.boxed + 1 });
-    toast("Your AI is still answering. Your words wait in the box.");
+    toast(tr("Your AI is still answering. Your words wait in the box."));
     return;
   }
   const id = Date.now();
@@ -426,7 +432,7 @@ export function start() {
       if (!met) { met = true; if (!app.offline) return; }
       // Whatever was said while the line was down is lost, so everything is looked at again.
       refresh().then(() => {
-        if (app.busy && !app.server!.answering) { patchMsg(0, (m) => ({ ...m, done: true, error: "The answer was cut off. Ask again." })); set({ busy: false }); }
+        if (app.busy && !app.server!.answering) { patchMsg(0, (m) => ({ ...m, done: true, error: tr("The answer was cut off. Ask again.") })); set({ busy: false }); }
         set({ back: app.back + 1 });
       }).catch(() => {});
     };
@@ -441,7 +447,7 @@ export function start() {
       // The page stays with whoever is writing. What was found is one press away.
       next = app.view;
       if (!sending) void send();
-      if (chip && !(asked && wrote)) toast(`${by}: ${chip[0].toLowerCase()}${chip.slice(1)}`, () => go(view), { label: "Open" });
+      if (chip && !(asked && wrote)) toast(`${by}: ${small(chip)}`, () => go(view), { label: tr("Open") });
       return;
     }
     // On a phone the chat would lie over what was asked for.
@@ -449,35 +455,35 @@ export function start() {
     leave(view);
     if (asked && wrote) return; // the Review window says so
     if (asked && view.screen === "table") return; // its tab says so
-    if (asked && view.screen === "waves") toast("Your AI is showing your focus over time", () => go(before));
-    else if (by !== "You" && chip) toast(`${by}: ${chip[0].toLowerCase()}${chip.slice(1)}`, () => go(before));
+    if (asked && view.screen === "waves") toast(tr("Your AI is showing your focus over time"), () => go(before));
+    else if (by !== "You" && chip) toast(`${by}: ${small(chip)}`, () => go(before));
   });
   on("year", ({ period, by, asked }: { period: Period; by: string; asked: boolean }) => {
-    if (by === "You" || !writing(asked)) playYear(period); else toast(`${by}: a film of ${period.label}`, () => playYear(period), { label: "Play" });
+    if (by === "You" || !writing(asked)) playYear(period); else toast(tr("{0}: a film of {1}", by, period.label), () => playYear(period), { label: tr("Play") });
   });
   on("next", async ({ job, key, error, signedOut }: { job: NextJob | null; key?: string; error?: string; signedOut?: string }) => {
     const here = app.view.screen === "next", was = app.nextJob?.doing, sought = was === "search";
     set({ nextJob: job, ...(sought && !job && key === "" && !error && { nextNone: true }), ...(error && { nextError: { text: error, signedOut, seek: sought || was === "ask" } }) });
     if (key || (!job && here)) await loadNexts();
     if (key && !error && !(sought && (PHONE || app.nextOpen))) set({ nextOpen: key });
-    if (!job && !here) { if (error) toast(error); else if (key) toast("Your AI is done. It is in What's next."); else if (sought && key === "") toast("Your AI found no real connection this time."); }
+    if (!job && !here) { if (error) toast(error); else if (key) toast(tr("Your AI is done. It is in What's next.")); else if (sought && key === "") toast(tr("Your AI found no real connection this time.")); }
   });
   on("lit", ({ ids, by }) => { if (by !== "You") listeners.forEach((f) => f(ids)); });
   on("checks", (c: Checks) => {
     const had = app.checks, first = !had?.items.length, wait = first && writing();
     // Closed on purpose stays closed while the rest comes in.
     set({ checks: c.items.length ? { ...c, open: first ? !wait : had!.open } : null, ...(first && !wait && { more: false, palette: false, toast: null }) });
-    if (wait && c.items.length) toast("Your notes are being checked", () => set({ checks: app.checks && { ...app.checks, open: true } }), { label: "Look" });
+    if (wait && c.items.length) toast(tr("Your notes are being checked"), () => set({ checks: app.checks && { ...app.checks, open: true } }), { label: tr("Look¦a button that opens it") });
   });
   on("review", ({ id, ids, by, n, quiet }) => {
     if (muted) return;
     patchMsg(id, (m) => ({ ...m, review: { ids, by, n } }));
     const open = () => set({ review: { ids, by }, palette: false, toast: null });
     if (quiet) return; // the button under the answer is enough
-    if (writing()) toast(`${count(n, "change", "changes")} to look over`, open, { label: "Review" }); else open();
+    if (writing()) toast(tr("{0} to look over", count(n, tr("change"), tr("changes"))), open, { label: tr("Review") }); else open();
   });
   on("change", ({ id, ids, summary, undone, by, asked, own }) => {
-    if (own) { toast(by === "You" ? summary : `${by}: ${summary[0].toLowerCase()}${summary.slice(1)}`, goHome, { label: "Go to my record" }); return; }
+    if (own) { toast(by === "You" ? summary : `${by}: ${small(summary)}`, goHome, { label: tr("Go to my record") }); return; }
     // An older Undo would by now take back more than it says.
     if (asked && !undone) { if (app.toast?.change) set({ toast: null }); return; }
     // The chat has said it already, where it was asked for.
@@ -533,10 +539,10 @@ export const matcher = (d: BrainData, f: Filter) => {
   const ids = f.ids ? new Set(f.ids) : null;
   return (i: number) => passes(d, i, f, ids);
 };
-export const num = (n: number) => n.toLocaleString("en");
-export const count = (n: number, one = "entry", many = "entries") => `${num(n)} ${n === 1 ? one : many}`;
-export const day = (t: number, year = true) => new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "short", ...(year ? { year: "numeric" } : {}) });
-export const clock = (t: number) => new Date(t).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+export const num = (n: number) => n.toLocaleString(place("en"));
+export const count = (n: number, one = tr("entry"), many = tr("entries")) => `${num(n)} ${n === 1 ? one : many}`;
+export const day = (t: number, year = true) => new Date(t).toLocaleDateString(place("en-GB"), { day: "numeric", month: "short", ...(year ? { year: "numeric" } : {}) });
+export const clock = (t: number) => new Date(t).toLocaleTimeString(place("en-GB"), { hour: "2-digit", minute: "2-digit" });
 export const folderOf = (id: number | null | undefined) => app.server?.folders.find((f) => f.id === id);
 /** The folder that stands today for one a draft was meant for, if any does. */
 export const folderNow = (id: number) => app.server?.folders.find((f) => f.id === id || f.was?.includes(id))?.id;

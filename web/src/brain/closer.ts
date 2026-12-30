@@ -1,3 +1,4 @@
+import { place } from "../../../shared/lang.ts";
 import * as THREE from "three";
 import { ARMS, BRAIN, HEART, PARTS, RIBS, SKULL, SPINE, opened, shut } from "./anatomy.ts";
 import type { Body, V } from "./bodies.ts";
@@ -106,7 +107,7 @@ export class Closer {
         return tag;
       });
     }
-    this.tags.forEach((t, i) => { t.part = parts[i]; t.who.textContent = short(lives.get(parts[i].zone) ?? ""); t.count.textContent = (counts.get(parts[i].zone) ?? 0).toLocaleString("en"); t.wide = null; t.way = ""; });
+    this.tags.forEach((t, i) => { t.part = parts[i]; t.who.textContent = short(lives.get(parts[i].zone) ?? ""); t.count.textContent = (counts.get(parts[i].zone) ?? 0).toLocaleString(place("en")); t.wide = null; t.way = ""; });
   }
   /** Whether the pointer is on a name. Then the body under it doesn't count. */
   held = false;

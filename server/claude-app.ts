@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { strToU8, zipSync } from "fflate";
 import { SAVING } from "./actions.ts";
 import { HOME, program } from "./pipe.ts";
+import { tr } from "../shared/lang.ts";
 
 export const FILE = join(HOME, "Mindspeck.mcpb"), MAC = process.platform === "darwin";
 
@@ -61,7 +62,7 @@ const start = (exe: string, args: string[]) => new Promise<boolean>((ok) => {
 /** Claude itself asks whether to install it. */
 export async function offerExtension(): Promise<boolean> {
   const exe = claudeApp();
-  if (!exe) throw new Error("The Claude app isn't installed on this computer.");
+  if (!exe) throw new Error(tr("The Claude app isn't installed on this computer."));
   return MAC ? start("open", ["-a", exe, writeExtension()]) : start(exe, [writeExtension()]);
 }
 export const showExtension = () => { if (!existsSync(FILE)) writeExtension(); return MAC ? start("open", ["-R", FILE]) : start("explorer.exe", ["/select,", FILE]); };

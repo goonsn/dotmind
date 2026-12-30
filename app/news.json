@@ -1,4 +1,9 @@
 {
+  "1.7.9": [
+    "Mindspeck speaks Spanish, French, German, Portuguese, Italian and Turkish, on the computer and the phone",
+    "Pick your language in the setup or at the top of the view settings",
+    "Your AI answers in that language too, and so does What's next"
+  ],
   "1.7.8": [
     "What's next now asks first. Say yes and your own AI looks for real connections between your projects",
     "Show names off now hides every name, on the phone and the computer",

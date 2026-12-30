@@ -6,6 +6,7 @@ import { type Batch, everything, gather, renumber } from "./rows.ts";
 import { imports } from "./importers.ts";
 import type { Store } from "./store.ts";
 import type { Link } from "./link.ts";
+import { tr } from "../shared/lang.ts";
 
 type Row = Record<string, any>;
 const NUMBERED = ["folders", "threads", "entries", "notes", "changes", "rules"];
@@ -271,7 +272,7 @@ export class Replica {
         this.shelf?.clear();
         return true;
       }
-      if (round > 5) throw new Error("The record keeps changing. It will be tried again.");
+      if (round > 5) throw new Error(tr("The record keeps changing. It will be tried again."));
       for (const all = need.length; need.length;) {
         const { blocks } = await link.ask<{ blocks: Block[] }>("blocks", { want: need });
         if (!blocks.length) break;

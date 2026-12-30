@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { ACTIONS, toolSpec } from "./actions.ts";
 import { HOME, bridge } from "./pipe.ts";
+import { type Lang, inLanguage, key, tr, place } from "../shared/lang.ts";
 
 export interface Talk {
   onText: (delta: string) => void;
@@ -51,13 +52,13 @@ export function claudeAccount(): Promise<Account> {
 
 /** An assistant that opens its own sign-in page in the browser and keeps the result to itself. */
 export interface Door { id: "claude" | "gemini"; title: string; missing: string; exe: () => string | null; args: string[]; account: () => Promise<Account> }
-export const CLAUDE: Door = { id: "claude", title: "Sign in to Claude", missing: "Claude Code isn't installed on this computer.", exe: findClaude, args: ["auth", "login", "--claudeai"], account: claudeAccount };
+export const CLAUDE: Door = { id: "claude", title: "Sign in to Claude", missing: key("Claude Code isn't installed on this computer."), exe: findClaude, args: ["auth", "login", "--claudeai"], account: claudeAccount };
 
 let signing: ChildProcess | null = null, windowed: object | null = null, who: Door["id"] = "claude";
 export const signingIn = (id: Door["id"] = "claude") => (!!signing || !!windowed) && who === id;
 export async function signIn(inWindow: boolean, door = CLAUDE): Promise<"in" | "failed" | "stopped"> {
   const exe = door.exe();
-  if (!exe) throw new Error(door.missing);
+  if (!exe) throw new Error(tr(door.missing));
   cancelSignIn();
   who = door.id;
   const until = Date.now() + 600_000;
@@ -100,16 +101,16 @@ export function stopTalking() {
 /** Only what Claude itself says about it. An error may quote anything, also a question about a login. */
 const SIGNED_OUT = /\bnot logged in\b|\bplease run \/login\b|\bauthentication_error\b|\bfailed to authenticate\b|\boauth token (?:has )?(?:expired|been revoked|revoked)\b|\binvalid api key\b|\bapi error: 401\b|\b401 unauthorized\b/i;
 /** Says in plain words why Claude stopped. What it says itself about a limit is clear enough. */
-export function fault(why: string, then = "ask me once more"): Error {
+export function fault(why: string, then: string = key("ask me once more")): Error {
   if (SIGNED_OUT.test(why)) return signedOut(then);
   const last = why.trim().split("\n").pop()!.trim().slice(0, 300);
-  if (/\bmax(?:imum)?(?: number of)? turns\b/i.test(why)) return new Error("Claude stopped before it was done. Ask it to go on.");
-  if (/\bclaude update\b|\bneeds an update\b/i.test(why)) return new Error(`Claude Code is too old for this. Update it, then ${then}.`);
-  return new Error(last || `Claude stopped before it finished. ${then[0].toUpperCase()}${then.slice(1)}.`);
+  if (/\bmax(?:imum)?(?: number of)? turns\b/i.test(why)) return new Error(tr("Claude stopped before it was done. Ask it to go on."));
+  if (/\bclaude update\b|\bneeds an update\b/i.test(why)) return new Error(tr("Claude Code is too old for this. Update it, then {0}.", tr(then)));
+  return new Error(last || tr("Claude stopped before it finished. {0}.", tr(then).replace(/^./, (c) => c.toLocaleUpperCase(place("en")))));
 }
 /** The conversation an answer should go on from is gone. */
 export const LOST = /\bno conversation found\b|\bconversation\b.{0,60}\b(?:not found|does(?:n't| not) exist)\b/i;
-const signedOut = (then: string) => Object.assign(new Error(`You are not signed in to Claude. Sign in, then ${then}.`), { signedOut: true });
+const signedOut = (then: string) => Object.assign(new Error(tr("You are not signed in to Claude. Sign in, then {0}.", tr(then))), { signedOut: true });
 const asking = new Map<ChildProcess, string>();
 /** Stops one kind of question, or all of them. */
 export function stopAsking(what = "") { for (const [c, of] of asking) if (!what || of === what) c.kill(); }
@@ -118,7 +119,7 @@ export interface JsonAsk { home: string; model: string; system: string; prompt: 
 /** One question whose answer has a fixed shape. Claude gets no tools for it but a web search where that is asked for, and Claude Code keeps no copy. */
 export function askJson(o: JsonAsk): Promise<any> {
   const exe = findClaude();
-  if (!exe) return Promise.reject(new Error("Claude Code isn't installed on this computer."));
+  if (!exe) return Promise.reject(new Error(tr("Claude Code isn't installed on this computer.")));
   const cwd = join(o.home, "dotmind-agent");
   mkdirSync(cwd, { recursive: true });
   return new Promise((ok, no) => {
@@ -137,14 +138,14 @@ export function askJson(o: JsonAsk): Promise<any> {
       try { j = JSON.parse(out); } catch { /* it said something else */ }
       if (j?.structured_output && !j.is_error) return ok(j.structured_output);
       const why = String(j?.result || err || out).trim();
-      no(child.killed ? new Error("Claude took too long.") : fault(why, o.then ?? "press Organise once more"));
+      no(child.killed ? new Error(tr("Claude took too long.")) : fault(why, o.then ?? key("press the button again")));
     });
   });
 }
 
-export function askClaude(opts: { model: string; home: string; prompt: string; context: string; session: string | null }, talk: Pick<Talk, "onText">): Promise<{ session: string | null }> {
+export function askClaude(opts: { model: string; home: string; prompt: string; context: string; session: string | null; lang?: Lang }, talk: Pick<Talk, "onText">): Promise<{ session: string | null }> {
   const exe = findClaude();
-  if (!exe) return Promise.reject(new Error("Claude Code isn't installed on this computer, so Claude can't answer here. Pick another assistant, or none."));
+  if (!exe) return Promise.reject(new Error(tr("Claude Code isn't installed on this computer, so Claude can't answer here. Pick another assistant, or none.")));
   const cwd = join(opts.home, "dotmind-agent");
   mkdirSync(cwd, { recursive: true });
   const config = join(cwd, "mcp.json");
@@ -154,7 +155,7 @@ export function askClaude(opts: { model: string; home: string; prompt: string; c
   }));
   const args = [
     "-p", "--output-format", "stream-json", "--include-partial-messages", "--verbose", "--strict-mcp-config", "--mcp-config", config,
-    "--model", opts.model, "--tools", "", "--allowedTools", "mcp__dotmind", "--setting-sources", "", "--system-prompt", BRIEF,
+    "--model", opts.model, "--tools", "", "--allowedTools", "mcp__dotmind", "--setting-sources", "", "--system-prompt", BRIEF + inLanguage(opts.lang),
     ...(opts.session ? ["--resume", opts.session] : []),
   ];
   return new Promise((resolve, reject) => {
@@ -179,7 +180,7 @@ export function askClaude(opts: { model: string; home: string; prompt: string; c
         const ev = j.type === "stream_event" && !j.parent_tool_use_id ? j.event : null;
         if (ev?.type === "content_block_start" && ev.content_block?.type === "text" && said) talk.onText("\n\n");
         if (ev?.type === "content_block_delta" && ev.delta?.type === "text_delta") { said = true; talk.onText(ev.delta.text); }
-        if (j.type === "result" && (j.is_error || j.subtype !== "success")) failure = j.result || j.errors?.join(" ") || "Claude stopped before it finished.";
+        if (j.type === "result" && (j.is_error || j.subtype !== "success")) failure = j.result || j.errors?.join(" ") || tr("Claude stopped before it finished.");
         else if (j.type === "result" && !said && j.result) talk.onText(j.result);
       }
     });
@@ -197,12 +198,12 @@ export function askClaude(opts: { model: string; home: string; prompt: string; c
 /** The same kind of question for a model on this computer. */
 export async function ollamaJson(o: Pick<JsonAsk, "model" | "system" | "prompt" | "schema">, stop: AbortSignal): Promise<any> {
   const r = await fetch(`${OLLAMA}/api/chat`, { method: "POST", signal: stop, body: JSON.stringify({ model: o.model, stream: false, format: o.schema, options: { num_ctx: 16384 }, messages: [{ role: "system", content: o.system }, { role: "user", content: o.prompt }] }) });
-  if (!r.ok) throw new Error(`${o.model.split(":")[0]} could not answer: ${(await r.text()).slice(0, 160)}`);
+  if (!r.ok) throw new Error(tr("{0} could not answer: {1}", o.model.split(":")[0], (await r.text()).slice(0, 160)));
   return readJson(((await r.json()) as any).message?.content ?? "", o.model.split(":")[0]);
 }
 /** The first whole object in what a model wrote, which may have words around it. */
 export function readJson(said: string, who: string): any {
-  try { return JSON.parse(said.slice(said.indexOf("{"), said.lastIndexOf("}") + 1)); } catch { throw new Error(`${who} gave an answer that can't be read. Try again.`); }
+  try { return JSON.parse(said.slice(said.indexOf("{"), said.lastIndexOf("}") + 1)); } catch { throw new Error(tr("{0} gave an answer that can't be read. Try again.", who)); }
 }
 
 const OLLAMA = process.env.OLLAMA_HOST?.startsWith("http") ? process.env.OLLAMA_HOST : "http://127.0.0.1:11434";
@@ -236,9 +237,9 @@ function spoken(content: string, whole = false): string {
 }
 
 /** Answers with a local model. False when the model never got to an answer. */
-export async function askOllama(opts: { model: string; history: { role: string; content: string }[]; context: string }, talk: Talk): Promise<boolean> {
+export async function askOllama(opts: { model: string; history: { role: string; content: string }[]; context: string; lang?: Lang }, talk: Talk): Promise<boolean> {
   const { signal } = (stopOllama = new AbortController()), name = opts.model.split("/").pop()!.split(":")[0];
-  const messages: any[] = [{ role: "system", content: `${LOCAL_BRIEF}\n\nThe window now: ${opts.context}` }, ...opts.history];
+  const messages: any[] = [{ role: "system", content: `${LOCAL_BRIEF}${inLanguage(opts.lang)}\n\nThe window now: ${opts.context}` }, ...opts.history];
   const tools = ACTIONS.filter((a) => LOCAL_TOOLS.has(a.name)).map((a) => {
     const t = toolSpec(a) as any;
     const { speaker: _, ids: __, label: ___, tag: ____, source: _____, ...properties } = t.inputSchema.properties;
@@ -247,13 +248,13 @@ export async function askOllama(opts: { model: string; history: { role: string; 
   for (let turn = 0; turn < 6; turn++) {
     const r = await fetch(`${OLLAMA}/api/chat`, {
       method: "POST", signal, body: JSON.stringify({ model: opts.model, messages, tools, stream: true, options: { num_ctx: 16384 } }),
-    }).catch(() => { if (signal.aborted) return null; throw new Error("Ollama isn't running. Open it and ask me once more."); });
+    }).catch(() => { if (signal.aborted) return null; throw new Error(tr("Ollama isn't running. Open it and ask me once more.")); });
     if (!r) return true;
     if (!r.ok || !r.body) {
       const why = await r.text();
-      if (/loading model|terminated/i.test(why)) throw new Error(`Ollama can't load ${name} on this computer. Pick another model below, or download this one again.`);
-      if (/support tools/i.test(why)) throw new Error(`${name} can't use the tools that drive this window. Pick another model below.`);
-      throw new Error(`${name} could not answer: ${why.slice(0, 160)}`);
+      if (/loading model|terminated/i.test(why)) throw new Error(tr("Ollama can't load {0} on this computer. Pick another model below, or download this one again.", name));
+      if (/support tools/i.test(why)) throw new Error(tr("{0} can't use the tools that drive this window. Pick another model below.", name));
+      throw new Error(tr("{0} could not answer: {1}", name, why.slice(0, 160)));
     }
     let buf = "";
     let content = "", shown = 0;
@@ -266,13 +267,13 @@ export async function askOllama(opts: { model: string; history: { role: string; 
       for (const p of parts) {
         if (!p) continue;
         const j = JSON.parse(p);
-        if (j.error) throw new Error(`${name} stopped: ${String(j.error).slice(0, 160)}`);
+        if (j.error) throw Object.assign(new Error(tr("{0} stopped: {1}", name, String(j.error).slice(0, 160))), { told: true });
         if (j.message?.content) { content += j.message.content; tell(spoken(content)); }
         if (j.message?.tool_calls) calls.push(...j.message.tool_calls);
       }
     } } catch (e) {
       if (signal.aborted) return true;
-      throw (e as Error).message.startsWith(name) ? e : new Error(`${name} stopped in the middle. Ask me once more.`);
+      throw (e as { told?: boolean }).told ? e : new Error(tr("{0} stopped in the middle. Ask me once more.", name));
     }
     tell(spoken(content, true));
     messages.push({ role: "assistant", content, ...(calls.length && { tool_calls: calls }) });

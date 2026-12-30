@@ -10,7 +10,9 @@ import { jotter } from "./jot.ts";
 import { type Box, inside, knownSize, least, textSize } from "./place.ts";
 import { relayTo } from "./relay.ts";
 import { unlink } from "./unlink.ts";
+import { wordsOf } from "../server/wordlist.ts";
 import { bring, isPlace, latest, newer, plain, same, sweep, type Latest, type UpdateState } from "./update.ts";
+import { isLang, key, lang, speak, tr } from "../shared/lang.ts";
 
 const ORIGIN = "dotmind://app", MAC = process.platform === "darwin";
 // The .ico holds a version drawn for each size.
@@ -28,7 +30,7 @@ app.setAppUserModelId("app.dotmind.desktop");
 protocol.registerSchemesAsPrivileged([{ scheme: "dotmind", privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, codeCache: true } }]);
 
 /** How the window was left: its place, its text size and the colours of its page. */
-let last: Partial<Box> & { full?: boolean; size?: number; color?: string; symbols?: string; anywhere?: boolean } = {};
+let last: Partial<Box> & { full?: boolean; size?: number; color?: string; symbols?: string; anywhere?: boolean; lang?: string } = {};
 try { last = JSON.parse(readFileSync(PLACE, "utf8")) ?? {}; } catch { /* the first start */ }
 const hex = (c: unknown, or: string) => (typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c) ? c : or);
 const colors = () => ({ color: hex(last.color, "#000000"), symbols: hex(last.symbols, "#ffffff") });
@@ -37,7 +39,10 @@ function keepPlace() {
   try { writeFileSync(PLACE, JSON.stringify(last)); } catch { /* only a convenience */ }
 }
 
-const { handle: relay, bringing } = relayTo(PIPE, colors);
+/** The language the window is in. The record knows it, and this keeps it for what is said before the record is open. */
+function talkIn(l: unknown) { if (isLang(l) && l !== lang) speak(l, wordsOf(join(import.meta.dirname, "..", "web", "dist", "words"), l)); }
+talkIn(last.lang);
+const { handle: relay, bringing } = relayTo(PIPE, colors, { spoke: (l) => { if (!isLang(l) || l === lang) return; talkIn(l); last.lang = l; keepPlace(); macMenu(); byTheClock(); } });
 
 /** The record lives in its own process, so a long import never freezes the window. */
 let starting: Promise<void> | null = null, ends: number[] = [];
@@ -60,7 +65,7 @@ async function keepTrying(): Promise<void> {
 /** Said once, after it ended three times in a row. A damaged file has its own page, which offers a copy. */
 async function lost(): Promise<void> {
   log("the record ended three times in a row");
-  const { response } = await dialog.showMessageBox({ type: "error", title: "Mindspeck", message: "Mindspeck could not open your notes.", detail: `Nothing was deleted. They are in this folder:\n${HOME}`, buttons: ["Try again", "Show the folder", "Close"], defaultId: 0, cancelId: 2, noLink: true });
+  const { response } = await dialog.showMessageBox({ type: "error", title: "Mindspeck", message: tr("Mindspeck could not open your notes."), detail: tr("Nothing was deleted. They are in this folder:\n{0}", HOME), buttons: [tr("Try again"), tr("Show the folder"), tr("Close")], defaultId: 0, cancelId: 2, noLink: true });
   ends = [];
   if (response === 0) return keepTrying();
   if (response === 1) await shell.openPath(HOME);
@@ -91,9 +96,9 @@ function changeSize(by: number) {
 /** What the window is busy with that would be lost with it: "sorting", "film", "answer" or nothing. */
 let doing = "", sure = false, asking = false;
 const LOSES: Record<string, [string, string]> = {
-  file: ["Your chats are still coming in", "If you close Mindspeck now, you have to add that file again."],
-  sorting: ["Your chats are still being sorted", "If you close Mindspeck now, it stops. What is finished stays."],
-  film: ["Your video is still being made", "If you close Mindspeck now, the video is lost."],
+  file: [key("Your chats are still coming in"), key("If you close Mindspeck now, you have to add that file again.")],
+  sorting: [key("Your chats are still being sorted"), key("If you close Mindspeck now, it stops. What is finished stays.")],
+  film: [key("Your video is still being made"), key("If you close Mindspeck now, the video is lost.")],
 };
 const loses = () => LOSES[bringing() ? "file" : doing];
 /** Whether the window may go. While something would be lost with it, the person decides. */
@@ -105,7 +110,7 @@ async function mayClose() {
   // Closed from the taskbar it may be put away, and the question with it.
   if (win!.isMinimized()) win!.restore();
   win!.show();
-  const { response } = await dialog.showMessageBox(win!, { type: "none", title: "Mindspeck", message: what[0], detail: what[1], buttons: ["Keep it open", "Close anyway"], defaultId: 0, cancelId: 0, noLink: true });
+  const { response } = await dialog.showMessageBox(win!, { type: "none", title: "Mindspeck", message: tr(what[0]), detail: tr(what[1]), buttons: [tr("Keep it open"), tr("Close anyway")], defaultId: 0, cancelId: 0, noLink: true });
   asking = false;
   return (sure = response === 1);
 }
@@ -153,8 +158,8 @@ function openWindow() {
     if (!p.isEditable && !words) return;
     Menu.buildFromTemplate([
       ...p.dictionarySuggestions.map((w) => ({ label: w, click: () => web.replaceMisspelling(w) })), ...(p.dictionarySuggestions.length ? [{ type: "separator" as const }] : []),
-      ...(p.isEditable ? [{ role: "cut" as const, label: "Cut", enabled: can.canCut }] : []), { role: "copy", label: "Copy", enabled: can.canCopy },
-      ...(p.isEditable ? [{ role: "paste" as const, label: "Paste", enabled: can.canPaste }, { type: "separator" as const }, { role: "selectAll" as const, label: "Select all", enabled: can.canSelectAll }] : []),
+      ...(p.isEditable ? [{ role: "cut" as const, label: tr("Cut"), enabled: can.canCut }] : []), { role: "copy", label: tr("Copy"), enabled: can.canCopy },
+      ...(p.isEditable ? [{ role: "paste" as const, label: tr("Paste"), enabled: can.canPaste }, { type: "separator" as const }, { role: "selectAll" as const, label: tr("Select all"), enabled: can.canSelectAll }] : []),
     ]).popup({ window: win! });
   });
   const crashes: number[] = [];
@@ -191,7 +196,15 @@ function byTheClock() {
     tray.setToolTip("Mindspeck");
     tray.on("click", openWindow);
   }
-  tray.setContextMenu(Menu.buildFromTemplate([{ label: "Open Mindspeck", click: openWindow }, ...(jot.state().on ? [{ label: "Write a thought", click: jot.toggle }] : []), { label: "Quit", click: () => app.quit() }]));
+  tray.setContextMenu(Menu.buildFromTemplate([{ label: tr("Open Mindspeck"), click: openWindow }, ...(jot.state().on ? [{ label: tr("Write a thought"), click: jot.toggle }] : []), { label: tr("Quit"), click: () => app.quit() }]));
+}
+/** Without this menu, copy, paste and quit have no keys on a Mac. */
+function macMenu() {
+  Menu.setApplicationMenu(MAC ? Menu.buildFromTemplate([{ role: "appMenu" }, { role: "fileMenu" }, { role: "editMenu" }, { label: tr("View"), submenu: [
+    { label: tr("Reload"), accelerator: "Cmd+R", click: reload }, { type: "separator" },
+    { label: tr("Usual text size"), accelerator: "Cmd+0", click: () => changeSize(0) }, { label: tr("Larger text"), accelerator: "Cmd+Plus", click: () => changeSize(1) }, { label: tr("Smaller text"), accelerator: "Cmd+-", click: () => changeSize(-1) }, { type: "separator" },
+    { role: "togglefullscreen" },
+  ] }, { role: "windowMenu" }]) : null);
 }
 ipcMain.handle("anywhere", (_e, on: unknown) => {
   if (typeof on === "boolean") { last.anywhere = on; keepPlace(); jot.set(on); jot.ready(); byTheClock(); }
@@ -203,7 +216,7 @@ ipcMain.on("show-log", () => void shell.openPath(LOG));
 ipcMain.on("keep-drawing", (_e, on: boolean) => win?.webContents.setBackgroundThrottling(!on));
 
 ipcMain.handle("pick-folder", async () => {
-  const r = await dialog.showOpenDialog(win!, { title: "Choose a vault or a folder of notes", properties: ["openDirectory"] });
+  const r = await dialog.showOpenDialog(win!, { title: tr("Choose a vault or a folder of notes"), properties: ["openDirectory"] });
   return r.canceled ? null : r.filePaths[0];
 });
 
@@ -240,7 +253,7 @@ async function check(asked: boolean) {
     else if (asked && !waits()) tell({ now: "newest", to: undefined, news: undefined });
   } catch (e) {
     log(`looking for updates failed: ${trace(e)}`);
-    if (asked && !taken() && !waits()) tell({ now: "failed", to: undefined, why: "Could not look for updates. Check your internet and try again." });
+    if (asked && !taken() && !waits()) tell({ now: "failed", to: undefined, why: tr("Could not look for updates. Check your internet and try again.") });
   }
 }
 /** Brings the newest version over. It is put in place on a press, or when Mindspeck is closed. */
@@ -301,7 +314,7 @@ function afterUpdate() {
     // Opened again at once, this may be the old copy, with the setup still at work. If it is, this copy is closed before the time is up.
     if (to !== update.version && age < 60_000) { setTimeout(afterUpdate, 61_000 - Math.max(0, age)); return; }
     rmSync(UPDATING, { force: true });
-    tell(to === update.version ? { now: "updated" } : { now: "failed", to: String(to).slice(0, 20), why: `Version ${String(to).slice(0, 20)} did not install. You can try again.` });
+    tell(to === update.version ? { now: "updated" } : { now: "failed", to: String(to).slice(0, 20), why: tr("Version {0} did not install. You can try again.", String(to).slice(0, 20)) });
   } catch { /* there was no update */ }
 }
 ipcMain.handle("update", () => update);
@@ -314,7 +327,7 @@ process.on("uncaughtExceptionMonitor", (e) => log(`error: ${trace(e)}`));
 // The uninstaller asks for this, without a window.
 if (process.argv.includes("--unlink")) void unlink().catch(() => {}).finally(() => app.exit());
 else if (!moved) {
-  void app.whenReady().then(() => { dialog.showErrorBox("Close Brainbow first", "Mindspeck is the new name of Brainbow, and it brings your chats along. Close Brainbow, then open Mindspeck again."); app.quit(); });
+  void app.whenReady().then(() => { dialog.showErrorBox(tr("Close Brainbow first"), tr("Mindspeck is the new name of Brainbow, and it brings your chats along. Close Brainbow, then open Mindspeck again.")); app.quit(); });
 } else if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on("second-instance", (_e, argv) => { if (!argv.includes("--background")) void app.whenReady().then(openWindow); });
@@ -334,12 +347,7 @@ else {
   app.on("will-quit", () => log("closed"));
   app.on("child-process-gone", (_e, d) => { if (!quitting && d.reason !== "clean-exit") log(`${d.name || d.serviceName || d.type} ended: ${d.reason} ${d.exitCode}`); });
   void app.whenReady().then(async () => {
-    // Without this menu, copy, paste and quit have no keys on a Mac.
-    Menu.setApplicationMenu(MAC ? Menu.buildFromTemplate([{ role: "appMenu" }, { role: "fileMenu" }, { role: "editMenu" }, { label: "View", submenu: [
-      { label: "Reload", accelerator: "Cmd+R", click: reload }, { type: "separator" },
-      { label: "Usual text size", accelerator: "Cmd+0", click: () => changeSize(0) }, { label: "Larger text", accelerator: "Cmd+Plus", click: () => changeSize(1) }, { label: "Smaller text", accelerator: "Cmd+-", click: () => changeSize(-1) }, { type: "separator" },
-      { role: "togglefullscreen" },
-    ] }, { role: "windowMenu" }]) : null);
+    macMenu();
     log(`start${process.argv.includes("--background") ? ", without a window" : ""} on ${process.platform} ${process.getSystemVersion()}`);
     protocol.handle("dotmind", relay);
     powerMonitor.on("shutdown", () => { shutdown = true; });
@@ -347,7 +355,7 @@ else {
     // The window only ever saves a video, a picture or all your notes, and you choose where.
     session.defaultSession.on("will-download", (_e, item) => {
       const name = item.getFilename(), notes = name.endsWith(".mindspeck"), png = name.endsWith(".png");
-      item.setSaveDialogOptions({ title: notes ? "Save all your notes" : png ? "Save your picture" : "Save your video", defaultPath: join(app.getPath(notes ? "downloads" : png ? "pictures" : "videos"), name), ...(png && { filters: [{ name: "Picture", extensions: ["png"] }] }), ...(notes && { filters: [{ name: "Mindspeck", extensions: ["mindspeck"] }] }) });
+      item.setSaveDialogOptions({ title: notes ? tr("Save all your notes") : png ? tr("Save your picture") : tr("Save your video"), defaultPath: join(app.getPath(notes ? "downloads" : png ? "pictures" : "videos"), name), ...(png && { filters: [{ name: tr("Picture"), extensions: ["png"] }] }), ...(notes && { filters: [{ name: "Mindspeck", extensions: ["mindspeck"] }] }) });
       // From its folder it is one drag to wherever it should go.
       if (notes) item.once("done", (_d, how) => { if (how === "completed") shell.showItemInFolder(item.getSavePath()); });
     });

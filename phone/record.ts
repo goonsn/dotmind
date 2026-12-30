@@ -15,11 +15,12 @@ import { Away, type Wire } from "../server/link.ts";
 import { isPack, pack, packName, unpack } from "../server/pack.ts";
 import { signAnew } from "../server/names.ts";
 import { Replica, type Shelf } from "../server/replica.ts";
+import { type Lang, isLang, lang, speak, tr } from "../shared/lang.ts";
 
-interface Options { store: Store; wire: Wire; air: Air; name: string; id: string; send(type: string, data: unknown): void; /** Asks where a file should go and puts it there. Says no when nobody chose a place. */ hand?(name: string, bytes: Uint8Array): Promise<boolean>; shelf?: Shelf }
+interface Options { store: Store; wire: Wire; air: Air; name: string; id: string; send(type: string, data: unknown): void; /** Asks where a file should go and puts it there. Says no when nobody chose a place. */ hand?(name: string, bytes: Uint8Array): Promise<boolean>; shelf?: Shelf; /** The words of a language, from the app itself. */ words?(lang: Lang): Promise<Record<string, string>> }
 const MOST = 25_000_000, MOST_PACK = 120_000_000;
 
-export function record({ store: mine, wire, air, name, id, send, hand, shelf }: Options) {
+export function record({ store: mine, wire, air, name, id, send, hand, shelf, words }: Options) {
   signAnew(mine);
   mine.mendTitles();
   const copy = new Replica(mine);
@@ -42,7 +43,7 @@ export function record({ store: mine, wire, air, name, id, send, hand, shelf }: 
     changed: () => send("changed", {}), state: () => send("devices", host.state()),
     // A phone has no assistant of its own to lend.
     about: async () => ({ engine: "none", claudeModel: "haiku", claude: { in: false, plan: "", known: true }, found: { claude: false, ollama: [] } }),
-    chat: async () => { throw new Error("A phone has no AI to lend. Plain commands work."); }, stop: () => {}, forget: () => {},
+    chat: async () => { throw new Error(tr("A phone has no AI to lend. Plain commands work.")); }, stop: () => {}, forget: () => {},
   });
   const main = join({
     copy, wire, name, id, host, send, before: out,
@@ -63,7 +64,7 @@ export function record({ store: mine, wire, air, name, id, send, hand, shelf }: 
     send("chat", { id, text: here.answer(id, reply), yes: !!reply.then });
   }
   async function chat(text: string, by: string) {
-    if (chatting) throw new Error("Still answering the last message.");
+    if (chatting) throw new Error(tr("Still answering the last message."));
     chatting = true;
     const id = Date.now();
     here.begin();
@@ -73,10 +74,10 @@ export function record({ store: mine, wire, air, name, id, send, hand, shelf }: 
       let after = 0;
       try {
         await main.sync(true);
-        ({ after } = await to.ask("chat", { text, engine: by, model: copy.kv("model") || undefined, view: here.view, selected: here.selected }));
+        ({ after } = await to.ask("chat", { text, engine: by, model: copy.kv("model") || undefined, lang, view: here.view, selected: here.selected }));
       } catch (e) {
         // Away from home the plain commands still do what they can.
-        return plain(id, text, e instanceof Away ? `${to.pc.name} can't be reached, and your AI answers through it. Plain commands still work, like “show me everything about” a project.` : (e as Error).message);
+        return plain(id, text, e instanceof Away ? tr("{0} can't be reached, and your AI answers through it. Plain commands still work, like “show me everything about” a project.", to.pc.name) : (e as Error).message);
       }
       for (let missed = 0, on = true; on;) {
         let got: { events: { n: number; type: string; data: any }[]; busy: boolean };
@@ -107,14 +108,14 @@ export function record({ store: mine, wire, air, name, id, send, hand, shelf }: 
     const to = main.link;
     let id = 0, stopped = false;
     const work = async () => {
-      if (onSample) throw new Error("Go to your own record first. The sample has no AI on a phone.");
-      if (!to || engine() === "none") throw new Error("Connect your computer first. Your AI answers through it.");
-      const away = () => new Error(`${to.pc.name} can't be reached, and your AI answers through it.`);
+      if (onSample) throw new Error(tr("Go to your own record first. The sample has no AI on a phone."));
+      if (!to || engine() === "none") throw new Error(tr("Connect your computer first. Your AI answers through it."));
+      const away = () => new Error(tr("{0} can't be reached, and your AI answers through it.", to.pc.name));
       try {
         await main.sync(true);
-        const got = await to.ask("next", { ...copy.now(a), engine: engine(), model: copy.kv("model") || undefined });
+        const got = await to.ask("next", { ...copy.now(a), engine: engine(), model: copy.kv("model") || undefined, lang });
         id = got.id;
-        if (a.doing === "search" && !got.steps) { void to.ask("next/stop").catch(() => {}); throw new Error(`${to.pc.name} has an older Mindspeck. Update it first.`); }
+        if (a.doing === "search" && !got.steps) { void to.ask("next/stop").catch(() => {}); throw new Error(tr("{0} has an older Mindspeck. Update it first.", to.pc.name)); }
       } catch (e) { throw e instanceof Away ? away() : e; }
       let key = String(copy.now(a.key) ?? "");
       if (stopped) { void to.ask("next/stop").catch(() => {}); return key; }
@@ -142,13 +143,20 @@ export function record({ store: mine, wire, air, name, id, send, hand, shelf }: 
     ...here.routes, ...main.routes,
     "GET /api/state": () => ({
       ...here.state(), record: onSample ? "sample" : "mine", working: null, importing: null, sorting: null, claudeModel: cleanModel(copy.kv("model") || main.about?.claudeModel || "haiku"),
-      live: { "claude-code": false, codex: false, "claude-app": false }, claudeApp: { met: 0, saved: 0 }, antigravity: { met: 0, saved: 0 }, gemini: { in: !!main.about?.gemini?.in, known: true, signing: false }, follow: [], reading: false,
+      live: { "claude-code": false, codex: false, "claude-app": false }, claudeApp: { met: 0, saved: 0 }, antigravity: { met: 0, saved: 0 }, gemini: { in: !!main.about?.gemini?.in, known: true, signing: false }, follow: [], reading: false, lang,
       engine: engine(), claude: { in: false, plan: "", known: true, ...main.about?.claude, signing: false }, greeted: copy.kv("greeted") === "on", spaces: onSample ? "" : mine.setting("spaces", ""), main: main.state(), answering: chatting,
     }),
     "GET /api/detect": () => ({ claudeCode: 0, codex: 0, gemini: 0, google: { agy: !!main.about?.found.gemini, antigravity: false, antigravityLinked: false, geminiCli: false, geminiCliLinked: false }, vaults: [], claude: !!main.about?.found.claude, claudeLinked: false, claudeApp: false, ollama: main.about?.found.ollama ?? [], home: "", mcp: { command: "", args: [] } }),
     "GET /api/requests": () => [],
     "POST /api/view": (a) => { const r = here.routes["POST /api/view"](a); main.free(); return r; },
-    "POST /api/setting": (a) => {
+    "POST /api/setting": async (a) => {
+      if (a.key === "language") {
+        if (!isLang(a.value)) throw new Error(tr("Unknown language."));
+        const list = (await words?.(a.value)) ?? {};
+        copy.set("language", a.value); speak(a.value, list);
+        send("changed", {});
+        return {};
+      }
       if (a.key === "greeted") copy.set("greeted", String(a.value));
       else if (a.key === "engine") copy.set("engine", String(a.value));
       else if (a.key === "claudeModel") copy.set("model", cleanModel(a.value));
@@ -160,23 +168,23 @@ export function record({ store: mine, wire, air, name, id, send, hand, shelf }: 
       return {};
     },
     "POST /api/pack": async (a) => {
-      if (!hand) throw new Error("This phone can't save files.");
+      if (!hand) throw new Error(tr("This phone can't save files."));
       return { saved: await hand(packName(), await pack(mine, String(a.password ?? ""))) };
     },
     "POST /api/picture": async (a: { name: string; bytes: Uint8Array }) => {
-      if (!hand) throw new Error("This phone can't save files.");
+      if (!hand) throw new Error(tr("This phone can't save files."));
       return { saved: await hand(a.name, a.bytes) };
     },
     "POST /api/file": async (a: { name: string; ts: number; bytes: Uint8Array; pass?: string }) => {
       if (isPack(a.bytes)) {
-        if (a.bytes.length > MOST_PACK) throw new Error("That file is too big for the phone.");
+        if (a.bytes.length > MOST_PACK) throw new Error(tr("That file is too big for the phone."));
         const got = await unpack(mine, a.bytes, a.pass);
         if (!got.locked) { if (onSample) { out(); send("view", { view: here.view, before: here.view, by: "You", chip: "" }); } tell("changed", {}); }
         return got;
       }
-      if (a.bytes.length > MOST) throw new Error(`${a.name} is too big for the phone. Bring it in on your computer, and it comes here once the two are connected.`);
+      if (a.bytes.length > MOST) throw new Error(tr("{0} is too big for the phone. Bring it in on your computer, and it comes here once the two are connected.", a.name));
       const kept = () => takeFile(mine, a.name, a.bytes, a.ts), r = copy.keep("file", { name: a.name, ts: a.ts, bytes: copy.host ? toBase64(a.bytes) : "" }, kept);
-      if (r.links) throw new Error(`${a.name} is Claude's list of links. Bring your Claude chats in on your computer, and they come here once the two are connected.`);
+      if (r.links) throw new Error(tr("{0} is Claude's list of links. Bring your Claude chats in on your computer, and they come here once the two are connected.", a.name));
       const own = onSample && r.kept > 0;
       if (own) { out(); send("view", { view: here.view, before: here.view, by: "You", chip: "" }); }
       tell("changed", {});
@@ -192,7 +200,7 @@ export function record({ store: mine, wire, air, name, id, send, hand, shelf }: 
     copy, host, sync: main.sync, tick: main.tick,
     async call(path: string, a: unknown): Promise<unknown> {
       const route = routes[path];
-      if (!route) throw new Error("That is only on a computer.");
+      if (!route) throw new Error(tr("That is only on a computer."));
       // The window may still use a number that has been replaced since.
       return route(path === "POST /api/file" ? a : copy.now(a));
     },

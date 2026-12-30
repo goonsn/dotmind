@@ -3,6 +3,7 @@ import { passes, weekStart } from "../../shared/table.ts";
 import { count, day, filterBy, useApp } from "./store.ts";
 import { onPast, scrub } from "./past.ts";
 import { Tip, useSize } from "./ui.tsx";
+import { place as locale, tr } from "../../shared/lang.ts";
 
 const WEEK = 7 * 86400000;
 
@@ -43,7 +44,7 @@ export function PeriodStrip() {
   place.current = (t) => Math.max(0, Math.min(w - 1, ((t - weeks[0].t) / span) * w));
   const seek = (e: React.PointerEvent) => scrub(weeks[0].t + ((e.clientX - box.current!.getBoundingClientRect().left) / w) * span);
   const index = (e: React.PointerEvent) => Math.max(0, Math.min(weeks.length - 1, Math.floor((e.clientX - box.current!.getBoundingClientRect().left) / step)));
-  const label = (a: number, b: number) => `${day(weeks[a].t, false)} to ${day(weeks[b].t + WEEK - 1)}`;
+  const label = (a: number, b: number) => tr("{0} to {1}", day(weeks[a].t, false), day(weeks[b].t + WEEK - 1));
   const finish = () => {
     const d = live.current;
     live.current = null;
@@ -61,12 +62,12 @@ export function PeriodStrip() {
     const px = i * step;
     if (px - lastX < 36 || px > w - (d.getMonth() === 0 || !prev ? 32 : 20)) return [];
     lastX = px;
-    return [{ x: px, name: d.getMonth() === 0 || !prev ? `${d.toLocaleString("en", { month: "short" })} ${String(d.getFullYear()).slice(2)}` : d.toLocaleString("en", { month: "short" }) }];
+    return [{ x: px, name: d.getMonth() === 0 || !prev ? `${d.toLocaleString(locale("en"), { month: "short" })} ${String(d.getFullYear()).slice(2)}` : d.toLocaleString(locale("en"), { month: "short" }) }];
   });
   return (
     <div className={`strip ${past ? "past" : ""}`} ref={box}>
       {past && <i className="playhead" ref={head} style={{ transform: `translateX(${place.current(past.t).toFixed(1)}px)` }} />}
-      <svg width={w} height={H + 15} role="slider" aria-label="Period" aria-valuemin={0} aria-valuemax={weeks.length - 1} aria-valuenow={sel?.[0] ?? 0} aria-valuetext={p?.label ?? "All of it"} tabIndex={0}
+      <svg width={w} height={H + 15} role="slider" aria-label={tr("Period")} aria-valuemin={0} aria-valuemax={weeks.length - 1} aria-valuenow={sel?.[0] ?? 0} aria-valuetext={p?.label ?? tr("All of it")} tabIndex={0}
         onKeyDown={(e) => {
           // Shift with an arrow moves only the end, Home and End go all the way.
           if (!past && sel && (e.shiftKey ? /^Arrow(?:Left|Right)$/.test(e.key) : false)) {
@@ -107,7 +108,7 @@ export function PeriodStrip() {
         })}
         {months.map((m) => <text key={m.x} x={Math.round(m.x)} y={H + 12}>{m.name}</text>)}
       </svg>
-      {tip && weeks[tip.i] && <Tip x={tip.x} y={tip.y - 78}><div className="tip-head">{drag && drag[0] !== drag[1] ? label(Math.min(...drag), Math.max(...drag)) : `Week of ${day(weeks[tip.i].t)}`}</div><div className="tip-foot">{count(drag ? weeks.slice(Math.min(...drag), Math.max(...drag) + 1).reduce((n, x) => n + x.lit, 0) : weeks[tip.i].lit)}</div></Tip>}
+      {tip && weeks[tip.i] && <Tip x={tip.x} y={tip.y - 78}><div className="tip-head">{drag && drag[0] !== drag[1] ? label(Math.min(...drag), Math.max(...drag)) : tr("Week of {0}", day(weeks[tip.i].t))}</div><div className="tip-foot">{count(drag ? weeks.slice(Math.min(...drag), Math.max(...drag) + 1).reduce((n, x) => n + x.lit, 0) : weeks[tip.i].lit)}</div></Tip>}
     </div>
   );
 }

@@ -1,6 +1,6 @@
 {
   "name": "mindspeck",
-  "version": "1.7.8",
+  "version": "1.7.9",
   "private": true,
   "type": "module",
   "description": "A second brain made of dots, shared by you and your AI assistants.",

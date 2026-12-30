@@ -8,11 +8,14 @@ import { Store } from "../server/store.ts";
 import { record } from "./record.ts";
 import { shelf } from "./shelf.ts";
 import { use } from "./shims/sqlite.ts";
+import { type Lang, isLang, lang, speak, tr } from "../shared/lang.ts";
 
 // The shared code lets other work go first with this. A browser has no such thing.
 (globalThis as { setImmediate?: unknown }).setImmediate ??= (f: () => void) => setTimeout(f);
 /** The record, a copy on its way in, and a damaged one that was put aside. */
 const FILE = "/record.db", NEXT = "/next.db", HURT = "/damaged.db";
+/** The words of a language, which came with the app. Without them it stays English. */
+const words = async (l: Lang): Promise<Record<string, string>> => { if (l === "en") return {}; try { return await (await fetch(`/words/${l}.json`)).json(); } catch { return {}; } };
 const post = (m: object) => (self as unknown as { postMessage(m: object): void }).postMessage(m);
 
 // ---- asking the phone ----
@@ -48,7 +51,7 @@ class Shut extends Error {
   how: "held" | "copy" | "broken" | "full" | "stale";
   constructor(how: Shut["how"], why: unknown) { super(String((why as Error)?.message ?? why)); this.how = how; }
 }
-const full = (e: unknown) => /SQLITE_FULL|SQLITE_IOERR|disk is full|quota|ENOSPC|No space left/i.test(String((e as Error)?.message ?? e)), hurt = (e: unknown) => /SQLITE_CORRUPT|SQLITE_NOTADB|malformed|not a database/i.test(String((e as Error)?.message ?? e));
+const full = (e: unknown) => !!(e as { full?: boolean } | null)?.full || /SQLITE_FULL|SQLITE_IOERR|disk is full|quota|ENOSPC|No space left/i.test(String((e as Error)?.message ?? e)), hurt = (e: unknown) => /SQLITE_CORRUPT|SQLITE_NOTADB|malformed|not a database/i.test(String((e as Error)?.message ?? e));
 const nap = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** What the window asked for at this start: "look" reads the record through first, "empty" begins with nothing, and with "behind" the second copy lacks something. */
 const wants = new Set(self.location.search.slice(1).split("&"));
@@ -66,7 +69,7 @@ async function bring(to: string): Promise<boolean> {
   for (const from of list[0] === "/" ? list.split(" ") : [list]) {
     // Only what was read to its end can be called damaged. One that stops halfway is read again.
     for (let i = 0; ; i++) {
-      const src = (await surely(async () => { if (from[0] !== "/") return new Blob([fromBase64(from) as Uint8Array<ArrayBuffer>]).stream(); const r = await fetch(from); if (!r.ok) throw new Error("The second copy could not be read."); return r.body!; })).getReader();
+      const src = (await surely(async () => { if (from[0] !== "/") return new Blob([fromBase64(from) as Uint8Array<ArrayBuffer>]).stream(); const r = await fetch(from); if (!r.ok) throw new Error(tr("The second copy could not be read.")); return r.body!; })).getReader();
       let cut: unknown = null;
       const body = new ReadableStream<Uint8Array<ArrayBuffer>>({ async pull(c) { try { const { value, done } = await src.read(); if (done) c.close(); else c.enqueue(value as Uint8Array<ArrayBuffer>); } catch (e) { cut = e ?? "cut"; throw e; } } });
       try {
@@ -82,7 +85,7 @@ async function bring(to: string): Promise<boolean> {
     }
     behind = true; // the newest one is no good, so it is made again
   }
-  throw new Shut("broken", why ?? "The second copy is damaged too.");
+  throw new Shut("broken", why ?? tr("The second copy is damaged too."));
 }
 /** Keeps the damaged file, in case something in it can still be saved. Only what starts like a record is taken. */
 async function aside() {
@@ -113,19 +116,22 @@ async function open() {
     try { store?.close(); } catch { /* it was never open */ }
     behind = true;
     if (!mend(FILE)) {
-      if (!await bring(NEXT)) throw new Shut("broken", "The file with your notes is damaged.");
+      if (!await bring(NEXT)) throw new Shut("broken", tr("The file with your notes is damaged."));
       const bytes = pool.exportFile(NEXT);
       await aside();
       await pool.importDb(FILE, bytes);
       pool.unlink(NEXT);
-      word = "Your notes on this phone were damaged. The second copy was opened instead.";
+      word = tr("Your notes on this phone were damaged. The second copy was opened instead.");
     }
   // The browser may throw its files away when the phone is full. The copy the app keeps is not touched by that.
-  } else if (await bring(FILE)) word = "Your notes were opened from the second copy on this phone.";
+  } else if (await bring(FILE)) word = tr("Your notes were opened from the second copy on this phone.");
   return new Store(FILE);
 }
 
 const ready = (async () => {
+  // The window says its language, so what can go wrong before the notes are open is said in it too.
+  const said = [...wants].find((w) => w.startsWith("lang="))?.slice(5);
+  if (isLang(said) && said !== "en") speak(said, await words(said));
   const store = await open(), info = JSON.parse(await phone("about")) as { name: string; parts?: boolean };
   const wire = {
     post: async (url: string, bytes: Uint8Array, wait: number) => { const r = await phone("post", url, toBase64(bytes), wait), cut = r.indexOf(" "); return { status: +r.slice(0, cut), bytes: fromBase64(r.slice(cut + 1)) }; },
@@ -134,14 +140,16 @@ const ready = (async () => {
   store.run("CREATE TABLE IF NOT EXISTS phone_kv(key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID");
   const kv = (key: string) => store.get("SELECT value FROM phone_kv WHERE key = ?", key)?.value as string | undefined, put = (key: string, value: string) => store.run("INSERT OR REPLACE INTO phone_kv(key, value) VALUES(?,?)", key, value);
   if (!kv("id")) put("id", hex(random(16)));
-  const r = record({ store, wire, air, name: info.name, id: kv("id")!, shelf: shelf("/coming.db"), send: (type, data) => post({ event: type, data }), hand: async (file, bytes) => (await phone("write", file, toBase64(bytes))) === "saved" });
+  const mine = kv("language");
+  if (isLang(mine) && mine !== lang) speak(mine, await words(mine));
+  const r = record({ store, wire, air, words, name: info.name, id: kv("id")!, shelf: shelf("/coming.db"), send: (type, data) => post({ event: type, data }), hand: async (file, bytes) => (await phone("write", file, toBase64(bytes))) === "saved" });
   // What was not in the second copy when the app ended goes there next time, also when nothing else changes.
   let saved = behind || kv("wiped") === "1" ? -1 : store.rev, soon = 0, told = false;
   const tell = () => { if (!told && store.rev !== saved) { told = true; post({ behind: true }); } };
   /** Keeps a second copy with the app itself, when there is something new. A damaged record never gets there. */
   async function save() {
     if (store.rev === saved) return;
-    if (!store.sound()) { post({ hurt: true, quiet: true }); throw new Error("Part of the file with your notes is damaged."); }
+    if (!store.sound()) { post({ hurt: true, quiet: true }); throw new Error(tr("Part of the file with your notes is damaged.")); }
     const rev = store.rev, wiped = kv("wiped") === "1", bytes = pool.exportFile(FILE);
     if (!info.parts) await phone("save", toBase64(gzipSync(bytes, { level: 4 })));
     else {
@@ -167,14 +175,14 @@ const ready = (async () => {
   return { ...r, save: copy, tell };
 })();
 /** What went wrong, in words for whoever holds the phone. */
-const plain = (e: unknown) => (full(e) ? "This phone is full. Make some room, then try again." : hurt(e) ? "Part of the file with your notes is damaged." : (e as Error).message ?? String(e));
+const plain = (e: unknown) => (full(e) ? tr("This phone is full. Make some room, then try again.") : hurt(e) ? tr("Part of the file with your notes is damaged.") : (e as Error).message ?? String(e));
 ready.then(() => post({ ready: true }), (e) => post({ broken: String((e as Error).message ?? e), how: (e as Shut).how ?? "" }));
 
 self.onmessage = async ({ data: m }: MessageEvent) => {
   if (m.native) { const w = waiting.get(m.native); waiting.delete(m.native); m.error === undefined ? w?.ok(m.value) : w?.no(new Error(m.error)); return; }
   if (m.gone) return gone.get(m.gone)?.();
   if (m.heard) return void phone("say", m.heard, hears?.(m.text) ?? "").catch(() => {});
-  if (m.hand) return void Promise.resolve().then(() => phone("write", "Mindspeck damaged notes.db", toBase64(pool.exportFile(pool.getFileNames().includes(FILE) ? FILE : HURT)))).then((v) => post({ handed: v }), (e) => post({ handed: "", why: plain(e) }));
+  if (m.hand) return void Promise.resolve().then(() => phone("write", tr("Mindspeck damaged notes.db"), toBase64(pool.exportFile(pool.getFileNames().includes(FILE) ? FILE : HURT)))).then((v) => post({ handed: v }), (e) => post({ handed: "", why: plain(e) }));
   try {
     const r = await ready;
     if (m.knock) return void knocked(m);

@@ -4,6 +4,8 @@ import { random } from "../shared/channel.ts";
 import { LOCAL } from "../shared/ids.ts";
 import { type Batch, type ByHand, everything, takeRows } from "./rows.ts";
 import type { Store } from "./store.ts";
+import { count as many } from "./say.ts";
+import { key, tr } from "../shared/lang.ts";
 
 type Row = Record<string, any>;
 type Bytes = Uint8Array<ArrayBuffer>;
@@ -39,7 +41,7 @@ function unzip(body: Uint8Array): Uint8Array {
   const gz = new Gunzip((d, last) => { parts.push(d); size += d.length; over ||= last; });
   for (let at = 0; at < body.length; at += 65_536) {
     gz.push(body.subarray(at, at + 65_536), at + 65_536 >= body.length);
-    if (size > MOST) throw new Error("This file is too big to open here.");
+    if (size > MOST) throw Object.assign(new Error(tr("This file is too big to open here.")), { big: true });
   }
   if (!over) throw new Error("cut off");
   return joined(...parts);
@@ -48,7 +50,7 @@ function unzip(body: Uint8Array): Uint8Array {
 export async function pack(store: Store, password = ""): Promise<Bytes> {
   const lines: Uint8Array[] = [];
   store.tx(() => { for (const b of everything(store)) lines.push(strToU8(`${JSON.stringify(b)}\n`)); });
-  if (!lines.length) throw new Error("There is nothing to save yet.");
+  if (!lines.length) throw new Error(tr("There is nothing to save yet."));
   const body = gzipSync(joined(...lines), { level: 6 }) as Bytes;
   if (!password) return joined(MARK, Uint8Array.of(OPEN), body);
   const head = joined(MARK, Uint8Array.of(LOCKED)), salt = random(SALT), iv = random(IV);
@@ -61,13 +63,13 @@ async function read(bytes: Uint8Array, password: string): Promise<Batch[] | null
   if (how === LOCKED) {
     if (!password) return null;
     const salt = body.slice(0, SALT), iv = body.slice(SALT, SALT + IV), key = await keyOf(password, salt);
-    try { body = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv, additionalData: bytes.slice(0, n) as Bytes }, key, body.slice(SALT + IV))); } catch { throw new Error("That password doesn't open this file, or a part of the file is missing."); }
-  } else if (how !== OPEN) throw new Error("This file was made by a newer Mindspeck. Update this one first.");
+    try { body = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv, additionalData: bytes.slice(0, n) as Bytes }, key, body.slice(SALT + IV))); } catch { throw new Error(tr("That password doesn't open this file, or a part of the file is missing.")); }
+  } else if (how !== OPEN) throw new Error(tr("This file was made by a newer Mindspeck. Update this one first."));
   try {
     const all = unzip(body), out: Batch[] = [];
     for (let at = 0; at < all.length;) { const end = all.indexOf(10, at), to = end < 0 ? all.length : end; if (to > at) out.push(JSON.parse(strFromU8(all.subarray(at, to)))); at = to + 1; }
     return out;
-  } catch (e) { if (/too big/.test((e as Error).message)) throw e; throw new Error("This file is damaged. Save it again on the other device."); }
+  } catch (e) { if ((e as { big?: boolean }).big) throw e; throw new Error(tr("This file is damaged. Save it again on the other device.")); }
 }
 
 /** Adds what is in the file to this record. What is here already stays, and of a note that is on both the newer one wins. */
@@ -98,7 +100,8 @@ export async function unpack(store: Store, bytes: Uint8Array, password = ""): Pr
       const was = count();
       store.change("You", () => {
         const now = count(), n = now.entries - was.entries, m = now.notes - was.notes;
-        return `Opened a file${n || m ? `: ${[n && `${n} ${n === 1 ? "entry" : "entries"}`, m && `${m} ${m === 1 ? "note" : "notes"}`].filter(Boolean).join(", ")}` : ""}`;
+        const what = [n && many(n, key("{0} entry"), key("{0} entries"), String(n)), m && many(m, key("{0} note"), key("{0} notes"), String(m))].filter(Boolean).join(", ");
+        return what ? tr("Opened a file: {0}", what) : tr("Opened a file");
       }, () => { for (const b of p) takeRows(store, own(b), "from the file", real, hand); }, true);
     }
   });

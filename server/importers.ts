@@ -5,12 +5,14 @@ import { basename, extname, join } from "node:path";
 import type { Speaker } from "../shared/types.ts";
 import { fileNew } from "./organise.ts";
 import { NOTES, type Read, SKIP, decode, endOf, keepNote, pieces, readPaper, related, titleOf } from "./papers.ts";
+import { count } from "./say.ts";
 import { clean, type Store } from "./store.ts";
 import { fromHtml, fromJson, isTakeout, talksOf } from "./takeout.ts";
 import { ownName, readWhatsApp } from "./whatsapp.ts";
 import { type Fresh, type Job, findFiles, followed, lookInto, noteFolder, pretty } from "./vault.ts";
 import { guessTags } from "./words.ts";
 import { type Packed, type Source, inMemory, listZip } from "./zip.ts";
+import { key, tr } from "../shared/lang.ts";
 
 export type Progress = (p: { source: string; done: number; total: number; kept: number }) => void;
 
@@ -378,7 +380,7 @@ function adopt(store: Store, source: string, talks: Talk[]) {
 }
 
 /** What one file, or everything in one zip, came to. */
-interface Haul { /** The zip the file at hand came out of. */ zip?: string; kept: number; changed: number; same: number; what: string; links: Link[]; skipped: { name: string; why: string }[]; sources: Set<string>; fresh: Fresh; known: { list: ReturnType<Store["folders"]> | null }; /** Its web pages are Gemini's, not notes. */ google?: boolean }
+interface Haul { /** The zip the file at hand came out of. */ zip?: string; kept: number; changed: number; same: number; what: string; links: Link[]; skipped: { name: string; why: string }[]; sources: Set<string>; fresh: Fresh; known: { list: ReturnType<Store["folders"]> | null }; /** Its web pages are Gemini's, not notes. */ google?: boolean; /** It holds words whose date can't be read. */ undated?: boolean }
 export interface Came { kept: number; what: string; links?: Link[]; changed?: number; skipped?: Haul["skipped"]; /** How many of it were taken out before, and are back. */ back?: number; /** It could be read, but holds no words. */ empty?: boolean }
 /** How far a large export is. Nothing else gets a turn between two of these. */
 type Steps<T = void> = Generator<{ done: number; total: number }, T>;
@@ -403,7 +405,7 @@ function* keepTalks(store: Store, h: Haul, name: string, source: string, author:
     store.nameThread(threadId, t.title);
     if (h.kept > had) h.fresh.threads.add(threadId);
   }
-  if (lost) h.skipped.push({ name, why: `has ${lost} ${lost === 1 ? "message" : "messages"} without a date.` });
+  if (lost) { h.undated = true; h.skipped.push({ name, why: count(lost, key("has {0} message without a date."), key("has {0} messages without a date."), String(lost)) }); }
 }
 
 /** Where exports come from. */
@@ -452,10 +454,10 @@ function chatLinks(data: any): Link[] {
   return data.data_files.filter((f: any) => f?.category === "conversations" && /^https:\/\/claude\.ai\/export\//.test(f.export_url)).map((f: any) => ({ name: String(f.filename ?? "conversations.zip"), url: f.export_url }));
 }
 
-const NO_GEMINI = "has no Gemini chats in it. In Google Takeout, tick “My Activity” and in there only “Gemini Apps”.";
+const NO_GEMINI = key("has no Gemini chats in it. In Google Takeout, tick “My Activity” and in there only “Gemini Apps”.");
 /** Endings that people expect to be read, and that are not. */
 const NOT_YET = /\.(?:pdf|docx?|xlsx?|pptx?|rtf|odt|epub|eml|pages|one|org|jsonl)$/i, PAPER = /\.(?:md|markdown|txt|docx|csv|html?|enex)$/i;
-const notYet = (name: string) => (/\.pdf$/i.test(name) ? "is a PDF, and Mindspeck can't read those yet. Copy the text into a note." : "is a kind of file Mindspeck can't read yet. Save it as .docx, .txt or .md and try again.");
+const notYet = (name: string) => (/\.pdf$/i.test(name) ? tr("is a PDF, and Mindspeck can't read those yet. Copy the text into a note.") : tr("is a kind of file Mindspeck can't read yet. Save it as .docx, .txt or .md and try again."));
 const MOST = 500_000_000;
 
 /** The name a file goes by. A second one with the same name and other words is another file, and gets a mark of its own. */
@@ -481,21 +483,21 @@ function keepPaper(store: Store, h: Haul, name: string, all: Read[], dirs: strin
     pieces(text, p.title).forEach((t, i) => {
       const r = store.add({ source: "file", sourceId: i ? `${id}#${i + 1}` : id, kind: "file", speaker: "me", ts: p.ts, text: t, folderId, ...(p.tags.length && { tags: [...new Set([...guessTags(t), ...p.tags])] }) });
       if (r?.fresh) h.fresh.ids.add(r.id);
-      if (!r && !store.get("SELECT 1 FROM entries WHERE source = 'file' AND source_id = ?", i ? `${id}#${i + 1}` : id)) { if (!i) h.skipped.push({ name, why: "is kept out by a rule of yours." }); } else tally(h, r);
+      if (!r && !store.get("SELECT 1 FROM entries WHERE source = 'file' AND source_id = ?", i ? `${id}#${i + 1}` : id)) { if (!i) h.skipped.push({ name, why: tr("is kept out by a rule of yours.") }); } else tally(h, r);
     });
   }
-  if (empty === all.length) throw no(name, "is empty.");
+  if (empty === all.length) throw no(name, tr("is empty."));
 }
 
 function* takeOne(store: Store, h: Haul, name: string, bytes: Uint8Array, at: number, dirs: string[] = []): Steps {
   const ext = endOf(name);
-  if (bytes.length > MOST && /^\.(?:json|html?|md|markdown|txt|csv|enex)$/.test(ext)) throw no(name, "is larger than 500 MB, which is more than Mindspeck can read in one go.");
+  if (bytes.length > MOST && /^\.(?:json|html?|md|markdown|txt|csv|enex)$/.test(ext)) throw no(name, tr("is larger than 500 MB, which is more than Mindspeck can read in one go."));
   if (ext === ".json") {
     let data: any;
-    try { data = JSON.parse(decode(bytes).replace(/^\uFEFF/, "")); } catch { throw no(name, "is not valid JSON. It may not have finished downloading."); }
+    try { data = JSON.parse(decode(bytes).replace(/^\uFEFF/, "")); } catch { throw no(name, tr("is not valid JSON. It may not have finished downloading.")); }
     if (Array.isArray(data?.data_files)) {
       const links = chatLinks(data);
-      if (!links.length) throw no(name, "is a list of download links from Claude, but none of them holds chats.");
+      if (!links.length) throw no(name, tr("is a list of download links from Claude, but none of them holds chats."));
       h.links.push(...links); h.what ||= "links";
       return;
     }
@@ -505,18 +507,18 @@ function* takeOne(store: Store, h: Haul, name: string, bytes: Uint8Array, at: nu
     if (isTakeout(list)) { const all = fromJson(list); if (all.length) return yield* keepTalks(store, h, name, "gemini", "Gemini", talksOf(all)); }
     const keep = keepNote(name, data);
     if (keep) return keepPaper(store, h, name, [keep]);
-    throw no(name, "is not a ChatGPT, Claude or Gemini export.");
+    throw no(name, tr("is not a ChatGPT, Claude or Gemini export."));
   }
   if (/^\.html?$/.test(ext)) {
     const page = decode(bytes);
     if (page.includes('<div class="outer-cell')) {
       const lost = { n: 0 }, all = fromHtml(page, lost);
-      if (!all.length) throw no(name, "has no Gemini chats in it that I can read.");
+      if (!all.length) throw no(name, tr("has no Gemini chats in it that I can read."));
       yield* keepTalks(store, h, name, "gemini", "Gemini", talksOf(all));
-      if (lost.n) h.skipped.push({ name, why: `has ${lost.n} ${lost.n === 1 ? "question" : "questions"} whose date Mindspeck can't read. Make the export once more and pick JSON instead of HTML.` });
+      if (lost.n) { h.undated = true; h.skipped.push({ name, why: count(lost.n, key("has {0} question whose date Mindspeck can't read. Make the export once more and pick JSON instead of HTML."), key("has {0} questions whose date Mindspeck can't read. Make the export once more and pick JSON instead of HTML."), String(lost.n)) }); }
       return;
     }
-    if (h.google && GEMINI_FILE.test(name)) throw no(name, "has no Gemini chats in it that I can read.");
+    if (h.google && GEMINI_FILE.test(name)) throw no(name, tr("has no Gemini chats in it that I can read."));
   }
   if (ext === ".txt") {
     const chat = readWhatsApp(h.zip && /(?:^|\/)_chat\.txt$/i.test(name) ? `${h.zip}/_chat.txt`.replace(/^(.*?)(?:\.zip)?\/_chat\.txt$/i, "$1.txt") : name, decode(bytes));
@@ -538,7 +540,7 @@ function* takeOne(store: Store, h: Haul, name: string, bytes: Uint8Array, at: nu
     }
   }
   const all = readPaper(name, bytes, at);
-  if (!all) throw no(name, NOT_YET.test(name) ? notYet(name) : `is not something Mindspeck can read. Try .zip, .json, .md, .txt, .docx, .html or .csv.`);
+  if (!all) throw no(name, NOT_YET.test(name) ? notYet(name) : tr("is not something Mindspeck can read. Try .zip, .json, .md, .txt, .docx, .html or .csv."));
   keepPaper(store, h, name, all, dirs);
 }
 
@@ -553,9 +555,9 @@ function* takeZip(store: Store, h: Haul, name: string, src: Source, at: number, 
   h.zip = name;
   // An export of chats has other files beside them, which are not the person's notes.
   const files = chats.length ? chats : gemini.length || takeout ? [...gemini, ...is(KEEP_FILE)] : is(PAPER).filter((f) => !/\.csv$/i.test(f.name) || !list.some((x) => x.name === f.name.replace(/\.csv$/i, "_all.csv")));
-  if (!files.length && takeout && !packed.length) throw no(name, NO_GEMINI);
-  if (!files.length && !packed.length) throw no(name, "has no chats or notes in it that I can read.");
-  if (files.some((f) => f.locked)) throw no(name, "has a password. Unpack it first and bring in what is inside.");
+  if (!files.length && takeout && !packed.length) throw no(name, tr(NO_GEMINI));
+  if (!files.length && !packed.length) throw no(name, tr("has no chats or notes in it that I can read."));
+  if (files.some((f) => f.locked)) throw no(name, tr("has a password. Unpack it first and bring in what is inside."));
   // One directory around everything says nothing about a note.
   let top = 0;
   const shared = (left: number) => files.every((f) => parts(f.name).length > top + left && parts(f.name)[top] === parts(files[0].name)[top]);
@@ -564,26 +566,27 @@ function* takeZip(store: Store, h: Haul, name: string, src: Source, at: number, 
   for (const [i, f] of files.entries()) {
     if (i && i % 50 === 0) yield { done: i, total: files.length };
     try {
-      if (f.size > MOST) throw no(f.name, "is larger than 500 MB, which is more than Mindspeck can read in one go.");
+      if (f.size > MOST) throw no(f.name, tr("is larger than 500 MB, which is more than Mindspeck can read in one go."));
       let bytes: Uint8Array;
       try { bytes = f.open(); } catch (e) { throw no(f.name, (e as Error).message); }
       yield* takeOne(store, h, f.name, bytes, chats.length || gemini.includes(f) ? at : f.at ?? at, chats.length || takeout ? [] : parts(f.name).slice(top, -1));
     } catch (e) {
       const bin = KEEP_FILE.test(f.name) && !gemini.includes(f);
       // Google puts lists of labels and what was thrown away there too.
+      if ((e as { undated?: boolean }).undated && !bin) h.undated = true;
       if (!bin) h.skipped.push({ name: parts(f.name).at(-1)!, why: whyOf(e) });
     }
   }
   for (const f of packed) {
     try {
-      if (f.size > MOST) throw no(f.name, "is larger than 500 MB. Unpack it and bring in what is inside.");
+      if (f.size > MOST) throw no(f.name, tr("is larger than 500 MB. Unpack it and bring in what is inside."));
       yield* takeZip(store, h, f.name, inMemory(f.open()), f.at ?? at, true);
     } catch (e) { h.skipped.push({ name: parts(f.name).at(-1)!, why: whyOf(e) }); }
   }
-  const only = h.skipped.filter((s) => s.why !== "is empty.");
+  const only = h.skipped.filter((s) => s.why !== tr("is empty."));
   if (!h.kept && !h.changed && !h.same && !h.links.length && h.skipped.length) {
-    if (gemini.length && !only.some((s) => /date/.test(s.why))) throw no(name, NO_GEMINI);
-    if (files.length + packed.length === 1) throw no(name, only.length ? `could not be read. ${h.skipped[0].name} ${h.skipped[0].why}` : "holds only an empty file.");
+    if (gemini.length && !h.undated) throw no(name, tr(NO_GEMINI));
+    if (files.length + packed.length === 1) throw no(name, only.length ? tr("could not be read. {0}", `${h.skipped[0].name} ${h.skipped[0].why}`) : tr("holds only an empty file."));
   }
 }
 
@@ -627,6 +630,7 @@ function afterLast(store: Store) {
   while (Date.now() === last && performance.now() < end);
   return Date.now();
 }
+// Looked up again by these words, also on other devices, so they stay English. `Store.changes` says them in the language that was picked.
 const outAs = (i: Import) => `Took out ${i.name}, ${i.n} ${i.n === 1 ? "entry" : "entries"}`;
 const takenOut = (store: Store, i: Import) => store.get("SELECT id FROM changes WHERE undone = 0 AND summary = ? AND at >= ? ORDER BY id DESC LIMIT 1", outAs(i), i.to)?.id as number | undefined;
 /** The last files that brought something in, newest first. */
@@ -635,7 +639,7 @@ export const lastImports = (store: Store) => imports(store).map((i) => ({ at: i.
 export function takeOut(store: Store, { at, name, size, back }: { at: number; name: string; size: number; back?: boolean }) {
   // Another device brought the same file in at a moment of its own.
   const i = imports(store).find((x) => x.to === at && x.name === name) ?? imports(store).findLast((x) => x.name === name && x.size === size);
-  if (!i) throw new Error("That import is no longer in the list.");
+  if (!i) throw new Error(tr("That import is no longer in the list."));
   const out = takenOut(store, i);
   if (back) { if (out) store.undoLast(out); return; }
   if (out) return;

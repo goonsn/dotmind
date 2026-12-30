@@ -1,8 +1,9 @@
 import type { Part } from "./grown.ts";
+import { type Lang, speak } from "../../../shared/lang.ts";
 import { arrange, warm } from "./arrange.ts";
 import { bodyFor, close, gather, gatherPart, type Field, type Lay, made, shared, tied, type Ties, type Want } from "./work.ts";
 
-export type Ask = { id: number; stop?: number; body?: Want; part?: { part: Part; of: Want }; ties?: Ties; fields?: Field[]; lay?: Lay; warm?: boolean };
+export type Ask = { id: number; speak?: { lang: Lang; words: Record<string, string> }; stop?: number; body?: Want; part?: { part: Part; of: Want }; ties?: Ties; fields?: Field[]; lay?: Lay; warm?: boolean };
 const page = self as unknown as { onmessage: (m: MessageEvent<Ask>) => void; postMessage(m: unknown, over?: Transferable[]): void };
 /** Jobs nobody waits for any more. */
 const off = new Set<number>();
@@ -26,6 +27,7 @@ async function answer({ id, body, part, ties, fields, lay }: Ask) {
 /** The planets are worked out a little at a time, so that whatever is asked for meanwhile comes first. */
 const planets = () => { const until = performance.now() + 20; if (!warm(() => performance.now() < until)) setTimeout(planets, 8); };
 page.onmessage = ({ data }) => {
+  if (data.speak) { speak(data.speak.lang, data.speak.words); return; }
   if (data.warm) { planets(); return; }
   if (data.stop !== undefined) { off.add(data.stop); return; }
   last = last.then(() => answer(data)).catch((e) => page.postMessage({ id: data.id, error: String(e) })).then(() => void off.delete(data.id));

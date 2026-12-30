@@ -1,3 +1,4 @@
+import { tr } from "../../shared/lang.ts";
 // The sounds that go with what moves in the window. All of them are in one file, made by scans/sounds.py.
 
 /** Where a sound is in the file and how long it is, in seconds. `lasts` is how long the move it was made for takes, `round` the stretch that repeats while it is held. */
@@ -46,7 +47,7 @@ export class Sounds {
   }
   private read() {
     // It can be read before anything may be heard.
-    return (this.file ??= fetch("/sounds.ogg").then((r) => { if (!r.ok) throw new Error("The sounds could not be read."); return r.arrayBuffer(); }).then((b) => new OfflineAudioContext(2, 1, 48000).decodeAudioData(b)).catch((e) => { console.warn(e); return null; }));
+    return (this.file ??= fetch("/sounds.ogg").then((r) => { if (!r.ok) throw new Error(tr("The sounds could not be read.")); return r.arrayBuffer(); }).then((b) => new OfflineAudioContext(2, 1, 48000).decodeAudioData(b)).catch((e) => { console.warn(e); return null; }));
   }
 
   /** Plays a sound with a move that takes `secs`. `from` skips what of the sound is over already, and `loud` is for one that should be softer than the others. */

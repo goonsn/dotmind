@@ -20,6 +20,7 @@ import { homeFor, warm } from "./organise.ts";
 import { homes, moveHomes } from "./homes.ts";
 import { takeRows } from "./rows.ts";
 import type { Store } from "./store.ts";
+import { tr } from "../shared/lang.ts";
 
 export type Route = (a: any) => unknown;
 export interface Options {
@@ -101,7 +102,7 @@ export function core(o: Options) {
   const same = (a: unknown, b: unknown) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
   /** Something the person did with a button, so it can be taken back from the message about it. */
   const did = (id?: number) => { if (id) send("change", { id, by: "You", summary: store().changes(1)[0]?.summary }); };
-  const home = (by = "You") => send("change", { by, summary: "Saved in your own record", own: true });
+  const home = (by = "You") => send("change", { by, summary: tr("Saved in your own record"), own: true });
   /** Words written beside the sample, on their way to the person's own record: what only the sample has is left behind. */
   function taken(a: any) {
     const has = new Set(mine.notes().map((n) => n.title.toLowerCase())), folder = a.folder && mine.findFolder(String(a.folder))?.name;
@@ -126,14 +127,14 @@ export function core(o: Options) {
     if (!sure && (name === "freshen_notes" || (actor !== "You" && (name === "review_note" || (name === "edit_note" && checking))))) {
       if (asked) checking = true;
       const held = checks(), made = draft(into, name, args ?? {}, actor, held);
-      if (made && !made.length) return { chip: "Checking the notes", text: "Every note is up to date." };
+      if (made && !made.length) return { chip: tr("Checking the notes"), text: tr("Every note is up to date.") };
       if (made) {
         const has = new Set(made.map((c) => c.id)), [one] = made;
         hold([...held.filter((c) => !has.has(c.id)), ...made]);
-        if (actor !== "You") o.onActor?.(actor, `Checking ${one.title}`);
+        if (actor !== "You") o.onActor?.(actor, tr("Checking {0}", one.title));
         return {
-          chip: made.length > 1 ? `Checked ${made.length} notes` : one.holds ? `${one.title} still holds` : `${one.title} updated`,
-          text: actor === "You" ? `I checked ${made.length === 1 ? "1 note" : `${made.length} notes`} against your newest words. Look ${made.length === 1 ? "it" : "them"} over. Your notes change when you press “Everything looks right”.`
+          chip: made.length > 1 ? tr("Checked {0} notes", made.length) : one.holds ? tr("{0} still holds", one.title) : tr("{0} updated", one.title),
+          text: actor === "You" ? (made.length === 1 ? tr("I checked 1 note against your newest words. Look it over. Your notes change when you press “Everything looks right”.") : tr("I checked {0} notes against your newest words. Look them over. Your notes change when you press “Everything looks right”.", made.length))
             : `Noted. It is in the side window, and is written once the person presses "Everything looks right" there.${name === "edit_note" ? ` It would read:\n${store().open(one.after).map((l) => l.text).join("\n")}` : ""}`,
         };
       }
@@ -146,17 +147,17 @@ export function core(o: Options) {
       const [look, sight] = last.was;
       worn.pop();
       wear(parseLook(look), parseSight(sight));
-      return { chip: "Putting the look back", undone: true, text: "It looks the way it did before." };
+      return { chip: tr("Putting the look back"), undone: true, text: tr("It looks the way it did before.") };
     }
     const r = action.kind === "write" ? keep("act", { name, args, actor, ...(away ? { view: HOME_VIEW } : { view, selected }) }, go, into) : go();
-    if (name === "undo" && r.chip === "Nothing to undo" && store() !== mine) r.text = "There is nothing left to undo in the sample. Open your own record to undo something there.";
+    if (name === "undo" && r.chip === tr("Nothing to undo") && store() !== mine) r.text = tr("There is nothing left to undo in the sample. Open your own record to undo something there.");
     // What was typed in passing leaves the window where it is, and the line under it says what became of it.
     if (quiet) delete r.view;
     // The window can't show it there, and Undo would look for it in the sample.
     if (away) {
       const kept = !!r.changeId;
       delete r.view; delete r.changeId; delete r.id; delete r.folder;
-      if (kept) r.text = actor === "You" ? "Saved in your own record. The window still shows the sample." : `${r.text.replace(/\.$/, "")}, in the person's own record. The window still shows the sample.`;
+      if (kept) r.text = actor === "You" ? tr("Saved in your own record. The window still shows the sample.") : `${r.text.replace(/\.$/, "")}, in the person's own record. The window still shows the sample.`;
       if ((r.own = kept) && name !== SAVING && !quiet) home(actor);
     }
     if (r.look || r.sight) {
@@ -289,8 +290,8 @@ export function core(o: Options) {
     if (c.do !== "saw") changed();
   }
   function begins(a: Ask) {
-    if (!o.think) throw new Error("There is no AI here to ask.");
-    if (job) throw new Error("Your AI is still busy with the last one.");
+    if (!o.think) throw new Error(tr("There is no AI here to ask."));
+    if (job) throw new Error(tr("Your AI is still busy with the last one."));
     const s = store();
     let stopped = false;
     job = { doing: a.doing, key: String(a.key ?? ""), ...(a.q && { q: a.q }) };
@@ -303,7 +304,7 @@ export function core(o: Options) {
   }
 
   /** A number of the one record means something else in the other. */
-  const here = (record?: string) => { if (record && record !== (store() === mine ? "mine" : "sample")) throw new Error("That belongs to the other record."); };
+  const here = (record?: string) => { if (record && record !== (store() === mine ? "mine" : "sample")) throw new Error(tr("That belongs to the other record.")); };
 
   const routes: Record<string, Route> = {
     "GET /api/next": async () => ({ ...(await nexts(store())), job }),
@@ -315,14 +316,14 @@ export function core(o: Options) {
     "GET /api/brain": () => store().brain(),
     "GET /api/entry": async (a) => {
       const e = store().entry(Number(a.id), true);
-      if (!e) throw new Error("That entry is gone.");
+      if (!e) throw new Error(tr("That entry is gone."));
       const thread = e.threadId ? store().threadEntries(e.threadId) : [];
       const at = thread.findIndex((t) => t.id === e.id);
       return { entry: e, history: store().history(e.id), thread: thread.slice(Math.max(0, at - 6), at + 8), threadSize: thread.length, near: await near(e.id) };
     },
     "GET /api/thread": (a) => {
       const s = store(), e = s.entry(Number(a.id), true);
-      if (!e?.threadId) throw new Error("That conversation is gone.");
+      if (!e?.threadId) throw new Error(tr("That conversation is gone."));
       const ids = s.threadIds(e.threadId), n = Math.min(100, Math.max(1, +a.n || 60)), at = Math.max(0, ids.indexOf(e.id));
       const from = Math.max(0, Math.min(ids.length - 1, a.from === undefined ? at - 10 : +a.from || 0));
       return { title: e.threadTitle ?? "", size: ids.length, at, from, entries: s.entries(ids.slice(from, from + n)) };
@@ -348,7 +349,7 @@ export function core(o: Options) {
     "GET /api/peek": (a) => { const e = store().entry(Number(a.id)); return e ? { ...e, text: e.text.slice(0, 260) } : null; },
     "GET /api/list": (a) => list(JSON.parse(a.filter ?? "{}"), +a.offset || 0),
     "GET /api/find": (a) => finding(store(), String(a.q ?? "").slice(0, 2000), !!a.lit, () => { const r = understand(String(a.q ?? ""), ctx()); return !r.guess || (!!r.steps.length && r.steps[0].call !== "show"); }, !a.typing),
-    "GET /api/note": (a) => { const n = store().note(Number(a.id)); if (!n) throw new Error("That note is gone."); return { ...n, also: mentions(store(), n), cited: store().entries([...new Set(n.lines.flatMap((l) => l.cites))]).map(short) }; },
+    "GET /api/note": (a) => { const n = store().note(Number(a.id)); if (!n) throw new Error(tr("That note is gone.")); return { ...n, also: mentions(store(), n), cited: store().entries([...new Set(n.lines.flatMap((l) => l.cites))]).map(short) }; },
     "GET /api/pickup": (a) => pickup(store(), a.thread ? { thread: +a.thread } : { folder: +a.folder }),
     "GET /api/today": (a) => morning(Number(a.since) || 0),
     "GET /api/review": (a) => review(store(), idList(a.ids)),
@@ -357,7 +358,7 @@ export function core(o: Options) {
     "GET /api/verify": () => store().verify(),
 
     "POST /api/act": (a) => perform(a.name, a.args, "You", false, false, !!a.stay),
-    "POST /api/view": (a) => { if (!a.view) throw new Error("That is not a view."); view = a.view; selected = a.view.entry; return {}; },
+    "POST /api/view": (a) => { if (!a.view) throw new Error(tr("That is not a view.")); view = a.view; selected = a.view.entry; return {}; },
     "POST /api/list": (a) => list(a.filter ?? {}, +a.offset || 0),
     "POST /api/review": (a) => {
       here(a.record);
@@ -365,14 +366,14 @@ export function core(o: Options) {
       changed();
       return { undone: back.length };
     },
-    "POST /api/undo": (a) => { here(a.record); const u = keep("undo", a, () => store().undoLast(a.id)); changed(); if (u && !a.quiet) send("change", { by: "You", summary: u.said ?? `Taken back: ${u.summary}.`, undone: true }); return u ?? {}; },
+    "POST /api/undo": (a) => { here(a.record); const u = keep("undo", a, () => store().undoLast(a.id)); changed(); if (u && !a.quiet) send("change", { by: "You", summary: u.said ?? tr("Taken back: {0}.", u.summary), undone: true }); return u ?? {}; },
     "POST /api/entry": (a) => {
       const s = store();
       const changeId = keep("entry", a, () => {
-        if (a.do === "private") return s.change("You", a.on ? "Made an entry private" : "Made an entry readable again", () => s.setPrivate(a.id, a.on)).changeId;
+        if (a.do === "private") return s.change("You", a.on ? tr("Made an entry private") : tr("Made an entry readable again"), () => s.setPrivate(a.id, a.on)).changeId;
         if (a.do === "erase") s.erase(a.id);
-        if (a.do === "untag") return s.change("You", `Removed the tag ${a.tag}`, () => s.tag([a.id], a.tag, false)).changeId;
-        return a.do === "edit" ? s.change("You", "Reworded an entry", () => s.editEntry(a.id, a.text, "You")).changeId : undefined;
+        if (a.do === "untag") return s.change("You", tr("Removed the tag {0}", a.tag), () => s.tag([a.id], a.tag, false)).changeId;
+        return a.do === "edit" ? s.change("You", tr("Reworded an entry"), () => s.editEntry(a.id, a.text, "You")).changeId : undefined;
       });
       changed();
       did(changeId);
@@ -391,18 +392,18 @@ export function core(o: Options) {
       if (now && now.title !== a.base.title && n.title === a.base.title) n.title = now.title;
       if (now && now.folderId !== a.base.folderId && n.folderId === a.base.folderId) n.folderId = now.folderId;
       const links = now && now.title !== n.title ? s.note(a.id)?.backlinks.map((x) => x.id) ?? [] : [];
-      const { out, changeId } = keep("note", a, () => s.change("You", a.drop ? `Removed the note ${a.title}` : both ? `Put two edits of the note ${n.title} together` : here?.gone ? `Brought back the note ${n.title}` : here ? `Edited the note ${n.title}` : `Wrote the note ${n.title}`,
+      const { out, changeId } = keep("note", a, () => s.change("You", a.drop ? tr("Removed the note {0}", a.title) : both ? tr("Put two edits of the note {0} together", n.title) : here?.gone ? tr("Brought back the note {0}", n.title) : here ? tr("Edited the note {0}", n.title) : tr("Wrote the note {0}", n.title),
         () => (a.drop ? s.dropNote(a.id) : s.saveNote({ id: a.id, title: n.title, lines: n.lines, folderId: n.folderId && s.live(n.folderId), by: "You" }))), s);
       changed();
       if (own) home(); else if (a.drop) did(changeId);
       // With another note of the old title the links stayed where they were.
       return own ? { own } : { id: out, changeId, links: links.length ? s.note(a.id)!.backlinks.map((n) => n.id).filter((n) => links.includes(n)) : links };
     },
-    "POST /api/folder": (a) => { const s = store(); const { changeId } = keep("folder", a, () => s.change("You", "Changed a folder's colour", () => s.recolorFolder(a.id, a.color))); changed(); did(changeId); return { changeId }; },
+    "POST /api/folder": (a) => { const s = store(); const { changeId } = keep("folder", a, () => s.change("You", tr("Changed a folder's colour"), () => s.recolorFolder(a.id, a.color))); changed(); did(changeId); return { changeId }; },
     "POST /api/group": (a) => {
       const s = store(), name = String(a.name ?? "").trim().slice(0, 40);
       const from = String(a.from ?? "").slice(0, 60);
-      if (!name || !(from || s.folders().some((f) => f.id === a.id))) throw new Error("Give the big folder a name.");
+      if (!name || !(from || s.folders().some((f) => f.id === a.id))) throw new Error(tr("Give the big folder a name."));
       let own: GroupMap = {};
       try { own = JSON.parse(s.setting("groups", "{}")); } catch { /* start afresh */ }
       keep("group", a, () => s.setSetting("groups", JSON.stringify({ ...own, [from ? `as:${from}` : a.id]: name })));
@@ -447,7 +448,7 @@ function together(mine: string, was: string | undefined, here: string): string {
 export function redo(seat: Core, store: Store, path: string, b: any, from = "another device"): [number, number][] | void {
   if (path === "rows") return takeRows(store, b, from);
   if (path === "file") { takeFile(store, String(b.name), fromBase64(b.bytes), b.ts); return; }
-  if (!AGAIN.has(path)) throw new Error("The other device has an older Mindspeck. Update it first.");
+  if (!AGAIN.has(path)) throw new Error(tr("The other device has an older Mindspeck. Update it first."));
   if (path === "next") { apply(store, b); return; }
   if (path === "act") { seat.look(b.view, b.selected); seat.perform(b.name, b.args, String(b.actor ?? "You").slice(0, 40), false, true); return; }
   if (path === "setting") { if (SHARED.has(b.key)) store.setSetting(b.key, together(String(b.value), b.was, store.setting(b.key, ""))); return; }

@@ -9,10 +9,11 @@ import { Heading } from "../stage.tsx";
 import { PHONE } from "../device.ts";
 import { closeTable, count, filterBy, go, isFiltered, num, open, useApp, useShown } from "../store.ts";
 import { Dot, PeekTip, Tip, useSize, Together } from "../ui.tsx";
+import { lang, small, tr } from "../../../shared/lang.ts";
 
-const DIMS: [Dim, string][] = [["folder", "Projects"], ["month", "Months"], ["week", "Weeks"], ["weekday", "Weekdays"], ["hour", "Hours"], ["source", "Sources"], ["speaker", "Speakers"], ["tag", "Tags"]];
+const DIMS: [Dim, string][] = [["folder", tr("Projects")], ["month", tr("Months")], ["week", tr("Weeks")], ["weekday", tr("Weekdays")], ["hour", tr("Hours")], ["source", tr("Sources")], ["speaker", tr("Speakers")], ["tag", tr("Tags")]];
 const name = (d: Dim) => DIMS.find((x) => x[0] === d)![1];
-const FORMS: [Form, string][] = [["dots", "Dots"], ["heat", "Heat"], ["bars", "Bars"], ["numbers", "Numbers"]];
+const FORMS: [Form, string][] = [["dots", tr("Dots")], ["heat", tr("Heat")], ["bars", tr("Bars")], ["numbers", tr("Numbers")]];
 
 const out = (u: number) => 1 - (1 - Math.max(0, Math.min(1, u))) ** 3;
 
@@ -188,22 +189,22 @@ export function TableView({ arriving, landed }: { arriving: boolean; landed: () 
   names.forEach((s, i) => { const mid = (i + 0.5) * cw, half = wide(s) / 2; if (i % every || mid - half < end + 4) return; named.add(i); end = mid + half; });
   return (
     <section className={`view table ${arriving ? "arriving" : ""}`}>
-      <Heading title={`${name(spec.rows)} by ${spec.cols === "weekday" ? "day of the week" : name(spec.cols).toLowerCase().replace(/s$/, "")}`} close={closeTable} />
+      <Heading title={tr("{0} by {1}", name(spec.rows), lang !== "en" ? small(name(spec.cols)) : spec.cols === "weekday" ? "day of the week" : name(spec.cols).toLowerCase().replace(/s$/, ""))} close={closeTable} />
       {t.total > 0 && <div className="build">
-        <Pick label="Down" value={spec.rows} on={(v) => pick("rows", v)} />
-        <button className="line icon" aria-label="Swap rows and columns" onClick={() => change({ rows: spec.cols, cols: spec.rows })}><svg width="14" height="12" viewBox="0 0 14 12"><path d="M1 3.5h11M9.5 1L12 3.5 9.5 6M13 8.5H2M4.5 6L2 8.5 4.5 11" fill="none" stroke="currentColor" strokeWidth="1.3" /></svg></button>
-        <Pick label="Across" value={spec.cols} on={(v) => pick("cols", v)} />
-        <Together className="seg" aria-label="Form">{FORMS.map(([f, n]) => <button key={f} aria-pressed={spec.form === f} onClick={() => change({ form: f })}>{n}</button>)}</Together>
+        <Pick label={tr("Down¦the rows of a table")} value={spec.rows} on={(v) => pick("rows", v)} />
+        <button className="line icon" aria-label={tr("Swap rows and columns")} onClick={() => change({ rows: spec.cols, cols: spec.rows })}><svg width="14" height="12" viewBox="0 0 14 12"><path d="M1 3.5h11M9.5 1L12 3.5 9.5 6M13 8.5H2M4.5 6L2 8.5 4.5 11" fill="none" stroke="currentColor" strokeWidth="1.3" /></svg></button>
+        <Pick label={tr("Across¦the columns of a table")} value={spec.cols} on={(v) => pick("cols", v)} />
+        <Together className="seg" aria-label={tr("Form")}>{FORMS.map(([f, n]) => <button key={f} aria-pressed={spec.form === f} onClick={() => change({ form: f })}>{n}</button>)}</Together>
       </div>}
-      {!t.total ? brain.ids.length || isFiltered(filter) ? <p className="center soft"><span>Nothing matches. <button className="link" onClick={() => filterBy({})}>Clear the filter</button></span></p>
-        : <p className="center soft"><span>Nothing in here yet. <button className="link" onClick={() => go({ screen: "bring-in" })}>Add something</button></span></p> : null}
+      {!t.total ? brain.ids.length || isFiltered(filter) ? <p className="center soft"><span>{tr("Nothing matches.")}{" "}<button className="link" onClick={() => filterBy({})}>{tr("Clear the filter")}</button></span></p>
+        : <p className="center soft"><span>{tr("Nothing in here yet.")}{" "}<button className="link" onClick={() => go({ screen: "bring-in" })}>{tr("Add something")}</button></span></p> : null}
       <div className="grid" ref={frame} style={{ visibility: t.total ? "visible" : "hidden" }}>
         <div className={`grid-rows ${spec.form}`} style={{ gridTemplateRows: high.map((h) => `${h}px`).join(" ") }}>
           {t.rows.map((r, i) => <div key={r.key} title={r.label} style={{ height: even, animationDelay: `${200 + Math.min(1, top[i] / (room.h || H || 1)) * 700}ms` }}>{r.color !== undefined && <Dot color={r.color} size={9} />}<span>{r.label}</span></div>)}
         </div>
         <div className="grid-scroll" ref={box}>
           <div className="grid-cols" style={{ width: W }}>{t.cols.map((c, i) => <span key={c.key} style={{ left: i * cw, width: cw }}>{named.has(i) ? names[i] : ""}</span>)}</div>
-          <canvas ref={canvas} style={{ width: W, height: H }} tabIndex={t.total ? 0 : -1} role="application" aria-label={`${name(spec.rows)} by ${name(spec.cols).toLowerCase()}. Arrow keys go from cell to cell, Enter reads the entries.`} onKeyDown={step} onBlur={() => setHover(null)}
+          <canvas ref={canvas} style={{ width: W, height: H }} tabIndex={t.total ? 0 : -1} role="application" aria-label={tr("{0} by {1}. Arrow keys go from cell to cell, Enter reads the entries.", name(spec.rows), name(spec.cols).toLowerCase())} onKeyDown={step} onBlur={() => setHover(null)}
             onPointerMove={(e) => setHover(locate(e))} onPointerLeave={() => setHover((h) => (h?.keyed ? h : null))}
             onClick={(e) => {
               const h = locate(e);
@@ -215,7 +216,7 @@ export function TableView({ arriving, landed }: { arriving: boolean; landed: () 
       </div>
       <p className="heard" aria-live="polite">{hover?.keyed && t.cells[hover.r]?.[hover.c] ? `${t.rows[hover.r].label}, ${t.cols[hover.c].label}: ${count(t.cells[hover.r][hover.c].length)}` : ""}</p>
       {t.total > 0 && spec.rows !== "folder" && spec.cols !== "folder" && spec.form === "dots" && <FolderKey />}
-      {hover && hover.id === null && t.cells[hover.r]?.[hover.c]?.length > 0 && <Tip x={hover.x} y={hover.y}><div className="tip-head">{t.rows[hover.r].label}, {t.cols[hover.c].label}</div><div className="tip-foot">{count(t.cells[hover.r][hover.c].length)}. {hover.keyed ? "Enter reads them." : PHONE ? "Tap to read them." : "Click to read them."}</div></Tip>}
+      {hover && hover.id === null && t.cells[hover.r]?.[hover.c]?.length > 0 && <Tip x={hover.x} y={hover.y}><div className="tip-head">{t.rows[hover.r].label}, {t.cols[hover.c].label}</div><div className="tip-foot">{count(t.cells[hover.r][hover.c].length)}. {hover.keyed ? tr("Enter reads them.") : PHONE ? tr("Tap to read them.") : tr("Click to read them.")}</div></Tip>}
       {hover?.id && <PeekTip id={hover.id} x={hover.x} y={hover.y} />}
     </section>
   );

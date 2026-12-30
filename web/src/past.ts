@@ -3,6 +3,7 @@ import type { Edges, Word } from "./brain/scene.ts";
 import { paint } from "./painter.ts";
 import { moment, share, upTo } from "./past-time.ts";
 import { type BrainData, fail, get, go, set, toast } from "./store.ts";
+import { place, tr } from "../../shared/lang.ts";
 
 /** Plays the record from its first day to today, and can save that as a video. */
 type Hear = (t: number | null, spark: boolean) => void;
@@ -68,7 +69,7 @@ export async function film() {
   const { past, brain } = get();
   if (!past || past.film || !brain?.ids.length || !studio.open) return;
   const type = ["video/mp4;codecs=avc1.640028", "video/mp4", "video/webm;codecs=vp9", "video/webm"].find((m) => MediaRecorder.isTypeSupported(m));
-  if (!type) return fail(new Error("This device can't make videos."));
+  if (!type) return fail(new Error(tr("This device can't make videos.")));
   const W = 1920, H = 1080, S = 1.5, sheet = document.createElement("canvas"); sheet.width = W; sheet.height = H;
   const c = sheet.getContext("2d", { alpha: false })!, css = getComputedStyle(document.documentElement), v = (n: string) => css.getPropertyValue(n).trim(), font = getComputedStyle(document.body).fontFamily;
   const ink = v("--ink"), soft = v("--ink2"), bg = v("--bg"), here = v("--here"), one = v("--one") || ink;
@@ -81,8 +82,8 @@ export async function film() {
     c.drawImage(picture, 0, 0, W, H);
     paint(c, S, words, { ink, bg, font });
     c.fillStyle = ink; c.font = `600 30px ${font}`; c.textAlign = "left";
-    c.fillText(new Date(Math.max(lo, t)).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }), L, B - 42);
-    c.textAlign = "right"; c.font = `500 17px ${font}`; c.fillStyle = soft; c.fillText(`${n.toLocaleString("en")} ${n === 1 ? "entry" : "entries"}`, R, B - 42); c.textAlign = "left";
+    c.fillText(new Date(Math.max(lo, t)).toLocaleDateString(place("en-GB"), { day: "numeric", month: "long", year: "numeric" }), L, B - 42);
+    c.textAlign = "right"; c.font = `500 17px ${font}`; c.fillStyle = soft; c.fillText(`${n.toLocaleString(place("en"))} ${n === 1 ? tr("entry") : tr("entries")}`, R, B - 42); c.textAlign = "left";
     const step = (R - L) / bars.length, at = L + (R - L) * Math.max(0, Math.min(1, (t - lo) / Math.max(1, hi - lo)));
     bars.forEach((b, i) => { const h = b ? Math.max(1.5, (b / top) * 28) : 0.7, bx = L + i * step; c.globalAlpha = bx <= at ? 1 : 0.24; c.fillStyle = bx <= at ? one : ink; c.fillRect(bx, B - h, Math.max(0.8, step - 1), h); });
     c.globalAlpha = 1; c.fillStyle = here; c.fillRect(Math.round(at) - 1, B - 33, 1.5, 34);
@@ -98,7 +99,7 @@ export async function film() {
     await new Promise<void>((r) => { const t = setTimeout(r, 700); stopFilm = () => { cancelled = true; clearTimeout(t); r(); }; }); if (cancelled) return;
     const cam = new MediaRecorder(sheet.captureStream(60), { mimeType: type, videoBitsPerSecond: 9e6 });
     cam.ondataavailable = (e) => { if (e.data.size) parts.push(e.data); };
-    const ended = new Promise<void>((ok, no) => { cam.onstop = () => ok(); cam.onerror = () => no(new Error("The video could not be made.")); });
+    const ended = new Promise<void>((ok, no) => { cam.onstop = () => ok(); cam.onerror = () => no(new Error(tr("The video could not be made."))); });
     cam.start(1000);
     await new Promise<void>((ok) => {
       stopFilm = () => { cancelled = true; ok(); };
@@ -115,10 +116,10 @@ export async function film() {
     });
     cam.stop(); await ended;
     if (!cancelled) {
-      const url = URL.createObjectURL(new Blob(parts, { type: type.split(";")[0] })), a = document.createElement("a"), when = (d: number) => new Date(d).toLocaleDateString("en-GB", { month: "short", year: "numeric" });
+      const url = URL.createObjectURL(new Blob(parts, { type: type.split(";")[0] })), a = document.createElement("a"), when = (d: number) => new Date(d).toLocaleDateString(place("en-GB"), { month: "short", year: "numeric" });
       a.href = url; a.download = `My brain, ${when(lo)} to ${when(hi)}.${type.includes("mp4") ? "mp4" : "webm"}`; a.click();
       setTimeout(() => URL.revokeObjectURL(url), 600000);
-      toast("Your video is ready");
+      toast(tr("Your video is ready"));
     }
   } catch (e) { fail(e); } finally {
     cancelAnimationFrame(run); stopFilm = null; x = 1;

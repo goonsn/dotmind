@@ -6,6 +6,7 @@ import { PHONE } from "./device.ts";
 import { api, count, folderOf, get, go, num, set, tintOf, useApp } from "./store.ts";
 import { LooseEnds, askEnds, useWhole } from "./ends.tsx";
 import { Dot } from "./ui.tsx";
+import { tr } from "../../shared/lang.ts";
 
 const SEEN = "dotmind.seen", MET = "dotmind.met", HOUR = 3600_000;
 
@@ -58,11 +59,11 @@ function Row({ head, light, ids, act, children }: { head: ReactNode; light?: str
 
 /** As many projects as fit on one line with their names readable, the others only counted. */
 function From({ came }: { came: Today["came"] }) {
-  const all = came.from.map((f) => ({ ...f, name: folderOf(f.folderId)?.name ?? "Unsorted" })), wide = innerWidth <= (PHONE ? 390 : 1200) && (PHONE || innerWidth > 1080) ? 43 : 51;
+  const all = came.from.map((f) => ({ ...f, name: folderOf(f.folderId)?.name ?? tr("Unsorted") })), wide = innerWidth <= (PHONE ? 390 : 1200) && (PHONE || innerWidth > 1080) ? 43 : 51;
   let n = 0, room = wide - (came.more ? 11 : 0);
   for (const f of all) { room -= Math.min(f.name.length, 18) + num(f.n).length + 5; if (n && room < (came.more || n === all.length - 1 ? 0 : 11)) break; n++; }
   const more = came.more + all.length - n;
-  return <small className="one many">{all.slice(0, n).map((f) => <span key={f.folderId}><Dot color={f.folderId ? tintOf(f.folderId) : -1} /><span dir="auto">{f.name}</span><em>{num(f.n)}</em></span>)}{more > 0 && <em>and {more} more</em>}</small>;
+  return <small className="one many">{all.slice(0, n).map((f) => <span key={f.folderId}><Dot color={f.folderId ? tintOf(f.folderId) : -1} /><span dir="auto">{f.name}</span><em>{num(f.n)}</em></span>)}{more > 0 && <em>{tr("and {0} more", more)}</em>}</small>;
 }
 
 /** Where you were, what came in and what waits. It moves up and away as soon as there is something to say to the AI. */
@@ -73,28 +74,28 @@ export function TodayBlock({ today, out }: { today: Today | null | undefined; ou
   useEffect(() => setNth(0), [today?.old[0]?.id]);
   if (!there || (!today && !some)) return null;
   const ends = some && <LooseEnds key={`${all}`} all={all} setAll={setAll} />;
-  if (all || !today) return <section className={`today ${out ? "gone" : ""} ${all ? "whole" : "alone"}`} aria-label={all ? "Loose ends" : "Today"} inert={out}>{all && <button className="back-to" onClick={() => setAll(false)}><svg width="8" height="13" viewBox="0 0 8 13" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M7 1L1.5 6.5 7 12" /></svg>Back</button>}{ends}</section>;
+  if (all || !today) return <section className={`today ${out ? "gone" : ""} ${all ? "whole" : "alone"}`} aria-label={all ? tr("Loose ends") : tr("Today")} inert={out}>{all && <button className="back-to" onClick={() => setAll(false)}><svg width="8" height="13" viewBox="0 0 8 13" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M7 1L1.5 6.5 7 12" /></svg>{tr("Back")}</button>}{ends}</section>;
   const now = Date.now(), { here, came, notes } = today, old = today.old[nth % (today.old.length || 1)], from = lately(today.since, now);
   return (
-    <section className={`today ${out ? "gone" : again ? "again" : ""}`} aria-label="Today" inert={out}>
+    <section className={`today ${out ? "gone" : again ? "again" : ""}`} aria-label={tr("Today")} inert={out}>
       <h3>{dated(now)}</h3>
-      <p>{came.ids.length ? "Since" : "Nothing new since"} {from}</p>
-      {here && <Row head="You were here" ids={here.ids} act={() => toHere(today)}><small className="one"><Dot color={tintOf(here.folderId)} /><span dir="auto">{here.title}</span><em>, {when(here.ts, now)}</em></small></Row>}
-      {came.ids.length > 0 && <Row head={`${num(came.ids.length)} came in`} ids={came.ids} act={() => show({ screen: "timeline", filter: { ids: came.ids, label: `Came in since ${from}` }, entry: undefined })}>
+      <p>{came.ids.length ? tr("Since") : tr("Nothing new since")} {from}</p>
+      {here && <Row head={tr("You were here")} ids={here.ids} act={() => toHere(today)}><small className="one"><Dot color={tintOf(here.folderId)} /><span dir="auto">{here.title}</span><em>, {when(here.ts, now)}</em></small></Row>}
+      {came.ids.length > 0 && <Row head={tr("{0} came in", num(came.ids.length))} ids={came.ids} act={() => show({ screen: "timeline", filter: { ids: came.ids, label: tr("Came in since {0}", from) }, entry: undefined })}>
         <From came={came} />
       </Row>}
-      {notes.n > 0 && <Row head={notes.n === 1 ? "1 note may be out of date" : `${num(notes.n)} notes may be out of date`} act={() => show({ screen: "review", entry: undefined })}><small className="one"><span dir="auto">{notes.title}</span></small></Row>}
+      {notes.n > 0 && <Row head={notes.n === 1 ? tr("1 note may be out of date") : tr("{0} notes may be out of date", num(notes.n))} act={() => show({ screen: "review", entry: undefined })}><small className="one"><span dir="auto">{notes.title}</span></small></Row>}
       {ends}
       {old && <div className="old">
-        <Row head={old.same ? "On this day" : "You wrote"} light={ago(old.ts, now)} ids={[old.id]} act={() => show({ entry: old.id }, true)}><small key={old.id} className={nth ? "quoted turned" : "quoted"} dir="auto">{old.text}</small></Row>
-        {today.old.length > 1 && <button className="another" onClick={() => setNth(nth + 1)}>Another</button>}
+        <Row head={old.same ? tr("On this day") : tr("You wrote")} light={ago(old.ts, now)} ids={[old.id]} act={() => show({ entry: old.id }, true)}><small key={old.id} className={nth ? "quoted turned" : "quoted"} dir="auto">{old.text}</small></Row>
+        {today.old.length > 1 && <button className="another" onClick={() => setNth(nth + 1)}>{tr("Another")}</button>}
       </div>}
     </section>
   );
 }
 
 /** What the search window starts with while the column is closed. */
-export const hereAgain = (today: Today | null | undefined) => (today?.here ? { label: `You were here: ${today.here.title}`, dot: tintOf(today.here.folderId) ?? -1, run: () => toHere(today) } : null);
+export const hereAgain = (today: Today | null | undefined) => (today?.here ? { label: tr("You were here: {0}", today.here.title), dot: tintOf(today.here.folderId) ?? -1, run: () => toHere(today) } : null);
 
 // ---- on the phone ----
 
@@ -106,5 +107,5 @@ export function TodayPill() {
   // The sheet shows the same, however it was opened.
   useEffect(() => { if (chat && top > met) localStorage.setItem(key, String(top)); }, [chat, top]);
   if (busy || !today || top <= met) return null;
-  return <button className="today-pill" onClick={() => set({ chatOpen: true })}>Today: {num(today.came.ids.length)} new{today.notes.n > 0 && `, ${count(today.notes.n, "note", "notes")} to review`}</button>;
+  return <button className="today-pill" onClick={() => set({ chatOpen: true })}>{tr("Today: {0} new{1}", num(today.came.ids.length), today.notes.n > 0 && tr(", {0} to review", count(today.notes.n, tr("note"), tr("notes"))))}</button>;
 }

@@ -1,5 +1,6 @@
 import { type ChangeEvent, type PointerEvent, type ReactNode, useId, useRef, useState } from "react";
 import { Switch, Together } from "./ui.tsx";
+import { tr } from "../../shared/lang.ts";
 
 export const Toggle = ({ label, on, set }: { label: string; on: boolean; set: (on: boolean) => void }) => (
   <div className="set"><span>{label}</span><Switch on={on} label={label} onChange={set} /></div>
@@ -40,7 +41,7 @@ export function Colour({ label, value, auto, set }: { label: ReactNode; value: s
   const [own, setOwn] = useState<string | null>(null);
   return (
     <div className="set"><label htmlFor={id} className="name">{label}</label>
-      {auto && value && <button className="link" onClick={() => set("")}>Automatic</button>}
+      {auto && value && <button className="link" onClick={() => set("")}>{tr("Automatic")}</button>}
       <input id={id} type="color" value={own ?? (value || auto || "#000000")} onChange={(e) => { setOwn(e.target.value); next(e.target.value); }} onBlur={() => setOwn(null)} />
     </div>
   );

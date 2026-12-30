@@ -16,6 +16,8 @@ class Thread {
       const w = new Worker(new URL("./maker.worker.ts", import.meta.url), { type: "module", name: PHONE ? "phone" : "computer" });
       w.onmessage = ({ data }: MessageEvent<{ id: number; done: never; error?: string }>) => { const o = this.open.get(data.id); this.open.delete(data.id); if (data.error !== undefined) { if (!data.error.endsWith(UNREAD)) this.works = false; o?.fail(new Error(data.error)); } else o?.done(data.done); };
       w.onerror = (e) => { e.preventDefault(); this.broke(); };
+      // Names on the shapes are written in there, so it speaks the same language as the page.
+      const words = (globalThis as { words?: Ask["speak"] }).words; if (words) w.postMessage({ id: 0, speak: words });
       this.worker = w;
     } catch { this.broke(); }
   }

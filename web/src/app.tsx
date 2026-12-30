@@ -32,9 +32,10 @@ import { TableView } from "./views/table.tsx";
 import { Timeline } from "./views/timeline.tsx";
 import { Waves } from "./views/waves.tsx";
 import { Write } from "./views/write.tsx";
+import { tr } from "../../shared/lang.ts";
 
-const NAV: [Screen, string][] = [["brain", "Brain"], ["notes", "Notes"], ["write", "Write"], ["next", "What's next"]];
-const MORE: [Screen, string][] = [["timeline", "Timeline"], ["review", "Review"], ["connections", "Connections"]];
+const NAV: [Screen, string][] = [["brain", tr("Brain")], ["notes", tr("Notes")], ["write", tr("Write")], ["next", tr("What's next")]];
+const MORE: [Screen, string][] = [["timeline", tr("Timeline")], ["review", tr("Review")], ["connections", tr("Connections")]];
 /** Waves open over the brain when they are asked for, so they have no page of their own. */
 const onBrain = (s: Screen) => s === "waves";
 
@@ -47,8 +48,8 @@ function Brand() {
   const old = SPACES.find((x) => x.id === seen.old);
   const word = (x: typeof s, name: string) => <span key={name + x.id + seen.now} className={name} aria-hidden={name === "old" || undefined}>{[...x.word].map((c, i) => <b key={i} style={{ color: x.color ? `var(--one, ${x.color})` : undefined, animationDelay: `${i * 28 + (name === "new" ? 70 : 0)}ms` }}>{c}</b>)}</span>;
   return (
-    <button className="brand" title={`${s.about}. Click for ${next.word ? `mindspeck ${next.word}` : "everything"}.`} onClick={() => { setSpace(next.id); if (get().view.screen !== "brain") go({ screen: "brain" }); }}>
-      <Mark /> <span>mindspeck<span className="word">{old && word(old, "old")}{old ? word(s, "new") : word(s, "still")}</span></span>
+    <button className="brand" title={tr("{0}. Click for {1}.", tr(s.about), next.word ? tr("mindspeck {0}", next.word) : tr("everything"))} onClick={() => { setSpace(next.id); if (get().view.screen !== "brain") go({ screen: "brain" }); }}>
+      <Mark /> <span>{tr("mindspeck")}<span className="word">{old && word(old, "old")}{old ? word(s, "new") : word(s, "still")}</span></span>
     </button>
   );
 }
@@ -61,12 +62,12 @@ function SpaceFoot() {
   const own = spaces[s.id] ?? [];
   return (
     <div className="space-foot">
-      <span><b>{s.about}</b> {num(brain?.ids.length ?? 0)}</span>
-      {s.hint && <button className="link" onClick={() => setPick(!pick)}>Choose projects</button>}
-      <button className="link" onClick={() => setSpace("all")}>Show everything</button>
+      <span><b>{tr(s.about)}</b> {num(brain?.ids.length ?? 0)}</span>
+      {s.hint && <button className="link" onClick={() => setPick(!pick)}>{tr("Choose projects")}</button>}
+      <button className="link" onClick={() => setSpace("all")}>{tr("Show everything")}</button>
       {pick && s.hint && (
         <Popover close={() => setPick(false)} className="space-pick">
-          <h2>In mindspeck {s.word}</h2>
+          <h2>{tr("In mindspeck {0}", s.word)}</h2>
           <ul>{folders.filter((f) => f.count).map((f) => <li key={f.id}><label><input type="checkbox" checked={own.includes(f.id)} onChange={() => setSpaces({ ...spaces, [s.id]: own.includes(f.id) ? own.filter((x) => x !== f.id) : [...own, f.id] })} /><Dot color={f.color} /><span>{f.name}</span></label></li>)}</ul>
         </Popover>
       )}
@@ -79,7 +80,7 @@ class Page extends Component<{ name: string; children: ReactNode }, { broke: str
   state = { broke: null as string | null };
   static getDerivedStateFromError = (e: Error) => ({ broke: e.message });
   componentDidUpdate(before: { name: string }) { if (before.name !== this.props.name && this.state.broke) this.setState({ broke: null }); }
-  render() { return this.state.broke ? <div className="empty"><h1>This page ran into a problem</h1><p>Your record is safe. Try again, or open another page.</p><button className="line" onClick={() => this.setState({ broke: null })}>Try again</button></div> : this.props.children; }
+  render() { return this.state.broke ? <div className="empty"><h1>{tr("This page ran into a problem")}</h1><p>{tr("Your record is safe. Try again, or open another page.")}</p><button className="line" onClick={() => this.setState({ broke: null })}>{tr("Try again")}</button></div> : this.props.children; }
 }
 
 /** The table you asked for, until you close it. */
@@ -93,8 +94,8 @@ function TableTab() {
   return (
     <div className={`nav-table ${open ? "" : "gone"}`} onAnimationEnd={(e) => { if (!open && e.target === e.currentTarget) setThere(false); }}>
       <div>
-        <button aria-current={here ? "page" : undefined} onClick={() => go({ screen: "table" })}><Icon of="table" /><span>Table</span></button>
-        <button className="x" aria-label="Close the table" title="Close the table" onClick={closeTable}><svg width="9" height="9" viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" strokeWidth="1.6" /></svg></button>
+        <button aria-current={here ? "page" : undefined} onClick={() => go({ screen: "table" })}><Icon of="table" /><span>{tr("Table")}</span></button>
+        <button className="x" aria-label={tr("Close the table")} title={tr("Close the table")} onClick={closeTable}><svg width="9" height="9" viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" strokeWidth="1.6" /></svg></button>
       </div>
     </div>
   );
@@ -103,7 +104,7 @@ function TableTab() {
 const CROSS = <svg width="9" height="9" viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" strokeWidth="1.6" /></svg>;
 /** What a restart would cut off, and what to wait for. */
 const useDoing = () => useApp((a) => (a.server?.importing ? "import" : a.server?.sorting ? "sorting" : a.past?.film ? "film" : a.busy ? "answer" : ""));
-const WAIT: Record<string, string> = { import: "Wait until your chats are in", sorting: "Wait until your chats are sorted", film: "Wait until your video is saved", answer: "Wait until your AI has answered" };
+const WAIT: Record<string, string> = { import: tr("Wait until your chats are in"), sorting: tr("Wait until your chats are sorted"), film: tr("Wait until your video is saved"), answer: tr("Wait until your AI has answered") };
 
 /** Shows only when there is something to say about updates. */
 function Update() {
@@ -115,18 +116,18 @@ function Update() {
   useEffect(() => { if (u?.now === "checking") setShut(""); }, [u?.now]);
   if (!u || u.now === "none" || shut === key) return null;
   const going = u.now === "fetching" || u.now === "starting", p = u.now === "starting" ? 1 : u.part ?? 0, stop = u.now === "fetching" && !PHONE && window.desktop?.stopUpdate;
-  const cross = stop ? "Stop the download" : "Close", news = u.now === "found" ? u.news ?? [] : [], ready = u.now === "ready", offers = u.now === "found" || (u.now === "failed" && !!u.to);
+  const cross = stop ? tr("Stop the download") : tr("Close"), news = u.now === "found" ? u.news ?? [] : [], ready = u.now === "ready", offers = u.now === "found" || (u.now === "failed" && !!u.to);
   return (
     <div className={PHONE ? "update afloat" : "update"} role="status">
       {(!going || stop) && u.now !== "checking" && <button className="x" aria-label={cross} title={cross} onClick={() => (stop ? stop() : setShut(key))}>{CROSS}</button>}
-      <b>{{ checking: "Looking for updates", newest: "You have the newest version", found: `Version ${u.to} is here`, fetching: u.to ? `Getting version ${u.to}` : "Getting the new version", ready: `Version ${u.to} is ready`, starting: PHONE ? "Ready to install" : "Closing to update", updated: `Updated to ${u.version}`, failed: "Update problem", none: "" }[u.now]}</b>
-      {u.now === "newest" && <p>Mindspeck {u.version}</p>}
+      <b>{{ checking: tr("Looking for updates"), newest: tr("You have the newest version"), found: tr("Version {0} is here", u.to), fetching: u.to ? tr("Getting version {0}", u.to) : tr("Getting the new version"), ready: tr("Version {0} is ready", u.to), starting: PHONE ? tr("Ready to install") : tr("Closing to update"), updated: tr("Updated to {0}", u.version), failed: tr("Update problem"), none: "" }[u.now]}</b>
+      {u.now === "newest" && <p>{tr("Mindspeck {0}", u.version)}</p>}
       {u.now === "failed" && <p>{u.why}</p>}
-      {going && <><div className="bar"><i style={{ transform: `scaleX(${p})` }} /></div><p>{u.now === "starting" ? PHONE ? "Android asks you to confirm. If it says Mindspeck may not install apps, allow it there and go back." : "It opens again by itself." : `${Math.round(p * 100)}%`}</p></>}
-      {offers && <button className="solid" onClick={() => UPDATER!.installUpdate!()}>{u.now === "failed" ? "Try again" : "Update"}</button>}
-      {ready && <><button className="solid" disabled={!!doing} title={WAIT[doing]} onClick={() => { flush(); UPDATER!.installUpdate!(); }}>Restart now</button><p>{doing ? `${WAIT[doing]}. ` : ""}Or it installs when you close Mindspeck.</p></>}
+      {going && <><div className="bar"><i style={{ transform: `scaleX(${p})` }} /></div><p>{u.now === "starting" ? PHONE ? tr("Android asks you to confirm. If it says Mindspeck may not install apps, allow it there and go back.") : tr("It opens again by itself.") : `${Math.round(p * 100)}%`}</p></>}
+      {offers && <button className="solid" onClick={() => UPDATER!.installUpdate!()}>{u.now === "failed" ? tr("Try again") : tr("Update")}</button>}
+      {ready && <><button className="solid" disabled={!!doing} title={WAIT[doing]} onClick={() => { flush(); UPDATER!.installUpdate!(); }}>{tr("Restart now")}</button><p>{tr("{0}Or it installs when you close Mindspeck.", doing ? `${WAIT[doing]}. ` : "")}</p></>}
       {news.length > 0 && <ul>{(all ? news : news.slice(0, 3)).map((n) => <li key={n}>{n}</li>)}</ul>}
-      {news.length > 3 && !all && <button className="link" onClick={() => setAll(true)}>See all</button>}
+      {news.length > 3 && !all && <button className="link" onClick={() => setAll(true)}>{tr("See all")}</button>}
     </div>
   );
 }
@@ -136,17 +137,17 @@ function TextSize() {
   const [n, setN] = useState(1);
   useEffect(() => { void window.desktop!.textSize!(0).then(setN); return window.desktop!.sized!(setN); }, []);
   const step = (by: number, name: string, sign: string) => <button aria-label={name} title={name} disabled={by < 0 ? n <= 0.9 : n >= 1.5} onClick={() => void window.desktop!.textSize!(by).then(setN)}><svg width="11" height="11" viewBox="0 0 12 12" aria-hidden="true"><path d={sign} stroke="currentColor" strokeWidth="1.5" /></svg></button>;
-  return <div className="text-size" role="group" aria-label="Text size" title="How large all words are"><Icon of="text" /><span>Text</span>{step(-1, "Smaller text", "M1 6h10")}<b aria-live="polite">{Math.round(n * 100)}%</b>{step(1, "Larger text", "M1 6h10M6 1v10")}</div>;
+  return <div className="text-size" role="group" aria-label={tr("Text size")} title={tr("How large all words are")}><Icon of="text" /><span>{tr("Text")}</span>{step(-1, tr("Smaller text"), "M1 6h10")}<b aria-live="polite">{Math.round(n * 100)}%</b>{step(1, tr("Larger text"), "M1 6h10M6 1v10")}</div>;
 }
 
 /** Keys that open a box for a thought in every program, in the app's own window. */
 function Anywhere() {
-  const [at, setAt] = useState({ on: false, held: false }), keys = <kbd>{MAC ? "⌘ Shift Space" : "Ctrl Shift Space"}</kbd>;
+  const [at, setAt] = useState({ on: false, held: false }), keys = <kbd>{MAC ? tr("⌘ Shift Space") : tr("Ctrl Shift Space")}</kbd>;
   useEffect(() => { void window.desktop!.anywhere!().then(setAt); }, []);
   return (
     <div className="anywhere">
-      <div><Icon of="write" /><span>Quick thought</span><Switch on={at.on} label="Quick thought in any program" onChange={(on) => void window.desktop!.anywhere!(on).then(setAt)} /></div>
-      <p>{at.held ? <>Another program already uses {keys}.</> : at.on ? <>Press {keys} in any program.{!MAC && " Mindspeck stays by the clock when you close it."}</> : <>Write one in any program with {keys}.</>}</p>
+      <div><Icon of="write" /><span>{tr("Quick thought")}</span><Switch on={at.on} label={tr("Quick thought in any program")} onChange={(on) => void window.desktop!.anywhere!(on).then(setAt)} /></div>
+      <p>{at.held ? <>{tr("Another program already uses {0}.", keys)}</> : at.on ? <>{tr("Press {0} in any program.{1}", keys, !MAC && ` ${tr("Mindspeck stays by the clock when you close it.")}`)}</> : <>{tr("Write one in any program with {0}.", keys)}</>}</p>
     </div>
   );
 }
@@ -162,7 +163,7 @@ function Nav() {
   const w = server?.working;
   const imp = server?.importing, sorting = server?.sorting;
   const ai = server?.engine ?? "none", owner = ai === "gemini" ? server?.gemini : server?.claude, ready = ai !== "none" && ((ai !== "claude" && ai !== "gemini") || !!owner?.in);
-  const idle = ready && blind(server!) ? <>{engineName(ai, server?.claudeModel)} can't read your record yet. <button className="link" onClick={() => set({ chatOpen: true })}>Change that</button></> : ready ? <><b>{engineName(ai, server?.claudeModel)}</b> is ready</> : ai === "none" ? "No AI running now" : owner?.signing ? `Signing in to ${ai === "gemini" ? "Google" : "Claude"}` : `${owner?.known ? "" : "Checking "}${ai === "gemini" ? "Gemini" : "Claude"}${owner?.known ? " is signed out" : ""}`;
+  const idle = ready && blind(server!) ? <>{tr("{0} can't read your record yet.", engineName(ai, server?.claudeModel))}{" "}<button className="link" onClick={() => set({ chatOpen: true })}>{tr("Change that")}</button></> : ready ? <><b>{engineName(ai, server?.claudeModel)}</b>{" "}{tr("is ready")}</> : ai === "none" ? tr("No AI running now") : owner?.signing ? tr("Signing in to {0}", ai === "gemini" ? "Google" : "Claude") : `${owner?.known ? "" : `${tr("Checking")} `}${ai === "gemini" ? "Gemini" : "Claude"}${owner?.known ? ` ${tr("is signed out")}` : ""}`;
   const inMore = MORE.some(([id]) => id === screen);
   const [wide, setWide] = useState(false), tour = useApp((a) => a.tour), toured = tour > 0 || !!localStorage.getItem("dotmind.toured");
   // In a row the rest hangs under it as a list, only while it is asked for.
@@ -174,32 +175,32 @@ function Nav() {
     </button>
   );
   return (
-    <nav className="nav" aria-label="Pages">
+    <nav className="nav" aria-label={tr("Pages")}>
       <Brand />
-      <button className="search-btn" onClick={() => set({ palette: true })}><span>Ask or search</span><kbd>{MAC ? "⌘ K" : "Ctrl K"}</kbd></button>
+      <button className="search-btn" onClick={() => set({ palette: true })}><span>{tr("Ask or search")}</span><kbd>{MAC ? "⌘ K" : tr("Ctrl K")}</kbd></button>
       <div className="nav-group">{NAV.map(([id, label]) => page(id, label))}<TableTab /></div>
       <div className="nav-group rest-of">
-        {page("bring-in", "Add")}
-        <button aria-expanded={more} aria-current={row && inMore ? "true" : undefined} onClick={() => setWide(!wide)}><Icon of="more" /><span>More</span>{!more && stale > 0 && <em>{stale}</em>}</button>
+        {page("bring-in", tr("Add"))}
+        <button aria-expanded={more} aria-current={row && inMore ? "true" : undefined} onClick={() => setWide(!wide)}><Icon of="more" /><span>{tr("More")}</span>{!more && stale > 0 && <em>{stale}</em>}</button>
         {more && <More row={row} close={shut}>
           {/* A small window has no foot, so its two ways out are here. */}
-          {server?.record === "sample" && <button className="slim" title="This is a sample record. None of it is yours." onClick={goHome}>Go to my record</button>}
-          {ai === "none" && <button className="slim" onClick={() => set({ chatOpen: true, engines: true })}>Connect an AI</button>}
-          {MORE.map(([id, label]) => page(id, label, id === "review" ? stale : 0))}{UPDATER?.checkUpdate && <button title="Look for a new version of Mindspeck" onClick={() => UPDATER!.checkUpdate!()}><Icon of="update" /><span>Check for updates</span></button>}{window.desktop?.showLog && <button title="What Mindspeck wrote down about its own starts and errors. None of your words are in it." onClick={() => window.desktop!.showLog!()}><Icon of="log" /><span>Show the log</span></button>}{window.desktop?.textSize && <TextSize />}{window.desktop?.anywhere && <Anywhere />}</More>}
+          {server?.record === "sample" && <button className="slim" title={tr("This is a sample record. None of it is yours.")} onClick={goHome}>{tr("Go to my record")}</button>}
+          {ai === "none" && <button className="slim" onClick={() => set({ chatOpen: true, engines: true })}>{tr("Connect an AI")}</button>}
+          {MORE.map(([id, label]) => page(id, label, id === "review" ? stale : 0))}{UPDATER?.checkUpdate && <button title={tr("Look for a new version of Mindspeck")} onClick={() => UPDATER!.checkUpdate!()}><Icon of="update" /><span>{tr("Check for updates")}</span></button>}{window.desktop?.showLog && <button title={tr("What Mindspeck wrote down about its own starts and errors. None of your words are in it.")} onClick={() => window.desktop!.showLog!()}><Icon of="log" /><span>{tr("Show the log")}</span></button>}{window.desktop?.textSize && <TextSize />}{window.desktop?.anywhere && <Anywhere />}</More>}
       </div>
       <div className="nav-foot">
         <Update />
         <SpaceFoot />
         {server?.record === "sample" && (
           <div className="sample">
-            <p>This is a sample record. None of it is yours.</p>
-            <button onClick={goHome}>Go to my record</button>
-            {!toured && <button onClick={() => { localStorage.setItem("dotmind.toured", "1"); go({ screen: "brain", entry: undefined }); set({ tour: 1, viewMenu: false, shut: true }); }}>Show me around</button>}
+            <p>{tr("This is a sample record. None of it is yours.")}</p>
+            <button onClick={goHome}>{tr("Go to my record")}</button>
+            {!toured && <button onClick={() => { localStorage.setItem("dotmind.toured", "1"); go({ screen: "brain", entry: undefined }); set({ tour: 1, viewMenu: false, shut: true }); }}>{tr("Show me around")}</button>}
           </div>
         )}
         <div className={`status ${w || imp || sorting || ready ? "busy" : ""}`} aria-live="polite">
           <i />
-          <span>{imp ? `Bringing in ${num(imp.done)} of ${num(imp.total)}` : sorting ? <><b>Claude</b> {sorting.stage === "folders" ? "is choosing projects" : `${sorting.stage === "chats" ? "sorting" : "writing notes"}, ${num(sorting.done)} of ${num(sorting.total)}`}</> : w ? <><b>{w.agent}</b> {w.doing}</> : ready ? idle : <button className="link" onClick={() => set({ chatOpen: true, engines: true })}>{ai === "none" ? "Connect an AI" : idle}</button>}</span>
+          <span>{imp ? tr("Bringing in {0} of {1}", num(imp.done), num(imp.total)) : sorting ? <><b>{tr("Claude")}</b> {sorting.stage === "folders" ? tr("is choosing projects") : sorting.stage === "chats" ? tr("sorting, {0} of {1}", num(sorting.done), num(sorting.total)) : tr("writing notes, {0} of {1}", num(sorting.done), num(sorting.total))}</> : w ? <><b>{w.agent}</b> {w.doing}</> : ready ? idle : <button className="link" onClick={() => set({ chatOpen: true, engines: true })}>{ai === "none" ? tr("Connect an AI") : idle}</button>}</span>
         </div>
       </div>
     </nav>
@@ -252,13 +253,13 @@ export function App() {
     return () => removeEventListener("keydown", key);
   }, []);
 
-  useEffect(() => { document.title = `${[...NAV, ...MORE, ["bring-in", "Add"], ["table", "Table"], ["waves", "Your focus over time"]].find(([id]) => id === view.screen)?.[1] ?? "Brain"}, Mindspeck`; }, [view.screen]);
+  useEffect(() => { document.title = `${[...NAV, ...MORE, ["bring-in", tr("Add")], ["table", tr("Table")], ["waves", tr("Your focus over time")]].find(([id]) => id === view.screen)?.[1] ?? tr("Brain")}, Mindspeck`; }, [view.screen]);
 
   if (!server) {
     return (
       <div className="cold">
         <Mark size={128} />
-        {offline && <><p>Mindspeck isn't running.</p><p className="soft">Close this window and open Mindspeck again.</p></>}
+        {offline && <><p>{tr("Mindspeck isn't running.")}</p><p className="soft">{tr("Close this window and open Mindspeck again.")}</p></>}
       </div>
     );
   }
@@ -266,15 +267,15 @@ export function App() {
   const said = toast && (
     <div className="toast" key={toast.key} onMouseEnter={() => holdToast(true)} onMouseLeave={() => holdToast(false)} onFocus={() => holdToast(true)} onBlur={() => holdToast(false)}>
       <span>{toast.text}</span>
-      {toast.undo && <button onClick={() => { set({ toast: null }); toast.undo!(); }}>{toast.label ?? "Undo"}</button>}
+      {toast.undo && <button onClick={() => { set({ toast: null }); toast.undo!(); }}>{toast.label ?? tr("Undo")}</button>}
     </div>
   );
   return (
     <>
     <div className={`app ${chatOpen ? "with-chat" : ""} ${sample ? "sampled" : ""}`} inert={intro}>
-      {PHONE ? <>{sample && <p className="sample-line">Sample record<button className="link" onClick={goHome}>Go to my record</button></p>}<Update /><Tabs /></> : <Nav />}
+      {PHONE ? <>{sample && <p className="sample-line">{tr("Sample record")}<button className="link" onClick={goHome}>{tr("Go to my record")}</button></p>}<Update /><Tabs /></> : <Nav />}
       <main className="main">
-        {offline && <div className="offline" role="alert">Lost the connection to Mindspeck. Trying again.</div>}
+        {offline && <div className="offline" role="alert">{tr("Lost the connection to Mindspeck. Trying again.")}</div>}
         <Stage awake={s === "brain"} trip={way.trip} landed={landed} />
         <Page name={s}>
         {s === "table" && <TableView arriving={way.trip === "out"} landed={landed} />}

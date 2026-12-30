@@ -5,6 +5,7 @@ import { Heading } from "../stage.tsx";
 import * as flight from "../flight.ts";
 import { go, count, day, filterBy, isFiltered, useApp, useShown } from "../store.ts";
 import { Dot, Tip, useSize } from "../ui.tsx";
+import { place, tr } from "../../../shared/lang.ts";
 
 /** Each project as a band: how much you had to say about it, week by week. */
 export function Waves() {
@@ -40,17 +41,17 @@ export function Waves() {
   let last = -99;
   return (
     <section className="view waves">
-      <Heading title="Your focus over time" close={() => go({ screen: "brain" })} />
-      <p className="hint">Each colour is a project. The thicker its band, the more you wrote about it that week.</p>
+      <Heading title={tr("Your focus over time")} close={() => go({ screen: "brain" })} />
+      <p className="hint">{tr("Each colour is a project. The thicker its band, the more you wrote about it that week.")}</p>
       <div className="wave-box" ref={box}>
         {n > 1 && h > 0 ? (
-          <svg width={w} height={h} role="img" aria-label="How much you wrote about each project, week by week" onPointerLeave={() => setAt(null)} onPointerMove={(e) => { if (e.target === e.currentTarget) hoverAt(e, null); }}>
+          <svg width={w} height={h} role="img" aria-label={tr("How much you wrote about each project, week by week")} onPointerLeave={() => setAt(null)} onPointerMove={(e) => { if (e.target === e.currentTarget) hoverAt(e, null); }}>
             {t.cols.map((c, i) => {
               const d = new Date(+c.key);
               const first = !i || new Date(+t.cols[i - 1].key).getMonth() !== d.getMonth();
               if (!first || X(i) - last < 44 || X(i) > w - 30) return null;
               last = i ? X(i) : X(i) + 24;
-              return <g key={c.key} className="tick"><line x1={X(i)} x2={X(i)} y1={0} y2={h - 20} /><text x={X(i)} y={h - 4} style={i ? undefined : { textAnchor: "start" }}>{d.toLocaleString("en", { month: "short" })}{d.getMonth() === 0 || !i ? ` ${String(d.getFullYear()).slice(2)}` : ""}</text></g>;
+              return <g key={c.key} className="tick"><line x1={X(i)} x2={X(i)} y1={0} y2={h - 20} /><text x={X(i)} y={h - 4} style={i ? undefined : { textAnchor: "start" }}>{d.toLocaleString(place("en"), { month: "short" })}{d.getMonth() === 0 || !i ? ` ${String(d.getFullYear()).slice(2)}` : ""}</text></g>;
             })}
             {bands.map(({ r, lo, hi }) => {
               const top = curve(hi.map((v, i) => [X(i), Y(v)]));
@@ -74,12 +75,12 @@ export function Waves() {
             })}
             {at && <line className="cross" x1={X(at.i)} x2={X(at.i)} y1={0} y2={h - 20} />}
           </svg>
-        ) : <p className="center soft"><span>{t.total ? "This needs at least two weeks of entries." : isFiltered(filter) || brain.ids.length ? <>Nothing matches. <button className="link" onClick={() => filterBy({})}>Clear the filter</button></> : <>Nothing in here yet. <button className="link" onClick={() => go({ screen: "bring-in" })}>Add something</button></>}</span></p>}
+        ) : <p className="center soft"><span>{t.total ? tr("This needs at least two weeks of entries.") : isFiltered(filter) || brain.ids.length ? <>{tr("Nothing matches.")}{" "}<button className="link" onClick={() => filterBy({})}>{tr("Clear the filter")}</button></> : <>{tr("Nothing in here yet.")}{" "}<button className="link" onClick={() => go({ screen: "bring-in" })}>{tr("Add something")}</button></>}</span></p>}
       </div>
       <div className="legend">{t.rows.map((r, i) => <button key={r.key} aria-pressed={String(filter.folders) === String(inside(+r.key))} onMouseEnter={() => setAt(null)} className={at?.r != null && at.r !== i ? "off" : ""} onClick={() => { const of = inside(+r.key); filterBy({ ...filter, folders: String(filter.folders) === String(of) ? undefined : of }); }}><Dot color={r.color} />{r.label}</button>)}</div>
       {at && t.cols[at.i] && (
         <Tip x={at.x} y={at.y}>
-          <div className="tip-head">Week of {day(+t.cols[at.i].key)}</div>
+          <div className="tip-head">{tr("Week of {0}", day(+t.cols[at.i].key))}</div>
           {(at.r != null ? [at.r] : t.rows.map((_, r) => r)).map((r) => ({ r, n: t.cells[r][at.i].length })).filter((x) => x.n || at.r != null).sort((a, b) => b.n - a.n).slice(0, 8).map(({ r, n: c }) => <div className="tip-row" key={r}><Dot color={t.rows[r].color} />{t.rows[r].label}<b>{at.r != null ? count(c) : c}</b></div>)}
         </Tip>
       )}

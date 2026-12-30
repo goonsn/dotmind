@@ -6,15 +6,16 @@ import { colorOf } from "../../shared/palette.ts";
 import { type Entry, api, clock, day, folderOf, tintOf, open, renumbered } from "./store.ts";
 import { bare } from "./words.tsx";
 import { PHONE } from "./device.ts";
+import { place, tr } from "../../shared/lang.ts";
 
 export const Dot = ({ color, size = 8 }: { color: number | null | undefined; size?: number }) => (
   <i className="dot" style={{ "--c": colorOf(color), background: colorOf(color), width: size, height: size } as CSSProperties} />
 );
 
-export const whoOf = (e: Entry) => (e.speaker === "me" ? "You" : e.author);
-export const sourceOf = (e: Entry) => SOURCE_NAMES[e.source] ?? e.source;
+export const whoOf = (e: Entry) => (e.speaker === "me" ? tr("You") : e.author);
+export const sourceOf = (e: Entry) => tr(SOURCE_NAMES[e.source] ?? e.source);
 /** What follows the name of whoever wrote it. */
-export const fromOf = (e: Entry) => (e.source === "written" ? ", written here" : ` in ${sourceOf(e)}`);
+export const fromOf = (e: Entry) => (e.source === "written" ? tr(", written here") : ` ${tr("in {0}", sourceOf(e))}`);
 
 const peeks = new Map<number, Entry | null>();
 /** Fetches a short look at an entry once the pointer rests on it. */
@@ -63,7 +64,7 @@ export function PeekTip({ id, x, y }: { id: number | null; x: number; y: number 
   const f = folderOf(e.folderId);
   return (
     <Tip x={x} y={y}>
-      <div className="tip-head"><Dot color={tintOf(e.folderId)} /> {f?.name ?? "Unsorted"} <span>{day(e.ts)}</span></div>
+      <div className="tip-head"><Dot color={tintOf(e.folderId)} /> {f?.name ?? tr("Unsorted")} <span>{day(e.ts)}</span></div>
       <p>{e.text}</p>
       <div className="tip-foot">{whoOf(e)}{fromOf(e)}</div>
     </Tip>
@@ -84,11 +85,11 @@ export function WayTip({ label, color, ends, x, y }: { label: string; color: num
       <div className="tip-head"><Dot color={color} /> {label}</div>
       <div className="tip-ways">{ends.map((e) => (
         <div key={e.label}>
-          <div className="tip-row">{e.label}<b>{e.ids.length.toLocaleString("en")}</b></div>
+          <div className="tip-row">{e.label}<b>{e.ids.length.toLocaleString(place("en"))}</b></div>
           {some.filter((s) => e.ids.includes(s.id)).map((s) => <p key={s.id}>{s.text}</p>)}
         </div>
       ))}</div>
-      <div className="tip-foot">{PHONE ? "Tap" : "Click"} the line to see them all</div>
+      <div className="tip-foot">{tr("{0} the line to see them all", PHONE ? tr("Tap") : tr("Click"))}</div>
     </Tip>
   );
 }
@@ -98,7 +99,7 @@ export function Cite({ id, entry, n }: { id: number; entry?: Entry; n?: number }
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   return (
     <>
-      <button className={n ? "cite no" : "cite"} aria-label={`Source: ${entry ? day(entry.ts) : `entry ${id}`}`} onClick={() => open(id)}
+      <button className={n ? "cite no" : "cite"} aria-label={tr("Source: {0}", entry ? day(entry.ts) : tr("entry {0}", id))} onClick={() => open(id)}
         onMouseMove={(e) => setAt({ x: e.clientX, y: e.clientY })} onMouseLeave={() => setAt(null)}>
         {n ?? <Dot color={tintOf(entry?.folderId)} size={7} />}
       </button>
@@ -114,7 +115,7 @@ export function EntryRow({ e, active, showFolder = true }: { e: Entry; active?: 
       <span className="entry-head">
         <Dot color={tintOf(e.folderId)} />
         <b>{whoOf(e)}</b>
-        {showFolder && <span>{f?.name ?? "Unsorted"}</span>}
+        {showFolder && <span>{f?.name ?? tr("Unsorted")}</span>}
         <time>{day(e.ts)}, {clock(e.ts)}</time>
       </span>
       <span className="entry-text" dir="auto">{bare(e.text)}</span>

@@ -1,3 +1,4 @@
+import { tr } from "../../../shared/lang.ts";
 // What a heart sounds like: a low "lub" when the lower chambers close up, and a "dub" when the vessels do.
 // Both are cut from a recording by scans/heartbeat.py. They are played one by one, so they follow the beat that is drawn at any speed.
 
@@ -34,7 +35,7 @@ export class Thud {
   constructor(small = false) { this.small = small; addEventListener("pointerup", this.wake); addEventListener("keydown", this.wake); }
 
   private async load(c: AudioContext) {
-    const r = await fetch("/heartbeat.bin"); if (!r.ok) throw new Error("The heartbeat could not be read.");
+    const r = await fetch("/heartbeat.bin"); if (!r.ok) throw new Error(tr("The heartbeat could not be read."));
     const { rate, cuts: all } = cuts(await r.arrayBuffer());
     this.made = all.map(({ left, right, lead }) => { const sound = c.createBuffer(2, left.length, rate); sound.copyToChannel(this.small ? left.map(bent) : left, 0); sound.copyToChannel(this.small ? right.map(bent) : right, 1); return { sound, lead }; });
   }

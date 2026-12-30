@@ -29,6 +29,8 @@ import { Copies } from "./backup.ts";
 import { rescue } from "./rescue.ts";
 import { Replica } from "./replica.ts";
 import { Store } from "./store.ts";
+import { pageWords, wordsOf } from "./wordlist.ts";
+import { isLang, key, lang, speak, tr } from "../shared/lang.ts";
 
 const flag = (name: string) => { const i = process.argv.indexOf(`--${name}`); return i < 0 ? undefined : process.argv[i + 1]; };
 const PORT = Number(flag("port") ?? 0);
@@ -42,6 +44,11 @@ copies.adopt();
 { const file = copies.asked(); if (file) try { copies.use(file, false); } catch (e) { console.error(e); } }
 await rescue(copies, PORT, () => existsSync(KEYS));
 const mine = new Store(join(HOME, "record.db"));
+/** The language of this computer. Another device keeps its own. */
+const WORDS = join(DIST, "words");
+let words: Record<string, string> = {};
+const talkIn = (l: string) => { if (isLang(l)) speak(l, (words = wordsOf(WORDS, l))); };
+talkIn(mine.setting("language", "en"));
 mine.forgot = (ts, sums) => copies.forget(ts, sums);
 moveNames(mine);
 mine.mendTitles();
@@ -125,11 +132,11 @@ function windowNow(at: Core, mute = false): string {
   ].filter(Boolean).join(" ");
 }
 
-async function chat(text: string, engine: string, at = here, tell = send, using?: string) {
-  if (chatting) throw new Error("Your AI is still answering. Try again in a moment.");
+async function chat(text: string, engine: string, at = here, tell = send, using?: string, l = lang) {
+  if (chatting) throw new Error(tr("Your AI is still answering. Try again in a moment."));
   const id = Date.now(), talk = talkOf(at), { history } = talk;
   const say = (said: string, yes = false) => tell("chat", { id, text: said, yes });
-  const slow = engine === "none" ? undefined : setTimeout(() => tell("chat", { id, chip: `Still waiting for ${engine === "claude" ? "Claude" : engine === "gemini" ? "Gemini" : engine.split("/").pop()!.split(":")[0]}` }), 60_000);
+  const slow = engine === "none" ? undefined : setTimeout(() => tell("chat", { id, chip: tr("Still waiting for {0}", engine === "claude" ? "Claude" : engine === "gemini" ? "Gemini" : engine.split("/").pop()!.split(":")[0]) }), 60_000);
   const heard = (d: string) => { clearTimeout(slow); tell("chat", { id, text: d }); };
   try {
     chatting = true; seat = at; seat.begin(text);
@@ -140,20 +147,20 @@ async function chat(text: string, engine: string, at = here, tell = send, using?
       say(said, !!reply.then);
       if (engine !== "none") history.push({ role: "user", content: text }, { role: "assistant", content: said });
     } else if (engine === "claude") {
-      setWorking("Claude", "Thinking");
-      const r = await askClaude({ model: using ? cleanModel(using) : model(), home: HOME, prompt: text, context: windowNow(at, closed("", at)), session: talk.session }, { onText: heard });
+      setWorking("Claude", tr("Thinking"));
+      const r = await askClaude({ model: using ? cleanModel(using) : model(), home: HOME, prompt: text, context: windowNow(at, closed("", at)), session: talk.session, lang: l }, { onText: heard });
       talk.session = r.session;
       if (!account.in) void checkAccount();
     } else if (engine === "gemini") {
-      setWorking("Gemini", "Thinking");
-      const r = await askGemini({ home: HOME, prompt: text, context: windowNow(at, closed("", at)), session: talk.google }, { onText: heard });
+      setWorking("Gemini", tr("Thinking"));
+      const r = await askGemini({ home: HOME, prompt: text, context: windowNow(at, closed("", at)), session: talk.google, lang: l }, { onText: heard });
       talk.google = r.session;
       if (!google.in) void checkGoogle();
     } else {
-      setWorking(engine, "Thinking");
+      setWorking(engine, tr("Thinking"));
       history.push({ role: "user", content: text });
       let said = "";
-      const answered = await askOllama({ model: engine, history: history.slice(-12), context: windowNow(at) }, {
+      const answered = await askOllama({ model: engine, history: history.slice(-12), context: windowNow(at), lang: l }, {
         onText: (d) => { said += d; heard(d); },
         onTool: async (name, args) => {
           try { const r = at.perform(name, args, engine.split(":")[0], true); tell("chat", { id, chip: r.chip }); return r.text; } catch (e) { return `Error: ${(e as Error).message}`; }
@@ -224,14 +231,14 @@ async function checkGoogle() {
   if (!googleKnown || now.in !== google.in) { google = now; googleKnown = true; changed(); }
 }
 /** Google's own program signs in, the way Claude's does. */
-const GOOGLE: Door = { id: "gemini", title: "Sign in to Google", missing: "Antigravity's command line isn't installed on this computer.", exe: findAgy, args: ["login"], account: geminiAccount };
+const GOOGLE: Door = { id: "gemini", title: "Sign in to Google", missing: key("Antigravity's command line isn't installed on this computer."), exe: findAgy, args: ["login"], account: geminiAccount };
 
 const model = () => cleanModel(mine.setting("claudeModel", "haiku"));
 /** Only a person in the window can start this. */
 async function organise() {
-  if (sorting) throw new Error("Claude is already organising your chats.");
-  if (onSample) throw new Error("Go to your own record first.");
-  if (copy.merging) throw new Error("Your devices are still being joined. Try again when that is done.");
+  if (sorting) throw new Error(tr("Claude is already organising your chats."));
+  if (onSample) throw new Error(tr("Go to your own record first."));
+  if (copy.merging) throw new Error(tr("Your devices are still being joined. Try again when that is done."));
   if (copy.host) copy.collect();
   const step = (now: typeof sorting) => { sorting = now; send("sorting", now); };
   stopSorting = false;
@@ -241,7 +248,7 @@ async function organise() {
       mine.logRequest("Claude", "organise", ORGANISER, r.sorted);
       send("change", { id: r.changes.at(-1), ids: r.changes, by: "Claude", summary: mine.changes(1)[0]?.summary, undone: false });
     }
-    if (r.error) throw new Error(`Claude stopped early. ${r.error} What it finished is kept.`);
+    if (r.error) throw new Error(tr("Claude stopped early. {0} What it finished is kept.", r.error));
     return r;
   } catch (e) {
     if ((e as { signedOut?: boolean }).signedOut) account = { in: false, plan: "" };
@@ -252,7 +259,7 @@ async function organise() {
 let asks = 0;
 /** Lets the person's own AI work on a connection, for this window or for a phone. It starts only from a button. */
 function thinks(a: Ask, at: { store: Store; change(c: Change): void; found(key: string): void; steps(at: Pick<NextJob, "reads" | "steps">): void }) {
-  const engine = a.engine || mine.setting("engine", "none"), what = `next:${++asks}`, off = new AbortController(), base = { home: HOME, what, then: "press the button again" };
+  const engine = a.engine || mine.setting("engine", "none"), what = `next:${++asks}`, off = new AbortController(), base = { home: HOME, what, then: key("press the button again") };
   let end = () => {};
   const mind: Mind | null = engine === "none" ? null
     // Haiku is quick, and too quick to tell a real connection from a shared word.
@@ -260,9 +267,9 @@ function thinks(a: Ask, at: { store: Store; change(c: Change): void; found(key: 
     : engine === "gemini" ? { name: "Gemini", web: true, think: (q) => geminiJson({ ...base, ...q }, (stop) => { end = stop; }) }
     : { name: engine.split(":")[0], web: false, think: (q) => ollamaJson({ ...q, model: engine }, off.signal) };
   const done = (async () => {
-    if (!mind) throw new Error("Connect Claude or Gemini first.");
+    if (!mind) throw new Error(tr("Connect Claude or Gemini first."));
     // Stopped between two questions, it asks nothing more.
-    const asks: Mind = { ...mind, think: (q) => { if (off.signal.aborted) throw new Error("Stopped."); return mind.think(q); } };
+    const asks: Mind = { ...mind, think: (q) => { if (off.signal.aborted) throw new Error(tr("Stopped.")); return mind.think(q); } };
     try { return await think(at.store, a, asks, at.change, at.found, at.steps); } catch (e) {
       if ((e as { signedOut?: boolean }).signedOut) { if (engine === "gemini") google = { in: false, plan: "" }; else account = { in: false, plan: "" }; changed(); }
       throw e;
@@ -300,7 +307,7 @@ async function state() {
     claudeApp: { met: +mine.setting("met:claude-app", "0"), saved: +mine.setting("saved:claude-app", "0") },
     antigravity: { met: +mine.setting("met:antigravity", "0"), saved: +mine.setting("saved:antigravity", "0") },
     gemini: { in: google.in, known: googleKnown, signing: signingIn("gemini") },
-    follow: places(mine), reading: mine.setting("reading") === "on", engine: mine.setting("engine", "none"), claude: { ...account, known, signing: signingIn() },
+    follow: places(mine), reading: mine.setting("reading") === "on", lang, engine: mine.setting("engine", "none"), claude: { ...account, known, signing: signingIn() },
     greeted: mine.setting("greeted") === "on", spaces: onSample ? "" : mine.setting("spaces", ""), main: main.state(), answering: chatting,
   };
 }
@@ -343,7 +350,7 @@ setInterval(() => main.tick(), 60_000).unref();
 // A device that follows another gets this from there.
 untagSoon(mine, () => !main.link);
 setInterval(() => {
-  if (copies.tick(mine, copy.held() || copy.merging || !!importing) === "damaged") send("change", { by: "Mindspeck", undone: true, summary: "Part of the file with your notes is damaged. Close Mindspeck and open it again, and it offers you a copy." });
+  if (copies.tick(mine, copy.held() || copy.merging || !!importing) === "damaged") send("change", { by: "Mindspeck", undone: true, summary: tr("Part of the file with your notes is damaged. Close Mindspeck and open it again, and it offers you a copy.") });
 }, 60_000).unref();
 
 // ---- http ----
@@ -354,7 +361,7 @@ function body(req: IncomingMessage, max = 1_200_000_000): Promise<Buffer> {
   return new Promise((ok, no) => {
     const parts: Buffer[] = [];
     let n = 0;
-    req.on("data", (d) => { n += d.length; if (n > max) { no(new Error("That file is too big.")); req.destroy(); } else parts.push(d); });
+    req.on("data", (d) => { n += d.length; if (n > max) { no(new Error(tr("That file is too big."))); req.destroy(); } else parts.push(d); });
     req.on("end", () => ok(Buffer.concat(parts)));
     req.on("error", no);
   });
@@ -370,7 +377,7 @@ const routes: Record<string, (a: any, req: IncomingMessage) => unknown> = {
   "POST /api/tool": (a) => {
     const inWindow = !!a.window && chatting, shut = closed(a.name, inWindow ? seat : here, String(a.args?.title ?? "")), action = ACTION.get(a.name);
     // The name comes from the program that asks. It can't be the person or the app itself.
-    const called = String(a.agent ?? "").trim().slice(0, 40), actor = !called || (!inWindow && /^(?:you|me|mindspeck|dotmind|brainbow|undo)$/i.test(called)) ? "An assistant" : called;
+    const called = String(a.agent ?? "").trim().slice(0, 40), actor = !called || (!inWindow && /^(?:you|me|mindspeck|dotmind|brainbow|undo)$/i.test(called)) || called === "An assistant" ? tr("An assistant") : called;
     // The AI in the window may still move it and do what it is told. Other programs can only add.
     if (shut && action && (action.kind === "read" || (!inWindow && !ADDS.has(a.name)))) {
       mine.logRequest(actor, a.name, "refused, reading is off", 0);
@@ -396,20 +403,22 @@ const routes: Record<string, (a: any, req: IncomingMessage) => unknown> = {
   "GET /api/copies": () => ({ copies: copies.list().map(({ file, at, entries, notes }) => ({ file, at, entries, notes })), follows: main.link?.pc.name ?? "", devices: host.state().devices.length }),
   /** Goes back to an earlier day. The record can only change place while nothing has it open, so this process ends and the app starts it again. */
   "POST /api/copies/use": (a) => {
-    if (main.link) throw new Error(`This computer follows ${main.link.pc.name}. Go back on ${main.link.pc.name} instead.`);
-    if (copy.held() || importing) throw new Error("Something is still being brought in or answered. Try again in a moment.");
+    if (main.link) throw new Error(tr("This computer follows {0}. Go back on {0} instead.", main.link.pc.name));
+    if (copy.held() || importing) throw new Error(tr("Something is still being brought in or answered. Try again in a moment."));
     copies.make(mine, String(a.file));
     copies.ask(String(a.file));
     setTimeout(() => { mine.close(); process.exit(0); }, 300);
     return {};
   },
   "POST /api/setting": (a) => {
-    const allowed = ["live:claude-code", "live:codex", "live:claude-app", "live:gemini-cli", "live:antigravity", "reading", "engine", "greeted", "sample", "look", "sight", "spaces", "claudeModel"];
-    if (!allowed.includes(a.key)) throw new Error("Unknown setting.");
+    const allowed = ["live:claude-code", "live:codex", "live:claude-app", "live:gemini-cli", "live:antigravity", "reading", "engine", "greeted", "sample", "look", "sight", "spaces", "claudeModel", "language"];
+    if (!allowed.includes(a.key)) throw new Error(tr("Unknown setting."));
+    if (a.key === "language" && !isLang(a.value)) throw new Error(tr("Unknown language."));
     // Spaces name the folders of your own record, which the sample does not have.
     if (a.key === "spaces" && onSample) return {};
     if (SHARED.has(a.key)) copy.keep("setting", { key: a.key, value: a.value, was: mine.setting(a.key, "") }, () => mine.setSetting(a.key, a.value));
     else mine.setSetting(a.key, a.value);
+    if (a.key === "language") talkIn(a.value);
     if (a.key === "sample") { onSample = a.value === "on"; here.reset(); forget(here); send("view", { view: here.view, before: here.view, by: "You", chip: "" }); }
     // The window already shows these.
     if (SHARED.has(a.key)) { main.soon(); return {}; }
@@ -424,7 +433,7 @@ const routes: Record<string, (a: any, req: IncomingMessage) => unknown> = {
     const list = all.filter((f) => f.path !== path && f !== was);
     lookAgain(mine, path);
     if (!a.drop) {
-      if (!existsSync(path) || !statSync(path).isDirectory()) throw new Error(`There is no folder at ${path}.`);
+      if (!existsSync(path) || !statSync(path).isDirectory()) throw new Error(tr("There is no folder at {0}.", path));
       const whose = a.whose ?? was?.whose ?? "me";
       if (was) moveFolder(mine, was.path, path);
       if (all.some((f) => f.path === path && f.whose !== whose)) mine.creditFolder(path, whose);
@@ -439,7 +448,7 @@ const routes: Record<string, (a: any, req: IncomingMessage) => unknown> = {
   "POST /api/export": async (a) => {
     // Only a file from that list can be opened this way.
     const f = waitingExports(mine).find((x) => x.path === a.path);
-    if (!f) throw new Error("That export is no longer in Downloads.");
+    if (!f) throw new Error(tr("That export is no longer in Downloads."));
     const r = await bring(f.name, f.path, f.at);
     if (f.from === "claude") partIn(f.name);
     usedUp(f.key);
@@ -476,7 +485,7 @@ const routes: Record<string, (a: any, req: IncomingMessage) => unknown> = {
   "POST /api/claude/cancel": () => { cancelSignIn(); changed(); return {}; },
   "POST /api/link": async () => {
     const exe = findClaude();
-    if (!exe) throw new Error("Claude Code isn't installed on this computer.");
+    if (!exe) throw new Error(tr("Claude Code isn't installed on this computer."));
     await linkClaude(exe).catch((e) => { if (!/already exists/i.test(e.message)) throw e; });
     claudeLinked = true;
     saveByDefault();
@@ -551,10 +560,12 @@ const answer = async (req: IncomingMessage, res: ServerResponse) => {
       json(200, await route(args, req));
     } catch (e) {
       const m = (e as Error).message;
-      json(400, { error: /malformed|not a database/i.test(m) ? "The file with your notes is damaged. Close Mindspeck and open it again, and it offers you a copy." : m });
+      json(400, { error: /malformed|not a database/i.test(m) ? tr("The file with your notes is damaged. Close Mindspeck and open it again, and it offers you a copy.") : m });
     }
     return;
   }
+  // The app itself reads the language from the header.
+  if (url.pathname === "/words.js") return void res.writeHead(200, { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-store", "x-lang": lang }).end(pageWords(lang, words));
   const file = normalize(join(DIST, url.pathname === "/" ? "index.html" : decodeURIComponent(url.pathname)));
   const found = file.startsWith(DIST) && existsSync(file) && extname(file);
   if (!found) { res.writeHead(404).end(existsSync(DIST) ? "Not found" : "Run npm run build first."); return; }

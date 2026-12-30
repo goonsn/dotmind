@@ -5,6 +5,7 @@ import { drop, keep, kept as draftOf } from "./drafts.ts";
 import { calm, door } from "./flight.ts";
 import { api, day, fail, folderNow, folderOf, get, open, refresh, renumbered, set, tintOf, toast, useApp } from "./store.ts";
 import { Dot, Popover, useFocusBack } from "./ui.tsx";
+import { tr } from "../../shared/lang.ts";
 
 /** A project picked by hand, by number. This one is Unsorted, also by hand. */
 const NONE = -1, WORDS = "quick", SENT = "quick:sent", STAYS = 6000;
@@ -39,7 +40,7 @@ function Projects({ at, pick, close }: { at: number; pick: (id: number) => void;
   return (
     <Popover close={close} className="projects">
       <ul ref={list} onKeyDown={key}>
-        {[...folders.map((f) => [f.id, f.name] as const), [NONE, "Unsorted"] as const].map(([id, name]) => <li key={id}><button aria-current={at === id || undefined} onClick={() => pick(id)}><Dot color={id === NONE ? -1 : tintOf(id)} /><span>{name}</span></button></li>)}
+        {[...folders.map((f) => [f.id, f.name] as const), [NONE, tr("Unsorted")] as const].map(([id, name]) => <li key={id}><button aria-current={at === id || undefined} onClick={() => pick(id)}><Dot color={id === NONE ? -1 : tintOf(id)} /><span>{name}</span></button></li>)}
       </ul>
     </Popover>
   );
@@ -111,7 +112,7 @@ function useSending() {
   useEffect(() => { const f = (now?: <T>(v: T) => T) => { if (now) before.current = now(before.current); setKept(now ?? null); }; renumbered.add(f); return () => { renumbered.delete(f); }; }, []);
   const note = () => { const w = wait.current.map((x) => x.t.words); if (w.length) keep(SENT, { text: w.reduce(both) }); else drop(SENT); };
   /** Stands in the box until something else is typed. With the box away it is a message. */
-  const tell = (text: string) => { setSay(text); if (!get().quick) toast(text, () => openQuick(), { label: "Open it" }); };
+  const tell = (text: string) => { setSay(text); if (!get().quick) toast(text, () => openQuick(), { label: tr("Open it") }); };
   const send = async (t: Thought, from: { x: number; y: number }) => {
     wait.current.push({ t, from }); note(); setSay(""); quietly?.();
     if (busy) return;
@@ -122,12 +123,12 @@ function useSending() {
         if (fly) door.expect();
         const r = await api<{ id?: number; folder?: number | null; changeId?: number; own?: boolean }>("act", { name: "remember", args: { text: t.words, quiet: true, ...(t.into !== undefined && { folder: t.into }) } });
         wait.current.shift(); note();
-        if (!r.id && !r.own) { back.current(t.words, t.folder); setKept(null); tell("One of your rules keeps these words out, so nothing was kept."); continue; }
+        if (!r.id && !r.own) { back.current(t.words, t.folder); setKept(null); tell(tr("One of your rules keeps these words out, so nothing was kept.")); continue; }
         setKept({ id: r.id, folder: r.folder || NONE, changes: r.changeId ? [r.changeId] : [], was: t, own: r.own });
         if (!r.id) continue;
         // Of several in a row only the last one travels, and the brain is asked for once.
         if (wait.current.length) { before.current.push(r.id); continue; }
-        if (fly && seen()) land(from, r.id, t.words, `Kept in ${folderOf(r.folder)?.name ?? "Unsorted"}`, before.current);
+        if (fly && seen()) land(from, r.id, t.words, tr("Kept in {0}", folderOf(r.folder)?.name ?? tr("Unsorted")), before.current);
         before.current = [];
         void refresh().catch(() => {});
       }
@@ -135,7 +136,7 @@ function useSending() {
       // Nothing is lost: what was not kept goes back to where it was typed.
       const left = wait.current.splice(0).map((x) => x.t);
       back.current(left.map((x) => x.words).reduce(both), left.length === 1 ? left[0].folder : undefined);
-      note(); setKept(null); tell(e instanceof TypeError ? "Mindspeck didn't answer, so this isn't kept yet. Your words are still here." : `This isn't kept yet. ${(e as Error).message}`);
+      note(); setKept(null); tell(e instanceof TypeError ? tr("Mindspeck didn't answer, so this isn't kept yet. Your words are still here.") : tr("This isn't kept yet. {0}", (e as Error).message));
     } finally { busy = false; before.current = []; if (!quietly) door.letIn(); }
   };
   return { kept, setKept, say, setSay, send, back, waiting: () => busy };
@@ -199,7 +200,7 @@ function Box({ gone, asked, kept, setKept, say, setSay, send, back, waiting }: {
     try {
       for (const id of [...changes].reverse()) await api("undo", { id, record: "mine", quiet: true });
       quietly?.(); setKept((k) => (k === kept ? null : k));
-      if (!now.current.text.trim()) { write(was.words, was.folder); setSay("Taken back. Your words are in the box again."); } else setSay("Taken back.");
+      if (!now.current.text.trim()) { write(was.words, was.folder); setSay(tr("Taken back. Your words are in the box again.")); } else setSay(tr("Taken back."));
     } catch (e) { fail(e); } finally { undoing.current = false; }
     field.current?.focus({ preventScroll: true });
   };
@@ -222,25 +223,25 @@ function Box({ gone, asked, kept, setKept, say, setSay, send, back, waiting }: {
 
   const tag = (
     <div className="quick-to">
-      {sample ? <span className="quick-tag">Your own record</span> : <button className="quick-tag" aria-haspopup="true" aria-expanded={list === "tag"} aria-label={`Goes to ${to?.name ?? "Unsorted"}. Pick another project`} title="Pick another project" onClick={() => setList(list === "tag" ? "" : "tag")}><Dot color={to ? tintOf(to.id) : -1} /><span>{to?.name ?? "Unsorted"}</span></button>}
+      {sample ? <span className="quick-tag">{tr("Your own record")}</span> : <button className="quick-tag" aria-haspopup="true" aria-expanded={list === "tag"} aria-label={tr("Goes to {0}. Pick another project", to?.name ?? tr("Unsorted"))} title={tr("Pick another project")} onClick={() => setList(list === "tag" ? "" : "tag")}><Dot color={to ? tintOf(to.id) : -1} /><span>{to?.name ?? tr("Unsorted")}</span></button>}
       {list === "tag" && <Projects at={to?.id ?? NONE} close={shutList} pick={(id) => { write(field.current!.value, id); setList(""); field.current!.focus({ preventScroll: true }); }} />}
     </div>
   );
   const line = (
     <p className="quick-line" aria-live={say || kept ? "polite" : "off"} onPointerEnter={() => setOver(true)} onPointerLeave={() => setOver(false)}>
-      {say ? <span>{say}</span> : kept?.own ? <span>{text.trim() ? "The last one is" : "Kept"} in your own record.</span>
-        : kept ? <><span>{text.trim() ? "The last one is" : "Kept"} in {folders.find((f) => f.id === kept.folder)?.name ?? "Unsorted"}.</span><span className="quick-change"><button className="link" aria-expanded={list === "kept"} onClick={() => setList(list === "kept" ? "" : "kept")}>Change</button>{list === "kept" && <Projects at={kept.folder} close={shutList} pick={(id) => void move(id)} />}</span><button className="link" onClick={() => void undo()}>Undo</button></>
-        : hint.close ? <button className="quick-close" title="Open it" onClick={() => { const { id } = hint.close!; shut(); open(id); }}><span>Close to: “{hint.close.text}”</span><time>{day(hint.close.ts)}</time></button>
-        : <span>{sample ? "This goes into your own record, not into the sample." : PHONE ? "It becomes a dot in your brain." : "Enter keeps it. Esc puts it away."}</span>}
+      {say ? <span>{say}</span> : kept?.own ? <span>{tr("{0} in your own record.", text.trim() ? tr("The last one is") : tr("Kept"))}</span>
+        : kept ? <><span>{tr("{0} in {1}.", text.trim() ? tr("The last one is") : tr("Kept"), folders.find((f) => f.id === kept.folder)?.name ?? tr("Unsorted"))}</span><span className="quick-change"><button className="link" aria-expanded={list === "kept"} onClick={() => setList(list === "kept" ? "" : "kept")}>{tr("Change¦a button")}</button>{list === "kept" && <Projects at={kept.folder} close={shutList} pick={(id) => void move(id)} />}</span><button className="link" onClick={() => void undo()}>{tr("Undo")}</button></>
+        : hint.close ? <button className="quick-close" title={tr("Open it")} onClick={() => { const { id } = hint.close!; shut(); open(id); }}><span>{tr("Close to: “{0}”", hint.close.text)}</span><time>{day(hint.close.ts)}</time></button>
+        : <span>{sample ? tr("This goes into your own record, not into the sample.") : PHONE ? tr("It becomes a dot in your brain.") : tr("Enter keeps it. Esc puts it away.")}</span>}
     </p>
   );
-  const words = <textarea ref={field} rows={PHONE ? 3 : 1} value={text} placeholder="What's on your mind?" aria-label="Your thought" dir="auto" onChange={(e) => { if (say) setSay(""); write(e.target.value); }} onKeyDown={key} />;
+  const words = <textarea ref={field} rows={PHONE ? 3 : 1} value={text} placeholder={tr("What's on your mind?")} aria-label={tr("Your thought")} dir="auto" onChange={(e) => { if (say) setSay(""); write(e.target.value); }} onKeyDown={key} />;
   // The field keeps the focus whatever is pressed here, or the keyboard would go down and come up again.
   if (PHONE) return (
     <>
-      {!gone && <button className="shade bare" aria-label="Close" onClick={shut} />}
-      <section className={`sheet-up quick ${gone ? "gone" : ""}`} role="dialog" aria-label="Write a thought" ref={box} onPointerDown={(e) => { if (e.target !== field.current) e.preventDefault(); }}>{words}{line}<div className="quick-does">{tag}<button className="solid" disabled={!text.trim()} onClick={enter}>Keep</button></div></section>
+      {!gone && <button className="shade bare" aria-label={tr("Close")} onClick={shut} />}
+      <section className={`sheet-up quick ${gone ? "gone" : ""}`} role="dialog" aria-label={tr("Write a thought")} ref={box} onPointerDown={(e) => { if (e.target !== field.current) e.preventDefault(); }}>{words}{line}<div className="quick-does">{tag}<button className="solid" disabled={!text.trim()} onClick={enter}>{tr("Keep")}</button></div></section>
     </>
   );
-  return <section className={`quick ${gone ? "gone" : ""}`} role="dialog" aria-label="Write a thought" ref={box}><div className="quick-top">{words}{tag}</div>{line}</section>;
+  return <section className={`quick ${gone ? "gone" : ""}`} role="dialog" aria-label={tr("Write a thought")} ref={box}><div className="quick-top">{words}{tag}</div>{line}</section>;
 }

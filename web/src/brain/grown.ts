@@ -2,6 +2,7 @@ import { ARMS, BONES, BRAIN, BRAIN_AT, BRAIN_SIZE, canalAt, LAYER_PART, LEGS, LE
 import { add, ball, bent, type Body, folds, keepWith, len, lerp, Line, mixV, scatter, soft, sub, trunkOf, type V, Wires } from "./bodies.ts";
 import { inks, type ScanName, scanOf } from "./scans.ts";
 import { brainCloud, growingBrain, noise, random } from "./shape.ts";
+import { tr } from "../../../shared/lang.ts";
 
 /** One part of the body, for a closer look: its middle and size as it will be seen. */
 export interface Part { zone: number; key: string; name: string; mid: V; tall: number; wide: number; n: number; twist?: Twist }
@@ -148,7 +149,7 @@ const orderOf = (z: number, p: V) => {
 const spinal = (z: number, p: V) => (z !== RIBS ? 0 : p[1] > 1420 || p[1] < 960 ? 2 : Math.abs(p[0]) > (p[1] < 1118 ? 66 : 36) || Math.abs(p[2] - canalAt(p[1])) > 66 ? 0 : p[1] > 1118 && p[1] < 1372 ? 1 : 2);
 function layBones(): Specks[] {
   if (bones) return bones;
-  const s = scanOf("skeleton"); if (!s) throw new Error("skeleton isn't here yet");
+  const s = scanOf("skeleton"); if (!s) throw new Error(tr("skeleton isn't here yet"));
   const step = Math.max(1, Math.ceil(s.n / PHONE_SPECKS)), many = PARTS.map(() => 0), rnd = random(17), { tint, bright } = inks("skeleton");
   const real = (i: number) => toReal(BONES, [s.pos[i * 3], s.pos[i * 3 + 1], s.pos[i * 3 + 2]]);
   for (let i = 0; i < s.n; i += step) { const z = LAYER_PART[s.layer[i]]; if (spinal(z, real(i)) < 2) many[z]++; }
@@ -184,7 +185,7 @@ function layBones(): Specks[] {
 const FEW = Math.min(8000, PHONE_SPECKS / 12);
 function layOrgan(z: number): Specks {
   const known = organs.get(z); if (known) return known;
-  const m = PARTS[z].model!, s = scanOf(m.file); if (!s) throw new Error(`${m.file} isn't here yet`);
+  const m = PARTS[z].model!, s = scanOf(m.file); if (!s) throw new Error(tr("{0} isn't here yet", m.file));
   const { room, tint, bright } = inks(m.file), rnd = random(40 + z), pick: number[] = [], thin = m.file === "thyroid", few = z === SPINE ? FEW * (PHONE_SPECKS < 1e6 ? 2 : 3) : FEW;
   for (let tries = 0; pick.length < few && tries < few * 40; tries++) { const i = Math.floor(rnd() * s.n); if (!thin || s.layer[i] === 0) pick.push(i); }
   const o = blank(pick.length); let top = -Infinity, low = Infinity;

@@ -9,6 +9,7 @@ import { sounds } from "./sounds.ts";
 import { api, endYear, get, set, useApp } from "./store.ts";
 import { useFocusBack } from "./ui.tsx";
 import { type Chapter, type Shot, type Step, chapters, plain, withEnds } from "./year.ts";
+import { tr } from "../../shared/lang.ts";
 
 /** The first of these that is a few plain words. */
 async function wordsOf(ids: number[]) {
@@ -93,17 +94,17 @@ export function Year({ hand }: { hand: Hand }) {
   } : {};
 
   return (
-    <div className="year" role="dialog" aria-label={`Your ${period.label}`} tabIndex={-1} ref={root} hidden={away} {...tap}>
+    <div className="year" role="dialog" aria-label={tr("Your {0}", period.label)} tabIndex={-1} ref={root} hidden={away} {...tap}>
       <i ref={spark} aria-hidden="true" />
       <div className="year-foot">
         <Words shot={shot} read={read} />
         <div className="year-does">
-          {list && list.length > 1 && <div className="year-at" role="img" aria-label={`Part ${at[0] + 1} of ${list.length}`}>{list.map((c, i) => <span key={c.key}><i key={i === at[0] ? "now" : i < at[0] ? "past" : "next"} ref={i === at[0] ? bar : undefined} className={i < at[0] ? "full" : ""} /></span>)}</div>}
+          {list && list.length > 1 && <div className="year-at" role="img" aria-label={tr("Part {0} of {1}", at[0] + 1, list.length)}>{list.map((c, i) => <span key={c.key}><i key={i === at[0] ? "now" : i < at[0] ? "past" : "next"} ref={i === at[0] ? bar : undefined} className={i < at[0] ? "full" : ""} /></span>)}</div>}
           <div className="row">
-            {list && list.length > 1 && !PHONE && <button className="line" disabled={!at[0]} onClick={back}>Back</button>}
-            {!over && !PHONE && <button className="line" onClick={() => next()}>Next</button>}
-            {over && made.ids.length > 0 && <button className="line" onClick={takePicture}>Save as picture</button>}
-            {(over || !PHONE) && <button className="line" onClick={endYear}>Close</button>}
+            {list && list.length > 1 && !PHONE && <button className="line" disabled={!at[0]} onClick={back}>{tr("Back")}</button>}
+            {!over && !PHONE && <button className="line" onClick={() => next()}>{tr("Next")}</button>}
+            {over && made.ids.length > 0 && <button className="line" onClick={takePicture}>{tr("Save as picture")}</button>}
+            {(over || !PHONE) && <button className="line" onClick={endYear}>{tr("Close")}</button>}
           </div>
         </div>
       </div>

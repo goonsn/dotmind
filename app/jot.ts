@@ -2,6 +2,7 @@
 import { join } from "node:path";
 import { BrowserWindow, globalShortcut, ipcMain, screen } from "electron";
 import { type Box, jotPlace } from "./place.ts";
+import { tr } from "../shared/lang.ts";
 
 const MAC = process.platform === "darwin", KEYS = "CommandOrControl+Shift+Space";
 /** `held` says that another program has these keys, so they do nothing here. */
@@ -15,7 +16,7 @@ export function jotter(page: string, look: () => { color: string; size: number }
   function make() {
     if (box) return;
     box = new BrowserWindow({
-      show: false, frame: false, resizable: false, minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, roundedCorners: false, title: "Write a thought", backgroundColor: look().color, ...(MAC && { type: "panel" as const }),
+      show: false, frame: false, resizable: false, minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, roundedCorners: false, title: tr("Write a thought"), backgroundColor: look().color, ...(MAC && { type: "panel" as const }),
       webPreferences: { preload: join(import.meta.dirname, "preload.cjs"), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: MAC, backgroundThrottling: false },
     });
     const web = box.webContents;

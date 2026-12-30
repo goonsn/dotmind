@@ -2,6 +2,7 @@ import type { Board, Group, Ink } from "./arrange.ts";
 import type { BrainData } from "../../../shared/types.ts";
 import type { Sight } from "../../../shared/sight.ts";
 import { type Facts, dayOf, lasted, lately, some, today } from "./facts.ts";
+import { place, tr } from "../../../shared/lang.ts";
 
 /** What the drawings below work with. It is all made in `arrange`. */
 export interface Desk {
@@ -18,9 +19,11 @@ const TAU = Math.PI * 2;
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
 const highest = (a: number[], least: number) => a.reduce((x, y) => (y > x ? y : x), least);
-const num = (n: number) => n.toLocaleString("en");
+const num = (n: number) => n.toLocaleString(place("en"));
 const most = (l: Group[]) => l.reduce((m, g) => (g.ids.length > m.ids.length ? g : m), l[0]);
-const short = (t: string) => t.replace("Week of ", "").replace(/ \d{4}$/, "");
+/** The words a label for a week begins with. */
+export const noWeek = (label: string) => label.replace(tr("Week of {0}", ""), "");
+const short = (t: string) => noWeek(t).replace(/ (?:de )?\d{4}$/, "");
 const inkOf = (g: Group): Ink => g.color ?? "ink";
 /** What stands for several, or for none, never counts as one of them. */
 export const real = (g: Group) => g.key !== "rest" && g.key !== "0" && g.key !== "none";
@@ -151,12 +154,12 @@ export function flat(k: Desk): boolean {
         // On paper it is one line for each time, and on it rides the entry that the next conversation began with.
         x.ids.forEach((i, j) => { const o = ((j + 0.5) / n - 0.5) * th, u = 0.08 + 0.84 * ((j * 0.618034 + 0.3) % 1); if (b.flat) b.trail((t) => [lerp(a0, a1, t), path(t) + o, 0], 48, hit ? 1 : 0.6, hit ? "ink" : inkOf(B[x.p])); b.put(i, lerp(a0, a1, u), path(u) + o, b.thick ? b.thick * 1.15 : 0); });
       }
-      b.label("this conversation", x0, T, 1, { up: -1, kind: "soft", rank: 1e9 }); b.label("the next one", x0 + w, T, -1, { up: -1, kind: "soft", rank: 1e9 });
+      b.label(tr("this conversation"), x0, T, 1, { up: -1, kind: "soft", rank: 1e9 }); b.label(tr("the next one"), x0 + w, T, -1, { up: -1, kind: "soft", rank: 1e9 });
       return true;
     }
     case "clock": {
       // Hours go round, and whoever spoke has a ring. Dots are packed evenly everywhere, so how far they reach is how many there are.
-      const who = ["You", "Assistants", "Others"].map((label, v) => ({ label, at: Array.from({ length: 24 }, () => [] as number[]) })), count = new Array(24).fill(0);
+      const who = [tr("You"), tr("Assistants"), tr("Others")].map((label, v) => ({ label, at: Array.from({ length: 24 }, () => [] as number[]) })), count = new Array(24).fill(0);
       for (const i of all) { const h = new Date(d.ts[i]).getHours(); who[Math.min(2, d.speaker[i])].at[h].push(i); count[h]++; }
       const rings = who.filter((r) => r.at.some((x) => x.length)), high = rings.map((r) => Math.max(...r.at.map((x) => x.length))), best = count.indexOf(Math.max(...count));
       const R = H / 2 - 28 * px, r0 = R * 0.24, open = tight ? 0.5 : 0.4, part = (TAU - open) / 24, Q = (h: number) => open / 2 + h * part, P = (r: number, q: number): [number, number, number] => [r * Math.sin(q), r * Math.cos(q), 0];
@@ -241,9 +244,9 @@ export function flat(k: Desk): boolean {
       const wait = B.map((g) => g.ids.map((i, j) => (j ? (d.ts[i] - d.ts[g.ids[j - 1]]) / DAY : 0))), back = wait.map((r) => r.filter((v) => v >= 1)), every = back.flat();
       const most = every.reduce((m, v) => Math.max(m, v), 2), same = Math.max(1, ...wait.map((r) => r.filter((v) => v < 1).length));
       const first = w * (tight ? 0.2 : 0.16), air = (tight ? 20 : 30) * px, far = Math.log(Math.max(most, 8)), X = (v: number) => x0 + first + air + (w - first - air) * Math.min(1, Math.log(Math.max(v, 1)) / far);
-      b.label("same day", x0 + first / 2, lo - 8 * px, 0, { up: -1, kind: "soft", rank: 1e5 });
+      b.label(tr("same day"), x0 + first / 2, lo - 8 * px, 0, { up: -1, kind: "soft", rank: 1e5 });
       let last = -Infinity;
-      for (const [v, n] of [[1, "1 day"], [2, "2"], [4, "4"], [7, "7"], [14, "14"], [30, "30"], [90, "90"], [365, "1 year"]] as [number, string][]) if (v <= most) { const x = X(v); b.line(x, lo, x, T, 0.14); if (x - last > 22 * px) { b.label(n, x, lo - 8 * px, 0, { up: -1, kind: "soft", rank: 9e4 - v }); last = x; } }
+      for (const [v, n] of [[1, tr("1 day")], [2, "2"], [4, "4"], [7, "7"], [14, "14"], [30, "30"], [90, "90"], [365, tr("1 year")]] as [number, string][]) if (v <= most) { const x = X(v); b.line(x, lo, x, T, 0.14); if (x - last > 22 * px) { b.label(n, x, lo - 8 * px, 0, { up: -1, kind: "soft", rank: 9e4 - v }); last = x; } }
       B.forEach((g, k) => {
         const y = T - (k + 0.5) * pitch, ink = inkOf(g), v = wait[k], at = (q: number) => Math.min(bins - 1, Math.floor(((X(q) - x0) / w) * bins)), n = new Array(bins).fill(0); for (const q of back[k]) n[at(q)]++;
         const peak = Math.max(...n, 1), block = h * Math.max(0.12, Math.sqrt((v.length - back[k].length) / same));
@@ -251,7 +254,7 @@ export function flat(k: Desk): boolean {
         g.ids.forEach((i, j) => { const q = v[j], up = b.rnd() * 2 - 1; if (q < 1) b.put(i, x0 + first * b.rnd(), y + up * block); else b.put(i, X(q) + (b.rnd() - 0.5) * (w / bins), y + up * h * (0.15 + 0.85 * Math.sqrt(n[at(q)] / peak))); });
         b.line(x0, y - pitch / 2, x0 + w, y - pitch / 2, 0.14); b.label(name(g), x0 - 10 * px, y, -1, { rank: 100 + g.ids.length, ids: g.ids, ink, row: g.key });
         if (!back[k].length) return;
-        const u = X(mid(back[k])); b.line(u, y - h, u, y + h, 1, ink); if (!tight) b.label(`usually ${days(mid(back[k]))}`, x0 + w + 10 * px, y, 1, { kind: "soft", rank: 90, ids: g.ids, row: g.key });
+        const u = X(mid(back[k])); b.line(u, y - h, u, y + h, 1, ink); if (!tight) b.label(tr("usually {0}", days(mid(back[k]))), x0 + w + 10 * px, y, 1, { kind: "soft", rank: 90, ids: g.ids, row: g.key });
       });
       return true;
     }
@@ -267,7 +270,7 @@ export function flat(k: Desk): boolean {
         b.room(w * h, g.ids.length); for (const i of g.ids) { const t = h * (0.3 + 0.7 * Math.sqrt(n[at(i)] / most)); b.put(i, X(d.ts[i]) + (b.rnd() - 0.5) * (w / bins), y + (b.rnd() * 2 - 1) * t); }
         b.line(a, y, e, y, 0.6, ink); b.line(a, y - h, a, y + h, 0.85, ink); if (!live(g)) b.line(e, y - h, e, y + h, 0.85, ink);
         b.label(name(g), x0 - 10 * px, y, -1, { rank: 100 + g.ids.length, ids: g.ids, ink, row: g.key });
-        if (!tight && real(g)) b.label(`${lasted(span(g))}${live(g) ? ", still going" : ""}`, x0 + w + 10 * px, y, 1, { kind: "soft", rank: 90, ids: g.ids, row: g.key });
+        if (!tight && real(g)) b.label(`${lasted(span(g))}${live(g) ? tr(", still going") : ""}`, x0 + w + 10 * px, y, 1, { kind: "soft", rank: 90, ids: g.ids, row: g.key });
       });
       return true;
     }
@@ -290,7 +293,7 @@ export function flat(k: Desk): boolean {
       });
       const at = spread(ends.map((o) => o.y).reverse(), 25 * px, mid + 8 * px, T - 6 * px).reverse(); ends.forEach(({ g, y }, i) => { b.path([[x0 + w + 2 * px, y], [x0 + w + 8 * px, at[i]]], 0.6, inkOf(g)); b.label(name(g), x0 + w + 12 * px, at[i], 1, { rank: 100 + g.ids.length, ids: g.ids, ink: inkOf(g) }); });
       b.line(x0, mid, x0 + w, mid, 1);
-      const mine = side[0].flat(), rest = side[1].flat(); b.label("Your words", x0 - 10 * px, mid + 14 * px, -1, { kind: "box", rank: 1e9, ids: mine }); b.label("Answers", x0 - 10 * px, mid - 14 * px, -1, { kind: "box", rank: 1e9, ids: rest });
+      const mine = side[0].flat(), rest = side[1].flat(); b.label(tr("Your words"), x0 - 10 * px, mid + 14 * px, -1, { kind: "box", rank: 1e9, ids: mine }); b.label(tr("Answers"), x0 - 10 * px, mid - 14 * px, -1, { kind: "box", rank: 1e9, ids: rest });
       return true;
     }
   }

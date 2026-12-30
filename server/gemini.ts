@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { type Account, BRIEF, type JsonAsk, LOST, type Talk, plainEnv, readJson, seek, talking } from "./engines.ts";
 import { bridge } from "./pipe.ts";
+import { type Lang, inLanguage, key, tr } from "../shared/lang.ts";
 
 /**
  * Gemini answers through Google's own program for this, the Antigravity command line. It signs in by itself
@@ -33,15 +34,15 @@ export const LIMITS = (cwd: string) => ({
 
 const SIGNED_OUT = /\bauthentication required\b|\bnot (?:signed|logged) in\b|\bunauthenticated\b|\bagy login\b/i;
 
-export function askGemini(o: { home: string; prompt: string; context: string; session: string | null }, talk: Pick<Talk, "onText">): Promise<{ session: string | null }> {
+export function askGemini(o: { home: string; prompt: string; context: string; session: string | null; lang?: Lang }, talk: Pick<Talk, "onText">): Promise<{ session: string | null }> {
   const exe = findAgy();
-  if (!exe) return Promise.reject(new Error("Antigravity's command line isn't installed on this computer, so Gemini can't answer here. Pick another assistant, or none."));
+  if (!exe) return Promise.reject(new Error(tr("Antigravity's command line isn't installed on this computer, so Gemini can't answer here. Pick another assistant, or none.")));
   const cwd = join(o.home, "dotmind-gemini"), b = bridge();
   mkdirSync(join(cwd, ".agents"), { recursive: true });
   writeFileSync(join(cwd, ".agents", "mcp_config.json"), JSON.stringify({
     mcpServers: { "dotmind-window": { ...b, env: { ...b.env, DOTMIND_HOME: o.home, DOTMIND_AGENT: "Gemini", DOTMIND_WINDOW: "1" } } },
   }));
-  writeFileSync(join(cwd, "AGENTS.md"), `${BRIEF}\n\nUse only the dotmind-window tools. You have no files, commands or web pages here, so don't try them.\n`);
+  writeFileSync(join(cwd, "AGENTS.md"), `${BRIEF}${inLanguage(o.lang)}\n\nUse only the dotmind-window tools. You have no files, commands or web pages here, so don't try them.\n`);
   writeFileSync(join(cwd, "settings.json"), JSON.stringify(LIMITS(cwd)));
   const args = ["--input-format", "stream-json", "--output-format", "stream-json", "--settings", "./settings.json", ...(o.session ? ["--conversation", o.session] : [])];
   return new Promise((ok, no) => {
@@ -61,7 +62,7 @@ export function askGemini(o: { home: string; prompt: string; context: string; se
         said = true; step = s.step_index;
         talk.onText(s.text_delta);
       }
-      if (r && r.status !== "SUCCESS") why = String(r.error?.message ?? r.error ?? "") || "Gemini stopped before it finished.";
+      if (r && r.status !== "SUCCESS") why = String(r.error?.message ?? r.error ?? "") || tr("Gemini stopped before it finished.");
       else if (r && !said && r.response) { said = true; talk.onText(r.response); }
     };
     child.stdout.setEncoding("utf8").on("data", (d: string) => {
@@ -76,8 +77,8 @@ export function askGemini(o: { home: string; prompt: string; context: string; se
       if (signal || child.killed) return ok({ session });
       if (!why && !code) return ok({ session });
       if (o.session && !said && LOST.test(`${why}\n${err}`)) return ok(askGemini({ ...o, session: null }, talk));
-      if (SIGNED_OUT.test(why || err)) return no(Object.assign(new Error("You are not signed in to Google. Sign in, then ask me once more."), { signedOut: true, who: "gemini" }));
-      no(new Error((why || err.trim().split("\n").pop() || "Gemini stopped before it finished. Ask me once more.").slice(0, 300)));
+      if (SIGNED_OUT.test(why || err)) return no(Object.assign(new Error(tr("You are not signed in to Google. Sign in, then ask me once more.")), { signedOut: true, who: "gemini" }));
+      no(new Error((why || err.trim().split("\n").pop() || tr("Gemini stopped before it finished. Ask me once more.")).slice(0, 300)));
     });
   });
 }
@@ -85,7 +86,7 @@ export function askGemini(o: { home: string; prompt: string; context: string; se
 /** One question whose answer has a fixed shape. For that Gemini gets no tools, or only the web. */
 export function geminiJson(o: Omit<JsonAsk, "model">, begun: (stop: () => void) => void): Promise<any> {
   const exe = findAgy();
-  if (!exe) return Promise.reject(new Error("Antigravity's command line isn't installed on this computer."));
+  if (!exe) return Promise.reject(new Error(tr("Antigravity's command line isn't installed on this computer.")));
   const cwd = join(o.home, o.web ? "dotmind-gemini-web" : "dotmind-gemini-ask");
   mkdirSync(cwd, { recursive: true });
   writeFileSync(join(cwd, "AGENTS.md"), `${o.system}\n\n${o.web ? "Use only web search." : "You have no tools here."} Answer with one JSON object and nothing around it.\n`);
@@ -107,10 +108,10 @@ export function geminiJson(o: Omit<JsonAsk, "model">, begun: (stop: () => void) 
         let j: any;
         try { j = JSON.parse(l); } catch { continue; }
         if (j.step_update?.step_type === "agent_response") said += j.step_update.text_delta ?? "";
-        if (j.result) { if (j.result.status !== "SUCCESS") why = String(j.result.error?.message ?? j.result.error ?? "") || "Gemini stopped before it finished."; else if (!said) said = j.result.response ?? ""; }
+        if (j.result) { if (j.result.status !== "SUCCESS") why = String(j.result.error?.message ?? j.result.error ?? "") || tr("Gemini stopped before it finished."); else if (!said) said = j.result.response ?? ""; }
       }
-      if (SIGNED_OUT.test(why || err)) return no(Object.assign(new Error(`You are not signed in to Google. Sign in, then ${o.then ?? "try again"}.`), { signedOut: true, who: "gemini" }));
-      if (child.killed || why || code) return no(new Error((why || err.trim().split("\n").pop() || "Gemini stopped.").slice(0, 300)));
+      if (SIGNED_OUT.test(why || err)) return no(Object.assign(new Error(tr("You are not signed in to Google. Sign in, then {0}.", tr(o.then ?? key("try again")))), { signedOut: true, who: "gemini" }));
+      if (child.killed || why || code) return no(new Error((why || err.trim().split("\n").pop() || tr("Gemini stopped.")).slice(0, 300)));
       try { ok(readJson(said, "Gemini")); } catch (e) { no(e); }
     });
   });
@@ -131,7 +132,7 @@ function readList(app: GoogleApp): any {
     const j = JSON.parse(text);
     if (j && typeof j === "object" && !Array.isArray(j) && (j.mcpServers === undefined || (typeof j.mcpServers === "object" && !Array.isArray(j.mcpServers)))) return j;
   } catch { /* said below */ }
-  throw new Error(`Mindspeck can't read ${file}, so it left it alone. Use “Copy settings” and paste them in there.`);
+  throw new Error(tr("Mindspeck can't read {0}, so it left it alone. Use “Copy settings” and paste them in there.", file));
 }
 export function linkedTo(app: GoogleApp): boolean {
   try { const l = readList(app).mcpServers; return !!(l?.mindspeck ?? l?.dotmind); } catch { return false; }

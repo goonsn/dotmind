@@ -8,6 +8,7 @@ import { COLORS } from "../shared/palette.ts";
 import { relinked } from "../shared/links.ts";
 import { scrub } from "./scrub.ts";
 import { TAGS, WORD, bare, guessTags, isStop, likely, slip, terms } from "./words.ts";
+import { tr } from "../shared/lang.ts";
 
 type Row = Record<string, any>;
 export interface ChangeRow { id: number; summary: string; undone: boolean; undo: Undo[] }
@@ -79,6 +80,8 @@ const SCHEMA = `
   CREATE VIRTUAL TABLE IF NOT EXISTS entries_fts USING fts5(text, tokenize='porter unicode61');
 `;
 
+/** One kind is looked up by its words, so those are always kept in English. */
+const told = (summary: string) => summary.replace(/^Took out (.+), (\d+) entr(?:y|ies)$/, (_, name, n) => (n === "1" ? tr("Took out {0}, {1} entry", name, n) : tr("Took out {0}, {1} entries", name, n)));
 const asChange = (r: any): ChangeRow => ({ id: r.id, summary: r.summary, undone: !!r.undone, undo: JSON.parse(r.undo) });
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 /** A project's name has room for 60 letters. A longer one ends after a whole word. */
@@ -156,7 +159,7 @@ export class Store {
     } catch (e) {
       // A full disk may have rolled it back already.
       try { this.db.exec("ROLLBACK"); } catch { /* nothing is open any more */ }
-      if (/disk is full/i.test((e as Error).message)) throw new Error("Your disk is full, so this was not saved. Make some room and try again.");
+      if (/disk is full/i.test((e as Error).message)) throw Object.assign(new Error(tr("Your disk is full, so this was not saved. Make some room and try again.")), { full: true });
       throw e;
     } finally {
       this.depth--;
@@ -261,9 +264,9 @@ export class Store {
       else this.run("UPDATE changes SET undone = 1 WHERE id = ?", row.id);
     });
     if (!kept.size) return { summary: row.summary };
-    if (done.size) return { summary: row.summary, said: `${done.size} of ${done.size + kept.size} taken back. ${kept.size === 1 ? "One was" : `${kept.size} were`} changed again since.` };
+    if (done.size) return { summary: row.summary, said: kept.size === 1 ? tr("{0} of {1} taken back. One was changed again since.", done.size, done.size + 1) : tr("{0} of {1} taken back. {2} were changed again since.", done.size, done.size + kept.size, kept.size) };
     this.stuck.add(row.id);
-    return { summary: row.summary, none: true, said: [...kept].every((k) => k.startsWith("notes:")) ? "This note was changed again since. Open it to edit." : "That was changed again since, so it stays as it is." };
+    return { summary: row.summary, none: true, said: [...kept].every((k) => k.startsWith("notes:")) ? tr("This note was changed again since. Open it to edit.") : tr("That was changed again since, so it stays as it is.") };
   }
   /** Tells which cells of a row were changed again after a change. */
   private since(id: number) {
@@ -288,7 +291,7 @@ export class Store {
 
   changes(limit = 40) {
     return this.all("SELECT id, at, actor, summary, undone FROM changes ORDER BY id DESC LIMIT ?", limit)
-      .map((r) => ({ id: r.id, at: r.at, actor: r.actor, summary: r.summary, undone: !!r.undone }));
+      .map((r) => ({ id: r.id, at: r.at, actor: r.actor, summary: told(r.summary), undone: !!r.undone }));
   }
 
   // ---- settings, rules, log ----
@@ -358,7 +361,7 @@ export class Store {
   /** `own` is for somebody who asks for a new folder: a name that another folder only had before is free again. */
   makeFolder(name: string, by = "you", own = false): number {
     const cut = name.trim().slice(0, 60), called = this.folderNamed(cut) ? cut : fitting(name);
-    if (!called) throw new Error("Give the project a name.");
+    if (!called) throw new Error(tr("Give the project a name."));
     const id = this.folderNamed(called), there = id && this.get("SELECT by, merged_into m FROM folders WHERE id = ?", id)!;
     if (there && own && there.m && there.by === "renamed") { this.made("folders", id); this.update("folders", id, { name: called, merged_into: null, by }); return id; }
     if (id) { this.made("folders", this.live(id)); return this.live(id); }
@@ -371,7 +374,7 @@ export class Store {
   folderNamed(name: string): number | null { return this.all("SELECT id, name FROM folders ORDER BY merged_into IS NOT NULL, id").find((f) => same(f.name, name.trim()))?.id ?? null; }
   renameFolder(id: number, name: string, leads = true) {
     const now = fitting(name);
-    if (!now) throw new Error("Give the project a name.");
+    if (!now) throw new Error(tr("Give the project a name."));
     this.tx(() => {
       const was = this.get("SELECT name, color FROM folders WHERE id = ?", id);
       this.update("folders", id, { name: now });
@@ -384,7 +387,7 @@ export class Store {
   recolorFolder(id: number, color: number) { this.tx(() => this.update("folders", id, { color })); }
 
   mergeFolders(from: number, into: number) {
-    if (from === into) throw new Error("Those are already the same project.");
+    if (from === into) throw new Error(tr("Those are already the same project."));
     this.tx(() => {
       for (const r of this.all("SELECT id FROM entries WHERE folder_id = ?", from)) this.update("entries", r.id, { folder_id: into });
       for (const r of this.all("SELECT id FROM threads WHERE folder_id = ?", from)) this.update("threads", r.id, { folder_id: into });
@@ -522,11 +525,11 @@ export class Store {
 
   editEntry(id: number, raw: string, editor: string) {
     const { text } = scrub(raw.trim());
-    if (!text) throw new Error("An entry can't be empty.");
+    if (!text) throw new Error(tr("An entry can't be empty."));
     this.tx(() => {
       const row = this.get("SELECT text, version FROM entries WHERE id = ?", id);
-      if (!row) throw new Error(`There is no entry e${id}.`);
-      if (!row.text) throw new Error("That entry was erased.");
+      if (!row) throw new Error(tr("There is no entry e{0}.", id));
+      if (!row.text) throw new Error(tr("That entry was erased."));
       if (row.text === text) return;
       this.undo?.push({ revert: id, text: row.text, now: sha(text) });
       const n = this.get("SELECT MAX(n) n FROM versions WHERE entry_id = ?", id)!.n + 1;
@@ -601,7 +604,7 @@ export class Store {
       const undo = JSON.parse(c.undo) as Undo[];
       // Undo records hold old rows, which would keep a copy of what was just forgotten.
       const kept = undo.filter((u) => "revert" in u ? u.revert !== id : !(u.table === "entries" && u.id === id) && !(u.table === "threads" && names(u.before?.title))).map((u) => ("table" in u && typeof u.before?.lines === "string" ? { ...u, before: { ...u.before, lines: without(u.before.lines) } } : u));
-      const summary = /[“”]/.test(c.summary) && tells(c.summary) ? `${c.summary.startsWith("Kept") ? "Kept" : "Changed"} something that was erased since` : c.summary, now = JSON.stringify(kept);
+      const summary = /[“”„«»‹›"]/.test(c.summary) && tells(c.summary) ? (["Kept", tr("Kept “{0}”").split("{0}")[0]].some((w) => w && c.summary.startsWith(w)) ? tr("Kept something that was erased since") : tr("Changed something that was erased since")) : c.summary, now = JSON.stringify(kept);
       if (now !== c.undo || summary !== c.summary) this.run("UPDATE changes SET undo = ?, summary = ?, undone = ? WHERE id = ?", now, summary, undo.length && !kept.length ? 1 : c.undone, c.id);
     }
     for (const r of this.all("SELECT id, detail FROM requests")) if (r.detail && tells(r.detail)) this.run("UPDATE requests SET detail = '' WHERE id = ?", r.id);

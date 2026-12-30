@@ -9,6 +9,7 @@ import { type FullNote, useNote } from "./notes.tsx";
 import { relinked } from "../../../shared/links.ts";
 import { CITE, type Edit, bold, carryOn, firstLine, fromText, indent, toText } from "../note-text.ts";
 import { agree, drop, fate, follow, keep, kept, printOf, startOver, turns, useDrafts } from "../drafts.ts";
+import { tr } from "../../../shared/lang.ts";
 
 /** Undo opens the page again with the words, and what was typed there meanwhile can be had back the same way. */
 function clear(key: string, note?: number, begin?: string) {
@@ -18,9 +19,9 @@ function clear(key: string, note?: number, begin?: string) {
     const here = get().server!.record === record, newer = here && kept(key);
     undo = undo();
     if (here) go({ screen: "write", note, begin });
-    if (newer) toast("The draft is back", back);
+    if (newer) toast(tr("The draft is back"), back);
   };
-  toast("Draft cleared", back);
+  toast(tr("Draft cleared"), back);
 }
 
 const asText = (n: FullNote) => ({ title: n.title, text: toText(n.lines), folder: n.folderId ?? 0 });
@@ -108,21 +109,21 @@ function Paper({ id, begin }: { id?: number; begin?: string }) {
   const save = async () => {
     if (waiting || busy) return;
     const name = title.trim() || firstLine(text);
-    if (!name) { toast("Write something first."); return; }
-    if (changed) { toast("Choose first which one to keep."); return; }
+    if (!name) { toast(tr("Write something first.")); return; }
+    if (changed) { toast(tr("Choose first which one to keep.")); return; }
     setBusy(true);
     const sent = kept(key);
     try {
       // The page can be older than the note, or not have it yet.
       const at = id && !gone ? await api<FullNote>(`note?id=${id}`) : undefined;
-      if (at && !same(printOf(asText(at)), of)) { toast(typed ? "This note just changed. Choose which one to keep." : "This note just changed. Look at it again before you save."); return; }
+      if (at && !same(printOf(asText(at)), of)) { toast(typed ? tr("This note just changed. Choose which one to keep.") : tr("This note just changed. Look at it again before you save.")); return; }
       const r = await api("note", { id: at?.id, title: name, lines: fromText(text, at?.lines), folderId: placed() || null });
       if (kept(key) === sent) drop(key);
       const links: number[] = r.links ?? [], was = at?.title ?? "";
       if (links.length) {
         const after = new Map(await Promise.all(links.filter((n) => kept(`note:${n}`)).map(async (n) => [n, asText(await api<FullNote>(`note?id=${n}`))] as const)));
         follow(was, name, (n, of) => { const x = after.get(n); return x && same(printOf({ ...x, text: relinked(x.text, name, was) }), of) ? printOf(x) : undefined; });
-        toast(`Renamed. ${count(links.length, "link follows", "links follow")}.`, () => undo(r.changeId));
+        toast(tr("Renamed. {0}.", count(links.length, tr("link follows"), tr("links follow"))), () => undo(r.changeId));
       }
       if (here.current) go({ screen: "notes", note: r.own ? undefined : r.id ?? id });
     } catch (e) { fail(e); } finally { setBusy(false); }
@@ -145,10 +146,10 @@ function Paper({ id, begin }: { id?: number; begin?: string }) {
   return (
     <section className="view write">
       <div className="paper">
-        <textarea rows={1} className="title" value={title} placeholder="Title" aria-label="Title" autoFocus={!id && !begin} dir="auto" readOnly={waiting || busy} onChange={(e) => change({ title: e.target.value.replace(/\s*\n\s*/g, " ") })}
+        <textarea rows={1} className="title" value={title} placeholder={tr("Title")} aria-label={tr("Title")} autoFocus={!id && !begin} dir="auto" readOnly={waiting || busy} onChange={(e) => change({ title: e.target.value.replace(/\s*\n\s*/g, " ") })}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.ctrlKey && !e.metaKey && !e.nativeEvent.isComposing) { e.preventDefault(); area.current?.focus(); } }} />
         <div className="sheet">
-          <textarea ref={area} value={text} readOnly={waiting || busy} aria-label="Note" spellCheck dir="auto" placeholder="Write here, one thought per line"
+          <textarea ref={area} value={text} readOnly={waiting || busy} aria-label={tr("Note")} spellCheck dir="auto" placeholder={tr("Write here, one thought per line")}
             onChange={(e) => { change({ text: e.target.value }); setCaret(e.target.selectionStart); }} onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
             onKeyDown={(e) => {
               if (e.nativeEvent.isComposing) return;
@@ -164,27 +165,27 @@ function Paper({ id, begin }: { id?: number; begin?: string }) {
               if (e.key === "Tab") does(indent(el.value, a, b, e.shiftKey));
               if (e.key === "Enter" && !e.shiftKey && a === b) does(carryOn(el.value, a));
             }} />
-          {offers.length > 0 && <div className="offers">{offers.map((n, i) => <button key={n.key} tabIndex={-1} aria-current={i === chosen ? "true" : undefined} onMouseDown={(e) => e.preventDefault()} onClick={() => take(i)}>{n.fresh ? <span>New note “{n.title}”</span> : <><Dot color={tintOf(n.folder)} /><span>{n.title}</span></>}</button>)}</div>}
+          {offers.length > 0 && <div className="offers">{offers.map((n, i) => <button key={n.key} tabIndex={-1} aria-current={i === chosen ? "true" : undefined} onMouseDown={(e) => e.preventDefault()} onClick={() => take(i)}>{n.fresh ? <span>{tr("New note “{0}”", n.title)}</span> : <><Dot color={tintOf(n.folder)} /><span>{n.title}</span></>}</button>)}</div>}
         </div>
         <div className="kept" role="status">
-          {busy ? <p key="busy" className="late">Saving</p>
-            : changed ? <p key="changed">This note changed since you started writing.<span><button className="link" onClick={() => { setOf(print); keep(key, { ...now, of: print }); }}>Keep mine</button> <button className="link" onClick={() => clear(key, id)}>Use the new one</button></span></p>
-            : gone && (title || text) ? <p key="gone">This note was removed. Saving makes it a new one.{typed && <span><button className="link" onClick={() => { clear(key, id); go({ screen: "notes", note: undefined }); }}>Throw it away</button></span>}</p>
-              : typed && stored && <p key={stored}>{stored === "long" ? "Too long to keep as a draft. Save it to be safe." : stored === "full" ? "No room left to keep a draft. Save it to be safe." : stored === "older" ? "Kept as a draft, without your newest words. They didn't fit." : "Kept as a draft"}<span><button className="link" onClick={() => clear(key, id, begin)}>Start over</button></span></p>}
-          {twin && !busy && !changed && <p key="twin">There is already a note with this title.<span><button className="link" onClick={() => go({ screen: "notes", note: twin.id })}>Look at it</button></span></p>}
+          {busy ? <p key="busy" className="late">{tr("Saving")}</p>
+            : changed ? <p key="changed">{tr("This note changed since you started writing.")}<span><button className="link" onClick={() => { setOf(print); keep(key, { ...now, of: print }); }}>{tr("Keep mine")}</button> <button className="link" onClick={() => clear(key, id)}>{tr("Use the new one")}</button></span></p>
+            : gone && (title || text) ? <p key="gone">{tr("This note was removed. Saving makes it a new one.")}{typed && <span><button className="link" onClick={() => { clear(key, id); go({ screen: "notes", note: undefined }); }}>{tr("Throw it away")}</button></span>}</p>
+              : typed && stored && <p key={stored}>{stored === "long" ? tr("Too long to keep as a draft. Save it to be safe.") : stored === "full" ? tr("No room left to keep a draft. Save it to be safe.") : stored === "older" ? tr("Kept as a draft, without your newest words. They didn't fit.") : tr("Kept as a draft")}<span><button className="link" onClick={() => clear(key, id, begin)}>{tr("Start over")}</button></span></p>}
+          {twin && !busy && !changed && <p key="twin">{tr("There is already a note with this title.")}<span><button className="link" onClick={() => go({ screen: "notes", note: twin.id })}>{tr("Look at it")}</button></span></p>}
         </div>
         <footer>
-          <label className="pick">Project<select value={folder} disabled={waiting || busy} onChange={(e) => change({ folder: +e.target.value })}><option value={0}>Unsorted</option>{folders.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</select></label>
-          {said ? <span className="grow"><button className="quiet-offer" onMouseDown={(e) => e.preventDefault()} onClick={join}><Dot color={tintOf(said.folderId)} /><span>Link to {said.title.trim()}</span>{!PHONE && <kbd>Tab</kbd>}</button></span>
+          <label className="pick">{tr("Project")}<select value={folder} disabled={waiting || busy} onChange={(e) => change({ folder: +e.target.value })}><option value={0}>{tr("Unsorted")}</option>{folders.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</select></label>
+          {said ? <span className="grow"><button className="quiet-offer" onMouseDown={(e) => e.preventDefault()} onClick={join}><Dot color={tintOf(said.folderId)} /><span>{tr("Link to {0}", said.title.trim())}</span>{!PHONE && <kbd>{tr("Tab")}</kbd>}</button></span>
             : <span className="grow" />}
-          <button className="line cancel" onClick={() => { if (busy) return; if (typed) clear(key, id, begin); go({ screen: "notes", note: id ?? get().server!.notes[0]?.id }); }}>Cancel</button>
-          <button className="solid" onClick={() => void save()}>Save note</button>
+          <button className="line cancel" onClick={() => { if (busy) return; if (typed) clear(key, id, begin); go({ screen: "notes", note: id ?? get().server!.notes[0]?.id }); }}>{tr("Cancel")}</button>
+          <button className="solid" onClick={() => void save()}>{tr("Save note")}</button>
         </footer>
       </div>
       <aside className="sources">
-        <h2>From your record</h2>
-        <p className="soft small"># makes a heading, - a point, [[ a link to a note.</p>
-        <p className="soft small">{near.length ? `${PHONE ? "Tap" : "Click"} one to cite it on the line you are writing.` : "As you write, entries about the same thing appear here."}</p>
+        <h2>{tr("From your record")}</h2>
+        <p className="soft small">{tr("# makes a heading, - a point, [[ a link to a note.")}</p>
+        <p className="soft small">{near.length ? tr("{0} one to cite it on the line you are writing.", PHONE ? tr("Tap") : tr("Click")) : tr("As you write, entries about the same thing appear here.")}</p>
         {near.map((e) => (
           <button key={e.id} aria-pressed={cited.includes(`e${e.id}`)} onMouseDown={(x) => x.preventDefault()} onClick={() => cite(e)}>
             <span className="entry-head"><Dot color={tintOf(e.folderId)} /><b>{whoOf(e)}</b><time>{day(e.ts)}</time></span>

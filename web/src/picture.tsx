@@ -9,6 +9,7 @@ import { type Size, type SizeName, SIZES, fits, margins, paint, pictureName, rer
 import { studio } from "./past.ts";
 import { api, get, matcher, set, toast, useApp } from "./store.ts";
 import { Together, useFocusBack } from "./ui.tsx";
+import { key, tr } from "../../shared/lang.ts";
 
 /** Whether the brain is there to be looked at, with nothing open over it. */
 const free = () => { const a = get(); return a.view.screen === "brain" && !!a.brain?.ids.length && !a.flying && !a.shot && !a.past?.film; };
@@ -33,10 +34,11 @@ export function BringBack() {
     addEventListener("pointermove", move); addEventListener("pointerdown", down); addEventListener("pointerup", up);
     return () => { clearTimeout(t); removeEventListener("pointermove", move); removeEventListener("pointerdown", down); removeEventListener("pointerup", up); };
   }, []);
-  return <button className={`bring ${on ? "on" : ""}`} onClick={() => aloneWith(false)}>{PHONE ? "Tap to bring it all back" : "Bring it all back (H)"}</button>;
+  return <button className={`bring ${on ? "on" : ""}`} onClick={() => aloneWith(false)}>{PHONE ? tr("Tap to bring it all back") : tr("Bring it all back (H)")}</button>;
 }
 
 const NAMES = Object.keys(SIZES) as SizeName[];
+const SIZE_NAMES: Record<SizeName, string> = { Computer: key("Computer"), Phone: key("Phone"), Poster: key("Poster"), Square: key("Square") };
 /** Above this a phone may run out of memory. It is a page of A3 at 210 dots an inch. */
 const MOST = PHONE ? 8.7e6 : Infinity;
 const Frame = ({ of: { w, h } }: { of: Size }) => { const k = 15 / Math.max(w, h), a = Math.round(w * k), b = Math.round(h * k); return <svg width="17" height="17" viewBox="0 0 17 17" aria-hidden="true"><rect x={(16 - a) / 2 + 0.5} y={(16 - b) / 2 + 0.5} width={a} height={b} fill="none" stroke="currentColor" /></svg>; };
@@ -133,13 +135,13 @@ export function Picture() {
       // Where the card gives less than was asked for, the picture is taken again in what it gives.
       for (let go = 0; !big && go < 4; go++) {
         big = await new Promise<HTMLCanvasElement | null>((ok, no) => {
-          const late = setTimeout(() => { n.take = null; no(new Error("The picture could not be made. Try a smaller size.")); }, 12_000);
+          const late = setTimeout(() => { n.take = null; no(new Error(tr("The picture could not be made. Try a smaller size."))); }, 12_000);
           n.take = (picture, found) => {
             clearTimeout(late); n.take = null;
             const g = picture.getContext("webgl2"), got = g ? Math.min(g.drawingBufferWidth / picture.width, g.drawingBufferHeight / picture.height) : 1;
             if (got < 0.999) { want = fits(size, side, want.W * want.H * got * got * 0.96); ok(null); return; }
             const page = document.createElement("canvas"); page.width = want.W; page.height = want.H; const c = page.getContext("2d", { alpha: false });
-            if (!c) { no(new Error("The picture could not be made. Try a smaller size.")); return; }
+            if (!c) { no(new Error(tr("The picture could not be made. Try a smaller size."))); return; }
             draw.current(c, page.width, page.height, picture, found); ok(page);
           };
           open(want.dpr);
@@ -147,9 +149,9 @@ export function Picture() {
       }
       open(2);
       const file = big && await new Promise<Blob | null>((ok) => big!.toBlob(ok, "image/png"));
-      if (!file) throw new Error("The picture could not be made. Try a smaller size.");
-      if (PHONE) { if (!(await api<{ saved: boolean }>(`picture?name=${encodeURIComponent(pictureName())}`, file)).saved) { setBusy(false); return; } toast("Your picture is saved"); }
-      else { const url = URL.createObjectURL(file), a = document.createElement("a"); a.href = url; a.download = pictureName(); a.click(); setTimeout(() => URL.revokeObjectURL(url), 120_000); toast("Your picture is ready"); }
+      if (!file) throw new Error(tr("The picture could not be made. Try a smaller size."));
+      if (PHONE) { if (!(await api<{ saved: boolean }>(`picture?name=${encodeURIComponent(pictureName())}`, file)).saved) { setBusy(false); return; } toast(tr("Your picture is saved")); }
+      else { const url = URL.createObjectURL(file), a = document.createElement("a"); a.href = url; a.download = pictureName(); a.click(); setTimeout(() => URL.revokeObjectURL(url), 120_000); toast(tr("Your picture is ready")); }
     } catch (e) {
       // It stays open, so a smaller size is one press away.
       toast((e as Error).message);
@@ -160,20 +162,20 @@ export function Picture() {
   };
 
   return (
-    <div className="studio picture" aria-busy={busy} ref={root} role="dialog" aria-modal="true" aria-label="Save as picture">
-      <div ref={area}><canvas ref={sheet} role="img" aria-label="Your picture, as it will be saved" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onLostPointerCapture={up} onContextMenu={(e) => e.preventDefault()} /></div>
+    <div className="studio picture" aria-busy={busy} ref={root} role="dialog" aria-modal="true" aria-label={tr("Save as picture")}>
+      <div ref={area}><canvas ref={sheet} role="img" aria-label={tr("Your picture, as it will be saved")} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onLostPointerCapture={up} onContextMenu={(e) => e.preventDefault()} /></div>
       <aside>
-        <h3>Size</h3>
-        <Together className="choices sizes" aria-label="Size">{NAMES.map((k) => <button key={k} aria-pressed={k === name} onClick={() => setName(k)}><Frame of={SIZES[k]} /><span>{k}</span></button>)}</Together>
-        <p className="small soft">{out.W} by {out.H} dots</p>
-        <h3>Page</h3>
-        <Choices label="Page" value={shot.page} of={[["#000000", "Black"], ["#ffffff", "White"]]} set={turnPage} />
+        <h3>{tr("Size")}</h3>
+        <Together className="choices sizes" aria-label={tr("Size")}>{NAMES.map((k) => <button key={k} aria-pressed={k === name} onClick={() => setName(k)}><Frame of={SIZES[k]} /><span>{tr(SIZE_NAMES[k])}</span></button>)}</Together>
+        <p className="small soft">{tr("{0} by {1} dots", out.W, out.H)}</p>
+        <h3>{tr("Page")}</h3>
+        <Choices label={tr("Page")} value={shot.page} of={[["#000000", tr("Black")], ["#ffffff", tr("White")]]} set={turnPage} />
         <div className="sets">
-          <Toggle label="Names" on={shot.names} set={(names) => set({ shot: { ...shot, names } })} />
-          <Toggle label="Connections" on={shot.links} set={(links) => set({ shot: { ...shot, links } })} />
-          <Toggle label="Line at the bottom" on={line} set={setLine} />
+          <Toggle label={tr("Names")} on={shot.names} set={(names) => set({ shot: { ...shot, names } })} />
+          <Toggle label={tr("Connections")} on={shot.links} set={(links) => set({ shot: { ...shot, links } })} />
+          <Toggle label={tr("Line at the bottom")} on={line} set={setLine} />
         </div>
-        <div className="row"><button className="solid" ref={solid} disabled={busy} onClick={() => void save()}>{busy ? "Saving" : "Save"}</button><button className="line" disabled={busy} onClick={close}>Cancel</button></div>
+        <div className="row"><button className="solid" ref={solid} disabled={busy} onClick={() => void save()}>{busy ? tr("Saving") : tr("Save")}</button><button className="line" disabled={busy} onClick={close}>{tr("Cancel")}</button></div>
       </aside>
     </div>
   );

@@ -26,11 +26,12 @@ import { sounds } from "./sounds.ts";
 import { api, count, detect, fail, filterBy, folderOf, get, go, importVault, isFiltered, matcher, num, onLit, open, set, setLook, stepBack, toast, useApp, useGroups, useShown, useTenants } from "./store.ts";
 import { PeekTip, WayTip, useSize } from "./ui.tsx";
 import { Answer, SightPanel, SlidersButton, Tour, ViewMenu } from "./view-menu.tsx";
+import { tr } from "../../shared/lang.ts";
 
 export function filterName(f: ReturnType<typeof useFilter>) {
-  const names = f.folders?.map((id) => folderOf(id)?.name ?? "Unsorted");
-  const who = f.speaker === "me" ? "your words" : f.speaker === "ai" ? "AI words" : f.speaker === "other" ? "other people" : "";
-  return [f.label ?? names?.join(" and "), who, f.period?.label].filter(Boolean).join(", ");
+  const names = f.folders?.map((id) => folderOf(id)?.name ?? tr("Unsorted"));
+  const who = f.speaker === "me" ? tr("your words") : f.speaker === "ai" ? tr("AI words") : f.speaker === "other" ? tr("other people") : "";
+  return [f.label ?? names?.join(` ${tr("and")} `), who, f.period?.label].filter(Boolean).join(", ");
 }
 const ALL: ReturnType<typeof useFilter> = {};
 export const useFilter = () => useApp((a) => a.view.filter);
@@ -49,24 +50,24 @@ export function Heading({ title, close, back, step, burst, explode, children }: 
   const on = isFiltered(f), space = SPACES.find((s) => s.id === at);
   return (
     <div className={`heading ${back ? "close-up" : ""}`}>
-      {back && <button className="line" onClick={stepBack}><svg width="14" height="10" viewBox="0 0 14 10" aria-hidden="true"><path d="M14 5H1.5M5.5 1l-4 4 4 4" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg>{f.via ? BODIES[f.via as BodyName] : f.small ? f.label : "Whole body"}</button>}
-      <h1>{f.small && back ? BODIES[f.small as BodyName] : on ? filterName(f) || "A selection" : title ?? (space?.hint ? space.about : "Everything")}</h1>
+      {back && <button className="line" onClick={stepBack}><svg width="14" height="10" viewBox="0 0 14 10" aria-hidden="true"><path d="M14 5H1.5M5.5 1l-4 4 4 4" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg>{f.via ? tr(BODIES[f.via as BodyName]) : f.small ? f.label : tr("Whole body")}</button>}
+      <h1>{f.small && back ? tr(BODIES[f.small as BodyName]) : on ? filterName(f) || tr("A selection") : title ?? (space?.hint ? tr(space.about) : tr("Everything"))}</h1>
       <span>{count(lit)}</span>
-      {on && !back && <button className="line" onClick={() => filterBy({})}>Clear</button>}
+      {on && !back && <button className="line" onClick={() => filterBy({})}>{tr("Clear")}</button>}
       {on && lit > 0 && <><ReadThem /><WhereButton /></>}
       {burst !== undefined && !back && <Burst on={burst} explode={explode} />}
       {back && !f.small && step && <span className="turn-pages">
-        <button className="line icon" aria-label="Previous part" title="Previous part" onClick={() => step(-1)}><svg width="8" height="12" viewBox="0 0 8 12"><path d="M7 1L2 6l5 5" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg></button>
-        <button className="line icon" aria-label="Next part" title="Next part" onClick={() => step(1)}><svg width="8" height="12" viewBox="0 0 8 12"><path d="M1 1l5 5-5 5" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg></button>
+        <button className="line icon" aria-label={tr("Previous part")} title={tr("Previous part")} onClick={() => step(-1)}><svg width="8" height="12" viewBox="0 0 8 12"><path d="M7 1L2 6l5 5" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg></button>
+        <button className="line icon" aria-label={tr("Next part")} title={tr("Next part")} onClick={() => step(1)}><svg width="8" height="12" viewBox="0 0 8 12"><path d="M1 1l5 5-5 5" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg></button>
       </span>}
-      {back && (f.small ? FURTHER[f.small] : SMALLER[f.part!])?.map((b) => <button key={b} className="line" title={`Look closer: ${BODIES[b]}`} onClick={() => filterBy({ ...f, small: b, via: f.small })}><svg width="13" height="13" viewBox="0 0 13 13" aria-hidden="true"><path d="M8.7 8.7L12.4 12.4M5.4 3.4v4M3.4 5.4h4" fill="none" stroke="currentColor" strokeWidth="1.3" /><circle cx="5.4" cy="5.4" r="4.6" fill="none" stroke="currentColor" strokeWidth="1.3" /></svg>{BODIES[b]}</button>)}
+      {back && (f.small ? FURTHER[f.small] : SMALLER[f.part!])?.map((b) => <button key={b} className="line" title={tr("Look closer: {0}", tr(BODIES[b]))} onClick={() => filterBy({ ...f, small: b, via: f.small })}><svg width="13" height="13" viewBox="0 0 13 13" aria-hidden="true"><path d="M8.7 8.7L12.4 12.4M5.4 3.4v4M3.4 5.4h4" fill="none" stroke="currentColor" strokeWidth="1.3" /><circle cx="5.4" cy="5.4" r="4.6" fill="none" stroke="currentColor" strokeWidth="1.3" /></svg>{BODIES[b]}</button>)}
       {back && !f.small && <Tenant />}
-      {close && <button className="quiet icon shut" aria-label="Close" title="Close" onClick={close}><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" strokeWidth="1.4" /></svg></button>}
+      {close && <button className="quiet icon shut" aria-label={tr("Close")} title={tr("Close")} onClick={close}><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" strokeWidth="1.4" /></svg></button>}
       {children}
     </div>
   );
 }
-const Burst = ({ on, explode }: { on: boolean; explode?: () => void }) => <button className="line burst" aria-pressed={on} title={PHONE ? undefined : on ? "Put the body back together (E)" : "See every organ on its own (E)"} onClick={explode}><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d={on ? "M1 1l4 4M5 1.8V5H1.8M13 1L9 5M9 1.8V5h3.2M1 13l4-4M5 12.2V9H1.8M13 13L9 9M9 12.2V9h3.2" : "M5 5L1 1M1 4.2V1h3.2M9 5l4-4M9.8 1H13v3.2M5 9l-4 4M1 9.8V13h3.2M9 9l4 4M9.8 13H13V9.8"} fill="none" stroke="currentColor" strokeWidth="1.3" /></svg>{on ? "Put together" : "Exploded view"}{!PHONE && <kbd>E</kbd>}</button>;
+const Burst = ({ on, explode }: { on: boolean; explode?: () => void }) => <button className="line burst" aria-pressed={on} title={PHONE ? undefined : on ? tr("Put the body back together (E)") : tr("See every organ on its own (E)")} onClick={explode}><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d={on ? "M1 1l4 4M5 1.8V5H1.8M13 1L9 5M9 1.8V5h3.2M1 13l4-4M5 12.2V9H1.8M13 13L9 9M9 12.2V9h3.2" : "M5 5L1 1M1 4.2V1h3.2M9 5l4-4M9.8 1H13v3.2M5 9l-4 4M1 9.8V13h3.2M9 9l4 4M9.8 13H13V9.8"} fill="none" stroke="currentColor" strokeWidth="1.3" /></svg>{on ? tr("Put together") : tr("Exploded view")}{!PHONE && <kbd>E</kbd>}</button>;
 const PULLED = "dotmind.pulled";
 /** Says that the organs can be pulled, the first two times the body is taken apart. */
 function PullLine({ done }: { done: boolean }) {
@@ -76,16 +77,16 @@ function PullLine({ done }: { done: boolean }) {
     const a = setTimeout(() => { setOn(true); localStorage.setItem(PULLED, String(seen + 1)); }, 1500), b = setTimeout(() => setOn(false), 11500);
     return () => { clearTimeout(a); clearTimeout(b); };
   }, []);
-  return <p className={`pull-line ${on && !done ? "on" : ""}`} aria-hidden={!on || done}>{PHONE ? "Rest a finger on an organ, then pull it. It finds its way back." : "Pull an organ. It finds its way back."}</p>;
+  return <p className={`pull-line ${on && !done ? "on" : ""}`} aria-hidden={!on || done}>{PHONE ? tr("Rest a finger on an organ, then pull it. It finds its way back.") : tr("Pull an organ. It finds its way back.")}</p>;
 }
 /** Whose organ this is, and the way to all of that project. */
 function Tenant() {
   const f = useFilter(), who = useTenants()?.[f.part ?? ""], { brain, inside } = useShown(), big = useGroups();
   const [here, all] = useMemo(() => { const own = new Set(f.ids), there = brain.folder.filter((_, i) => own.has(brain.ids[i])); return who && leads(there.map((_, i) => i), there, who.id) ? [there.filter((x) => x === who.id).length, brain.folder.filter((x) => x === who.id).length] : [0, 0]; }, [brain, f.ids, who?.id]);
   if (!who || !here) return null;
-  return <><span className="tenant">{here * 2 > (f.ids?.length ?? 0) ? "Mostly " : ""}<b>{short(who.name)}</b><i>, {num(here)} of its {num(all)}</i></span><button className="line tenant-all" title={`Every entry of ${who.name}`} onClick={() => filterBy({ folders: inside(who.id), ...(big && { label: who.name }) })}>{PHONE ? `See all ${num(all)}` : `All of ${short(who.name)}`}</button></>;
+  return <><span className="tenant">{here * 2 > (f.ids?.length ?? 0) ? `${tr("Mostly")} ` : ""}<b>{short(who.name)}</b><i>{tr(", {0} of its {1}", num(here), num(all))}</i></span><button className="line tenant-all" title={tr("Every entry of {0}", who.name)} onClick={() => filterBy({ folders: inside(who.id), ...(big && { label: who.name }) })}>{PHONE ? tr("See all {0}", num(all)) : tr("All of {0}", short(who.name))}</button></>;
 }
-const ReadThem = () => { const s = useApp((a) => a.view.screen); return s === "timeline" ? null : <button className="line" onClick={() => go({ screen: "timeline" })}>Read them</button>; };
+const ReadThem = () => { const s = useApp((a) => a.view.screen); return s === "timeline" ? null : <button className="line" onClick={() => go({ screen: "timeline" })}>{tr("Read them")}</button>; };
 
 /** Keeps showing what it held when `still` began, and catches up once that ends. */
 function useHeld<T>(now: T, still: boolean) { const kept = useRef(now); if (!still) kept.current = now; return kept.current; }
@@ -143,7 +144,7 @@ function Shown({ awake, trip, landed, again }: Seen & { again: () => void }) {
         air: (a) => air.current?.(a),
         lost: setLost,
         lacks: (name, shown) => {
-          const f = get().view.filter; toast(`The ${BODIES[name].toLowerCase()} could not be loaded. Try again in a moment.`);
+          const f = get().view.filter; toast(tr("{0} could not be loaded. Try again in a moment.", tr(BODIES[name])));
           if (f.small === name) filterBy({ ids: f.ids, label: f.label, part: f.part }); else if (shown) setLook({ body: shown });
         },
         burst: (can, on) => setBurst((b) => (b.can === can && b.on === on ? b : { can, on })),
@@ -155,7 +156,7 @@ function Shown({ awake, trip, landed, again }: Seen & { again: () => void }) {
           const box = canvas.current!.getBoundingClientRect(), ids = get().brain!.ids;
           setWay((was) => (!w ? null : was?.of === w && was.x === x + box.left && was.y === y + box.top ? was : { label: w.label, color: typeof w.ink === "number" ? w.ink : -1, ends: was?.of === w ? was.ends : w.ends.map((e) => ({ label: e.label, ids: e.ids.map((i) => ids[i]) })), x: x + box.left, y: y + box.top, of: w }));
         },
-        take: (w) => { const ids = get().brain!.ids; filterBy({ ids: w.ends.flatMap((e) => e.ids.map((i) => ids[i])), label: `${w.label}, ${w.ends.map((e) => e.label).join(" to ")}` }); },
+        take: (w) => { const ids = get().brain!.ids; filterBy({ ids: w.ends.flatMap((e) => e.ids.map((i) => ids[i])), label: `${w.label}, ${w.ends.map((e) => e.label).join(` ${tr("to")} `)}` }); },
       });
     } catch (e) { console.error(e); setBroken(true); return; }
     scene.current = s;
@@ -294,18 +295,18 @@ function Shown({ awake, trip, landed, again }: Seen & { again: () => void }) {
 
   const empty = !whole.ids.length;
   return (
-    <section className={`stage ${aside ? "searched" : ""} ${trip ? `trip-${trip}` : ""} ${panel ? "with-sight" : sight.on ? "with-shut" : ""} ${filming ? "filming" : flying ? "flying" : ""} ${slim ? "slim" : ""} ${spread ? "wide" : ""} ${alone ? "alone" : ""} ${card && !PHONE ? `carded ${size.w - card < 330 ? "narrow" : ""}` : ""}`} aria-label="Your brain" ref={box} hidden={!seen}>
-      <canvas ref={canvas} role="img" aria-label={`Your brain: ${count(brain.ids.length)} in ${count(folders.filter((f) => f.count).length, "project", "projects")}`} />
+    <section className={`stage ${aside ? "searched" : ""} ${trip ? `trip-${trip}` : ""} ${panel ? "with-sight" : sight.on ? "with-shut" : ""} ${filming ? "filming" : flying ? "flying" : ""} ${slim ? "slim" : ""} ${spread ? "wide" : ""} ${alone ? "alone" : ""} ${card && !PHONE ? `carded ${size.w - card < 330 ? "narrow" : ""}` : ""}`} aria-label={tr("Your brain")} ref={box} hidden={!seen}>
+      <canvas ref={canvas} role="img" aria-label={tr("Your brain: {0} in {1}", count(brain.ids.length), count(folders.filter((f) => f.count).length, tr("project"), tr("projects")))} />
       <div className="ball-names" ref={labels} aria-hidden="true" />
       <div className="ball-names parts" ref={called} aria-hidden="true" />
       <div className="ball-names marks" ref={marks} aria-hidden="true" />
-      {broken && <p className="center soft">This window can't draw in 3D. The other views still work.</p>}
-      {lost && !broken && <div className="center soft stopped"><span>The picture stopped. The rest still works. <button className="line" onClick={again}>Draw it again</button></span></div>}
+      {broken && <p className="center soft">{tr("This window can't draw in 3D. The other views still work.")}</p>}
+      {lost && !broken && <div className="center soft stopped"><span>{tr("The picture stopped. The rest still works.")}{" "}<button className="line" onClick={again}>{tr("Draw it again")}</button></span></div>}
       {!empty && <Film />}
       {empty ? <Welcome /> : flying ? <Cockpit hear={air} scene={() => scene.current} /> : filming ? null : (
         <>
           {past ? <Past>{bursts && <Burst on explode={explode} />}</Past> : <Head back={!!close || !!small} step={step} burst={bursts ? burst.on : undefined} explode={explode}>{answer}</Head>}
-          {!brain.ids.length && <p className="center soft boxed"><span>No projects in this space yet. Choose them at the bottom of the menu.</span></p>}
+          {!brain.ids.length && <p className="center soft boxed"><span>{tr("No projects in this space yet. Choose them at the bottom of the menu.")}</span></p>}
           <div className="under" inert={panel || crowded}><Key onOver={onOver} cast={cast} fold={fold} /></div>
           {sight.on && <Panel told={told} onOver={setSome} cast={cast} shut={closed} flip={flip} />}
           <Machine />
@@ -333,15 +334,15 @@ function Welcome() {
   useEffect(() => { void detect(); }, []);
   return (
     <div className="welcome">
-      <h1>{notes ? "No dots yet" : "Nothing in here yet"}</h1>
-      <p>{notes > 0 && "What you wrote is under Notes. "}Every message and thought you bring in becomes a dot. Each project gets its own colour. It all stays on this {HERE}.</p>
-      {imp ? <p className="soft">Bringing in conversation {num(imp.done)} of {num(imp.total)}</p> : (
+      <h1>{notes ? tr("No dots yet") : tr("Nothing in here yet")}</h1>
+      <p>{tr("{0}Every message and thought you bring in becomes a dot. Each project gets its own colour. It all stays on this {1}.", notes > 0 && `${tr("What you wrote is under Notes.")} `, HERE)}</p>
+      {imp ? <p className="soft">{tr("Bringing in conversation {0} of {1}", num(imp.done), num(imp.total))}</p> : (
         <div className="row">
-          {PHONE && <button className="solid" onClick={() => { set({ pairing: "join" }); go({ screen: "connections" }); }}>Connect your computer</button>}
-          {!!found?.claudeCode && <button className="solid" onClick={() => api("setting", { key: "live:claude-code", value: "on" }).catch(fail)}>Bring in my {num(found.claudeCode)} Claude Code sessions</button>}
-          {vault && <button className={found?.claudeCode ? "line" : "solid"} onClick={() => importVault(vault.path)}>Import my Obsidian vault</button>}
-          <button className="line" onClick={() => go({ screen: "bring-in" })}>{found?.claudeCode ? "Other sources" : "Bring something in"}</button>
-          <button className="line" onClick={() => api("setting", { key: "sample", value: "on" }).catch(fail)}>Look around a sample</button>
+          {PHONE && <button className="solid" onClick={() => { set({ pairing: "join" }); go({ screen: "connections" }); }}>{tr("Connect your computer")}</button>}
+          {!!found?.claudeCode && <button className="solid" onClick={() => api("setting", { key: "live:claude-code", value: "on" }).catch(fail)}>{tr("Bring in my {0} Claude Code sessions", num(found.claudeCode))}</button>}
+          {vault && <button className={found?.claudeCode ? "line" : "solid"} onClick={() => importVault(vault.path)}>{tr("Import my Obsidian vault")}</button>}
+          <button className="line" onClick={() => go({ screen: "bring-in" })}>{found?.claudeCode ? tr("Other sources") : tr("Bring something in")}</button>
+          <button className="line" onClick={() => api("setting", { key: "sample", value: "on" }).catch(fail)}>{tr("Look around a sample")}</button>
         </div>
       )}
     </div>

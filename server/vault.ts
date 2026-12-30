@@ -5,6 +5,7 @@ import type { Speaker } from "../shared/types.ts";
 import { type Paper, NOTES, SKIP, decode, front, noteOf, pieces, related, tidyName, titleOf } from "./papers.ts";
 import { clean, type Store } from "./store.ts";
 import { guessTags } from "./words.ts";
+import { tr } from "../shared/lang.ts";
 
 /** Every file of these kinds. Places that could not be opened are written down in `blind`, and never stop the rest. */
 export function findFiles(dir: string, ext: string[], depth = 24, blind: string[] = []): string[] {
@@ -58,7 +59,7 @@ export function places(store: Store): Place[] {
 export function settleGone(store: Store, path: string, hide: boolean) {
   const all = seen.get(store)?.get(path)?.missing ?? [];
   store.tx(() => {
-    if (hide) store.change("You", `Hid ${all.length} ${all.length === 1 ? "note that is" : "notes that are"} no longer in ${basename(path)}`, () => all.forEach((p) => entriesOf(store, p).forEach((e) => store.setPrivate(e.id, true))));
+    if (hide) store.change("You", all.length === 1 ? tr("Hid {0} note that is no longer in {1}", 1, basename(path)) : tr("Hid {0} notes that are no longer in {1}", all.length, basename(path)), () => all.forEach((p) => entriesOf(store, p).forEach((e) => store.setPrivate(e.id, true))));
     for (const p of all) store.run("DELETE FROM cursors WHERE path = ?", p);
   });
   lookAgain(store, path);

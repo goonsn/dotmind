@@ -6,6 +6,7 @@ import { type Core, core, redo } from "./core.ts";
 import type { NextJob } from "../shared/types.ts";
 import type { Ask } from "./next.ts";
 import type { Store } from "./store.ts";
+import { type Lang, isLang, tr } from "../shared/lang.ts";
 
 type Tell = (type: string, data: unknown) => void;
 interface Device { id: string; name: string; secret: string; since: number; seen: number }
@@ -33,7 +34,7 @@ interface Options {
   state(): void;
   /** Which assistants this device can lend another. */
   about(): Promise<object>;
-  chat(text: string, engine: string, at: Core, tell: Tell, model?: string): Promise<void>;
+  chat(text: string, engine: string, at: Core, tell: Tell, model?: string, lang?: Lang): Promise<void>;
   stop(): void;
   /** Lets this computer's AI work on a connection for another device. */
   think?(a: Ask, found: (key: string) => void, steps: (at: Pick<NextJob, "reads" | "steps">) => void): { done: Promise<string>; stop(): void };
@@ -93,14 +94,14 @@ export class Host {
   /** Both screens show the same number, or somebody else is on the line. */
   async match(yes: boolean) {
     const t = this.trying;
-    if (!t?.secret || t.answer !== undefined) throw new Error("No device is waiting.");
+    if (!t?.secret || t.answer !== undefined) throw new Error(tr("No device is waiting."));
     t.answer = yes;
     if (yes) {
       this.live.delete(t.id);
       this.kept.devices = [...this.kept.devices.filter((p) => p.id !== t.id), { id: t.id, name: t.name, secret: t.secret, since: Date.now(), seen: 0 }];
       this.save();
       this.open = Date.now() + 20_000;
-    } else { this.open = 0; this.failed = "The numbers were different, so nothing was connected. Try again."; }
+    } else { this.open = 0; this.failed = tr("The numbers were different, so nothing was connected. Try again."); }
     clearTimeout(this.closing);
     this.closing = setTimeout(() => { this.open = 0; this.trying = null; this.rest(); this.o.state(); }, 20_000);
     unref(this.closing);
@@ -165,25 +166,25 @@ export class Host {
   /** Two strangers agree on a secret. The person compares the numbers on both screens. */
   private async greet(a: any): Promise<object> {
     if (a.step === 1) {
-      if (this.trying?.number) throw new Error("Another device is being connected.");
-      if (!/^[0-9a-f]{32}$/.test(a.id)) throw new Error("That is not a device.");
+      if (this.trying?.number) throw new Error(tr("Another device is being connected."));
+      if (!/^[0-9a-f]{32}$/.test(a.id)) throw new Error(tr("That is not a device."));
       const own = await half(), other = unhex(a.open);
-      this.trying = { sid: hex(random(12)), id: a.id, name: String(a.name || "A device").slice(0, 40), own, other };
+      this.trying = { sid: hex(random(12)), id: a.id, name: String(a.name || tr("A device")).slice(0, 40), own, other };
       return { sid: this.trying.sid, id: this.kept.id, name: this.o.name, open: hex(own.open), promise: await promise(own.open, other, own.nonce) };
     }
     const t = this.trying;
-    if (!t || a.sid !== t.sid) throw new Error("Start again on the other device.");
+    if (!t || a.sid !== t.sid) throw new Error(tr("Start again on the other device."));
     if (a.step === 2 && !t.number) {
       const nonce = unhex(a.nonce);
-      if (nonce.length !== 16) throw new Error("Start again on the other device.");
+      if (nonce.length !== 16) throw new Error(tr("Start again on the other device."));
       const m = await meet(t.own, t.other, t.own, { open: t.other, nonce });
-      if (this.trying !== t || t.number) throw new Error("Start again on the other device.");
+      if (this.trying !== t || t.number) throw new Error(tr("Start again on the other device."));
       t.number = m.number; t.secret = m.secret;
       this.o.state();
       return { nonce: hex(t.own.nonce) };
     }
     if (a.step === 3) return { answer: t.answer === undefined ? "wait" : t.answer ? "yes" : "no" };
-    throw new Error("Start again on the other device.");
+    throw new Error(tr("Start again on the other device."));
   }
 
   private waking = new Map<string, Promise<Live>>();
@@ -232,11 +233,11 @@ export class Host {
       return { blocks: out };
     }
     if (path === "chat") {
-      if (this.at) throw new Error("Still answering the last message.");
+      if (this.at) throw new Error(tr("Still answering the last message."));
       live.chatting = true; this.at = live; live.events = [];
       live.seat.look(a.view, a.selected);
       const after = live.count, end = () => { live.chatting = false; this.at = null; };
-      this.o.chat(String(a.text), String(a.engine ?? "none"), live.seat, (t, d) => this.push(live, t, d), a.model)
+      this.o.chat(String(a.text), String(a.engine ?? "none"), live.seat, (t, d) => this.push(live, t, d), a.model, isLang(a.lang) ? a.lang : undefined)
         .catch((e) => { this.push(live, "chat", { id: 0, error: e.message }); this.push(live, "chat", { id: 0, done: true }); }).finally(end);
       return { after };
     }
@@ -253,7 +254,7 @@ export class Host {
     if (path === "chat/stop") { if (this.at === live) this.o.stop(); return {}; }
     if (path === "chat/new") { this.o.forget(live.seat); return {}; }
     if (path === "next") {
-      if (!this.o.think) throw new Error("A phone has no AI to lend.");
+      if (!this.o.think) throw new Error(tr("A phone has no AI to lend."));
       live.job?.stop();
       const job: Job = { id: ++live.count, key: "", n: 0, over: false, waiting: null, stop: () => {} }, tell = () => job.waiting?.();
       live.job = job;
@@ -264,7 +265,7 @@ export class Host {
     }
     if (path === "next/poll") {
       const { job } = live;
-      if (!job || job.id !== a.id) return { over: true, key: "", error: "That was stopped." };
+      if (!job || job.id !== a.id) return { over: true, key: "", error: tr("That was stopped.") };
       if (!job.over && job.key === a.key && (a.n === undefined || a.n === job.n)) await new Promise<void>((ok) => { const late = setTimeout(ok, 15_000); job.waiting = () => { clearTimeout(late); ok(); }; gone(job.waiting); });
       return { over: job.over, key: job.key, error: job.error, n: job.n, at: job.at };
     }
@@ -335,7 +336,7 @@ export class Host {
         const error = (e as Error).message;
         // Whole rows are never given up on. They wait on the other device until they fit.
         // Neither is any change while the trouble is this computer's disk and not the change. A message can hold a note's title, so only its start tells.
-        if (op.path === "rows" || /^(?:your disk is full|database or disk is full|database is (?:locked|busy)|disk I\/O|attempt to write a readonly database)/i.test(error)) { out.push({ seq: op.seq, made: [], error, stop: true }); break; }
+        if (op.path === "rows" || (e as { full?: boolean }).full || /^(?:your disk is full|database or disk is full|database is (?:locked|busy)|disk I\/O|attempt to write a readonly database)/i.test(error)) { out.push({ seq: op.seq, made: [], error, stop: true }); break; }
         keep({ seq: op.seq, made: [], error })();
       }
     }
@@ -345,6 +346,6 @@ export class Host {
 }
 
 const sum = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 16);
-const why = (e: unknown) => `This device could not listen on the network. ${(e as Error).message}`;
+const why = (e: unknown) => tr("This device could not listen on the network. {0}", (e as Error).message);
 /** A waiting timer doesn't keep the program open. */
 const unref = (t: unknown) => (t as { unref?(): void }).unref?.();

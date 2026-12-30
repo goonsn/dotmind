@@ -1,6 +1,7 @@
 import { inMemory, listZip } from "./zip.ts";
 import { words as plainWords } from "./takeout.ts";
 import { TAGS, terms } from "./words.ts";
+import { tr } from "../shared/lang.ts";
 
 /** Which letters old files were written in, by the language of the computer. */
 const OLD: [RegExp, string][] = [
@@ -69,9 +70,9 @@ export function noteOf(name: string, text: string, at: number): Paper {
 export type Read = Paper & { /** Tells the notes of one file apart. */ part?: string };
 const inside = (xml: string, tag: string) => new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)</${tag}>`).exec(xml)?.[1] ?? "";
 function word(b: Uint8Array): { body: string; at?: number } {
-  const files = listZip(inMemory(b)), of = (n: string) => { const f = files.find((x) => x.name === n); if (f && f.size > 100e6) throw new Error("is larger than Mindspeck can read. Save it as .txt and try again."); return f ? new TextDecoder().decode(f.open()) : ""; };
+  const files = listZip(inMemory(b)), of = (n: string) => { const f = files.find((x) => x.name === n); if (f && f.size > 100e6) throw new Error(tr("is larger than Mindspeck can read. Save it as .txt and try again.")); return f ? new TextDecoder().decode(f.open()) : ""; };
   const xml = of("word/document.xml");
-  if (!xml) throw new Error("has no text in it that Mindspeck can read.");
+  if (!xml) throw new Error(tr("has no text in it that Mindspeck can read."));
   // Text boxes are in there twice, once for older versions of Word.
   const body = xml.replace(/\r?\n/g, "").replace(/<mc:Fallback>[\s\S]*?<\/mc:Fallback>/g, "").replace(/<w:(?:instrText|delText)[^>]*>[\s\S]*?<\/w:(?:instrText|delText)>/g, "")
     // Every cell holds paragraphs of its own. A row becomes one.
