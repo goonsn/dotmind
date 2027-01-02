@@ -7,7 +7,7 @@ const srv = { record: "mine", refuse: "" }, posts: string[] = [];
 let line: any;
 g.window = g; g.innerWidth = 1400; g.document = anything(); g.location = { hash: "", reload() {} };
 g.addEventListener = () => {}; g.matchMedia = () => ({ matches: false, addEventListener() {} });
-Object.defineProperty(g, "localStorage", { configurable: true, value: Object.create({ getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => kept.set(k, v), removeItem: (k: string) => kept.delete(k), key: () => null, length: 0 }) });
+for (const s of ["localStorage", "sessionStorage"]) Object.defineProperty(g, s, { configurable: true, value: Object.create({ getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => kept.set(k, v), removeItem: (k: string) => kept.delete(k), key: () => null, length: 0 }) });
 g.EventSource = class { h: Record<string, ((e: { data: string }) => void)[]> = {}; constructor() { line = this; } addEventListener(t: string, f: () => void) { (this.h[t] ??= []).push(f); } close() {} };
 g.fetch = async (u: string, o?: { body?: string }) => {
   const p = u.replace("/api/", ""); if (o?.body) posts.push(p);

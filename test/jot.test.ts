@@ -12,7 +12,7 @@ class Box {
   loads = 0; shown = false; heard: boolean[] = []; loading = false; private on_: ((there: boolean) => void) | null = null;
   webContents = { send: (what: string, there: boolean) => { if (what === "jot") this.on_?.(there); }, isLoadingMainFrame: () => this.loading, setWindowOpenHandler() {}, on() { return this; }, setZoomFactor() {} };
   constructor() { made.push(this); }
-  setBounds() {} setBackgroundColor() {} focus() {} destroy() {} on() { return this; }
+  setBounds() {} setBackgroundColor() {} setVisibleOnAllWorkspaces() {} focus() {} destroy() {} on() { return this; }
   show() { this.shown = true; } hide() { this.shown = false; }
   async loadURL() { this.loads++; this.loading = true; this.on_ = null; await null; this.loading = false; if (answers) this.page(); }
   page() {

@@ -279,7 +279,7 @@ test("the whole program on a computer: a key goes in, answers, holds its limit, 
     await new Promise((r) => (child.exitCode === null && child.signalCode === null ? child.on("exit", r) : r(0)));
     await services.close();
   }
-  const files = (dir: string): string[] => readdirSync(dir).flatMap((n) => (statSync(join(dir, n)).isDirectory() ? files(join(dir, n)) : [join(dir, n)]));
+  const files = (dir: string): string[] => readdirSync(dir).flatMap((n) => (statSync(join(dir, n)).isDirectory() ? files(join(dir, n)) : statSync(join(dir, n)).isFile() ? [join(dir, n)] : []));
   for (const f of files(home)) assert.ok(!readFileSync(f).includes(KEY.claude), f);
   rmSync(home, { recursive: true, force: true });
 });
