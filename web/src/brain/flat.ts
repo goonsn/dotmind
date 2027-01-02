@@ -1,12 +1,12 @@
 import type { Board, Group, Ink } from "./arrange.ts";
-import type { BrainData } from "../../../shared/types.ts";
+import type { BrainData, Dim } from "../../../shared/types.ts";
 import type { Sight } from "../../../shared/sight.ts";
 import { type Facts, dayOf, lasted, lately, some, today } from "./facts.ts";
 import { place, tr } from "../../../shared/lang.ts";
 
 /** What the drawings below work with. It is all made in `arrange`. */
 export interface Desk {
-  b: Board; d: BrainData; s: Sight; all: number[]; A: Group[]; B: Group[]; inB: Int32Array;
+  b: Board; d: BrainData; s: Sight; all: number[]; A: Group[]; B: Group[]; /** What B is split by. */ then: Dim | null; inB: Int32Array;
   W: number; H: number; px: number; L: number; T: number; tight: boolean;
   /** How many stretches of time are drawn as one. */ per: number;
   /** Today, and what the graph says. */
@@ -25,8 +25,8 @@ const most = (l: Group[]) => l.reduce((m, g) => (g.ids.length > m.ids.length ? g
 export const noWeek = (label: string) => label.replace(tr("Week of {0}", ""), "");
 const short = (t: string) => noWeek(t).replace(/ (?:de )?\d{4}$/, "");
 const inkOf = (g: Group): Ink => g.color ?? "ink";
-/** What stands for several, or for none, never counts as one of them. */
-export const real = (g: Group) => g.key !== "rest" && g.key !== "0" && g.key !== "none";
+/** What stands for several, or for none, never counts as one of them. Only among projects is 0 none: the first source is 0 as well, and so are you and Monday. */
+export const real = (g: Group, dim: Dim | null) => g.key !== "rest" && g.key !== "none" && (dim !== "folder" || g.key !== "0");
 const clockTime = (h: number) => `${String(h).padStart(2, "0")}:00`;
 
 /** Moves heights, highest first, just far enough apart to be read. */
@@ -42,7 +42,7 @@ export const BOTH = new Set(["ribbon", "flow", "chord", "balance", "transitions"
 type Spot = [number, number, number];
 /** The graphs that are drawn in their own way on paper. Every dot in them is an entry. False when the solid drawing only needs flattening. */
 export function flat(k: Desk): boolean {
-  const { b, d, s, all, A, B, inB, W, H, px, L, T, tight, now, F, sources, cross, name, longest, byB, feet, flowing, clock } = k, total = all.length;
+  const { b, d, s, all, A, B, then, inB, W, H, px, L, T, tight, now, F, sources, cross, name, longest, byB, feet, flowing, clock } = k, total = all.length;
   /** A rim that is a thin line on paper and a stroke of grain on a solid. */
   const rim = (f: (t: number) => Spot, steps: number, s: number, ink: Ink, thick = b.thick) => (b.flat ? b.trail(f, steps, s, ink) : b.strand(f, steps, s, "ink", thick));
   switch (s.kind) {
@@ -92,14 +92,14 @@ export function flat(k: Desk): boolean {
         const at = spread(st[i].map((o) => o.top - o.t / 2), 25 * px, -H / 2 + 6 * px, T - head - 6 * px);
         l.forEach((g, j) => { if (!g.ids.length) return; const o = st[i][j], x = i ? x1 - node : x0, ink = i ? inkOf(g) : "ink"; b.frame(x, o.top - o.t, node, o.t, 0.85, ink); b.label(name(g), i ? x1 + 8 * px : x0 - 8 * px, at[j], i ? 1 : -1, { rank: 100 + g.ids.length, ids: g.ids, ink }); });
       });
-      b.label("from", x0 - 8 * px, T, -1, { up: -1, kind: "soft", rank: 1e9 }); b.label("to", x1 + 8 * px, T, 1, { up: -1, kind: "soft", rank: 1e9 });
+      b.label(tr("from¦where a stream comes from"), x0 - 8 * px, T, -1, { up: -1, kind: "soft", rank: 1e9 }); b.label(tr("to¦where a stream goes"), x1 + 8 * px, T, 1, { up: -1, kind: "soft", rank: 1e9 });
       return true;
     }
     case "chord": {
       const days = new Map<number, Map<number, number[]>>();
       for (const i of all) { const q = dayOf(d.ts[i]); let m = days.get(q); if (!m) days.set(q, (m = new Map())); const l = m.get(inB[i]); if (l) l.push(i); else m.set(inB[i], [i]); }
       const n = B.length, both = B.map(() => B.map(() => 0)), on = new Map<string, [number[], number[]]>();
-      for (const m of days.values()) { const l = [...m.keys()].filter((i) => real(B[i])).sort((p, q) => p - q); l.forEach((p, i) => l.slice(i + 1).forEach((q) => { both[p][q]++; both[q][p]++; const key = `${p}:${q}`; let o = on.get(key); if (!o) on.set(key, (o = [[], []])); o[0].push(...m.get(p)!); o[1].push(...m.get(q)!); })); }
+      for (const m of days.values()) { const l = [...m.keys()].filter((i) => real(B[i], then)).sort((p, q) => p - q); l.forEach((p, i) => l.slice(i + 1).forEach((q) => { both[p][q]++; both[q][p]++; const key = `${p}:${q}`; let o = on.get(key); if (!o) on.set(key, (o = [[], []])); o[0].push(...m.get(p)!); o[1].push(...m.get(q)!); })); }
       // Only the pairs that go together the most, so every band can be followed. The rest would be a net.
       const size = (x: { p: number; q: number }) => B[x.p].ids.length + B[x.q].ids.length, hits = (x: { p: number; q: number }) => !!F.pair && F.pair.includes(B[x.p].key) && F.pair.includes(B[x.q].key);
       const pairs = both.flatMap((r, p) => r.map((v, q) => ({ v, p, q }))).filter((x) => x.v && x.p < x.q).sort((x, y) => +hits(y) - +hits(x) || y.v - x.v || size(y) - size(x)).slice(0, tight ? 8 : 10), top = pairs[0]?.v ?? 1;
@@ -220,7 +220,7 @@ export function flat(k: Desk): boolean {
         if (l * full > 46 * px) { const i = Math.floor((from * full) / (w + bow)), m = at(from + 1e-4, 0), way = i % 2 ? -1 : 1; if (from * full - i * (w + bow) < w) b.label(short(g.label) + (s.counts ? `, ${num(g.ids.length)}` : ""), m[0], y0 - i * pitch + half + 3 * px, way as 1 | -1, { up: 1, kind: "soft", rank: g.ids.length, ids: g.ids }); }
       });
       b.seg(at(1, -1), at(1, 1), 0.75);
-      B.map((g, i) => ({ g, ...piece[i] })).filter((x) => real(x.g) && x.n * (full / total) > 24 * px).sort((x, y) => y.n - x.n).slice(0, 12).forEach(({ g, n, q }) => { const m = at(q, 0); b.label(name(g), m[0], m[1], 0, { kind: "box", rank: 1e6 + n, ids: g.ids, ink: inkOf(g) }); });
+      B.map((g, i) => ({ g, ...piece[i] })).filter((x) => real(x.g, then) && x.n * (full / total) > 24 * px).sort((x, y) => y.n - x.n).slice(0, 12).forEach(({ g, n, q }) => { const m = at(q, 0); b.label(name(g), m[0], m[1], 0, { kind: "box", rank: 1e6 + n, ids: g.ids, ink: inkOf(g) }); });
       return true;
     }
     case "wheel": {
@@ -234,7 +234,7 @@ export function flat(k: Desk): boolean {
         const x = Math.sin(m), up = Math.abs(x) < 0.15, r = Math.sqrt(q) + 9 * px; b.label(short(g.label) + (s.counts ? `, ${num(g.ids.length)}` : ""), x * r, Math.cos(m) * r, up ? 0 : x > 0 ? 1 : -1, { up: up ? (Math.cos(m) > 0 ? 1 : -1) : 0, kind: g.ids.length === max ? "" : "soft", rank: g.ids.length, ids: g.ids });
       });
       // Every project is named once, on its largest piece.
-      B.filter(real).slice(0, 8).forEach((o) => { const j = B.indexOf(o), i = c.reduce((m, r, x) => (r[j].length > c[m][j].length ? x : m), 0), before = sum(c[i].slice(0, j).map((x) => x.length)), q = P(Math.sqrt(r0 * r0 + ((before + c[i][j].length / 2) / max) * full), (i + 0.5) * part); b.label(name(o), q[0], q[1], 0, { kind: "box", rank: 1000 + o.ids.length, ids: o.ids, ink: inkOf(o) }); });
+      B.filter((g) => real(g, then)).slice(0, 8).forEach((o) => { const j = B.indexOf(o), i = c.reduce((m, r, x) => (r[j].length > c[m][j].length ? x : m), 0), before = sum(c[i].slice(0, j).map((x) => x.length)), q = P(Math.sqrt(r0 * r0 + ((before + c[i][j].length / 2) / max) * full), (i + 0.5) * part); b.label(name(o), q[0], q[1], 0, { kind: "box", rank: 1000 + o.ids.length, ids: o.ids, ink: inkOf(o) }); });
       return true;
     }
     case "returns": {
@@ -270,7 +270,7 @@ export function flat(k: Desk): boolean {
         b.room(w * h, g.ids.length); for (const i of g.ids) { const t = h * (0.3 + 0.7 * Math.sqrt(n[at(i)] / most)); b.put(i, X(d.ts[i]) + (b.rnd() - 0.5) * (w / bins), y + (b.rnd() * 2 - 1) * t); }
         b.line(a, y, e, y, 0.6, ink); b.line(a, y - h, a, y + h, 0.85, ink); if (!live(g)) b.line(e, y - h, e, y + h, 0.85, ink);
         b.label(name(g), x0 - 10 * px, y, -1, { rank: 100 + g.ids.length, ids: g.ids, ink, row: g.key });
-        if (!tight && real(g)) b.label(`${lasted(span(g))}${live(g) ? tr(", still going") : ""}`, x0 + w + 10 * px, y, 1, { kind: "soft", rank: 90, ids: g.ids, row: g.key });
+        if (!tight && real(g, then)) b.label(`${lasted(span(g))}${live(g) ? tr(", still going") : ""}`, x0 + w + 10 * px, y, 1, { kind: "soft", rank: 90, ids: g.ids, row: g.key });
       });
       return true;
     }

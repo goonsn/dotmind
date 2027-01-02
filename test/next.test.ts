@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type Change, type Mind, apply, find, nexts, research, think } from "../server/next.ts";
+import { core } from "../server/core.ts";
 import { fillSample } from "../server/sample.ts";
 import { Store } from "../server/store.ts";
 
@@ -131,4 +132,17 @@ test("looking something up sends the question and no entries, and keeps only rea
   await think(s, { doing: "tell", key }, m, doing(s), () => {});
   assert.ok((await nexts(s)).asked[0].next.some((n) => n.found));
   await assert.rejects(research(s, key, "Who shared in the profit?", { ...m, web: false }), /needs Claude or Gemini/);
+});
+
+test("what an AI finds while the window shows the sample is kept in the record it looked through", async () => {
+  const { s } = filled(), sample = new Store(":memory:"), sent: any[] = [], handed: string[] = [];
+  let shown = s, tell!: (c: Change) => void, done!: (key: string) => void;
+  const at = core({ store: () => shown, mine: s, send: (type, data) => sent.push([type, data]), keep: (path, _body, run) => { handed.push(path); return run(); }, think: (_a, o) => { tell = o.change; return { done: new Promise((ok) => { done = ok; }), stop: () => {} }; } });
+  await at.routes["POST /api/next/think"]({ doing: "search" });
+  shown = sample; sent.length = 0;
+  const link = await find(s, { a: { name: "Slavery", words: [] }, b: { name: "AI", words: [] } });
+  tell({ do: "put", link }); done(link.key); await new Promise((r) => setTimeout(r));
+  assert.deepEqual([(await nexts(s)).found.length + (await nexts(s)).asked.length, (await nexts(sample)).found.length, handed], [1, 0, ["next"]]);
+  // The window hears that it is over, and nothing of what was found in the other record.
+  assert.deepEqual(sent, [["next", { job: null }]]);
 });

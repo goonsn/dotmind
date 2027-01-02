@@ -1,8 +1,13 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { speak, tr } from "../shared/lang.ts";
+import { buildTable } from "../shared/table.ts";
 import { KINDS, SIGHT, type KindName, type Sight } from "../shared/sight.ts";
 import { Store } from "../server/store.ts";
-import { arrange, textWidth } from "../web/src/brain/arrange.ts";
+import { HEART, PARTS } from "../web/src/brain/anatomy.ts";
+import { arrange, textWidth, valuesOf } from "../web/src/brain/arrange.ts";
 
 const DAY = 864e5, NOW = new Date(2026, 5, 15, 12).getTime(), ALL = Object.keys(KINDS) as KindName[];
 const px = (2 * 4.65 * Math.tan((27 * Math.PI) / 360)) / 900, room = { w: 1000 * px, h: 780 * px, px, grit: px }, small = { ...room, w: 390 * px };
@@ -122,4 +127,57 @@ test("the rows of a solid grid stand far enough apart to be read", () => {
   const a = say(record(), "grid", { flat: false }, NOW, { ...room, w: 478 * px, h: 760 * px }), [yaw, pitch] = a.face;
   const y = a.labels.filter((l) => l.row).map((l) => { const w = -l.x * Math.sin(yaw) + l.z * Math.cos(yaw); return ((l.y * Math.cos(pitch) - w * Math.sin(pitch)) * 5.1) / (5.1 - l.y * Math.sin(pitch) - w * Math.cos(pitch)) / px; }).sort((p, q) => p - q);
   assert.ok(y.length > 10 && a.lean! > 0); y.slice(1).forEach((v, k) => assert.ok(v - y[k] > 20, `${v - y[k]}`));
+});
+
+/** A small record, and the same room for every graph of it. */
+function little(fill: (s: Store, boat: number, garden: number) => void) {
+  const s = new Store(":memory:"), px = (2 * 4.65 * Math.tan((27 * Math.PI) / 360)) / 900;
+  fill(s, s.makeFolder("Boat"), s.makeFolder("Garden"));
+  const d = s.brain(), fo = s.folders();
+  return { d, fo, draw: (o: Partial<Sight>) => arrange(d, fo, { ...SIGHT, on: true, mix: 1, flat: true, counts: true, ...o } as Sight, null, { w: 1000 * px, h: 780 * px, px, grit: px }, Math.max(...d.ts)) };
+}
+
+test("the first source, you and Monday count like all the others", () => {
+  const { d, draw } = little((s, boat, garden) => { for (let i = 0; i < 90; i++) s.add({ source: i % 3 ? "chatgpt" : "claude", sourceId: `e${i}`, speaker: i % 3 ? "me" : "ai", ts: Date.UTC(2026, 3, 1, 9) + i * 86_400_000, folderId: i % 2 ? boat : garden, text: `Entry ${i}` }); });
+  for (const kind of ["ranks", "chord"] as const) for (const then of ["source", "speaker", "weekday"] as const) for (const flat of [true, false]) {
+    const names = draw({ kind, then, flat }).labels.filter((l) => l.ids && l.kind !== "soft").length, want = then === "weekday" ? 7 : 2;
+    assert.ok(names >= want, `${kind} by ${then}: ${names} of ${want}`);
+  }
+  assert.equal(d.sources.length, 2);
+});
+
+test("an entry with two tags is counted under both", () => {
+  const { d, fo, draw } = little((s, boat) => { for (let i = 0; i < 20; i++) s.add({ source: "written", sourceId: `e${i}`, speaker: "me", ts: Date.UTC(2026, 3, 1, 9) + i * 86_400_000, folderId: boat, text: `Entry ${i}` }); });
+  d.tags = d.tags.map((_, i) => (i < 12 ? 3 : i < 15 ? 1 : 0));
+  const [one, two] = d.tagNames, table = buildTable(d, fo, "tag", "folder"), has = (l: string[], name: string, n: number) => assert.ok(l.some((t) => t.toLowerCase().startsWith(name.toLowerCase()) && t.endsWith(`, ${n}`)), `${name} ${n}: ${l.join(" | ")}`);
+  assert.deepEqual(table.rows.map((_, i) => table.cells[i].flat().length).sort((a, b) => b - a).slice(0, 3), [15, 12]);
+  for (const kind of ["bars", "lanes", "lifelines", "grid", "horizon", "ranks"] as const) { const l = draw({ kind, ...(kind === "grid" ? { first: "tag" } : { then: "tag" }) }).labels.filter((x) => x.kind !== "soft").map((x) => x.text); has(l, one, 15); has(l, two, 12); }
+  assert.deepEqual(valuesOf(d, fo, d.ids.map((_, i) => i), "tag").map((v) => v.n).sort((a, b) => b - a), [15, 12, 5]);
+  // Where everything is shared out, every entry still has one place.
+  const a = draw({ kind: "flow", then: "tag" }); assert.equal(a.on.reduce((x, y) => x + y, 0), 20);
+});
+
+test("a week begins on Monday also where the clock changes at midnight", () => {
+  const code = `import { weekStart } from "./shared/table.ts"; let bad = 0; for (let i = 0; i < 800; i++) for (const h of [0, 1, 9, 23]) { const t = new Date(2026, 0, 1 + i, h).getTime(), w = new Date(weekStart(t)); if (w.getDay() !== 1 || weekStart(w.getTime()) !== w.getTime() || weekStart(new Date(w.getFullYear(), w.getMonth(), w.getDate() + 6, 23).getTime()) !== w.getTime()) bad++; } console.log(bad);`;
+  for (const TZ of ["America/Santiago", "Africa/Cairo", "Asia/Beirut", "Europe/Berlin", "Asia/Taipei"]) assert.equal(execFileSync(process.execPath, ["--input-type=module-typescript", "-e", code], { cwd: new URL("..", import.meta.url), env: { ...process.env, TZ }, encoding: "utf8" }).trim(), "0", TZ);
+});
+
+test("graphs, and the parts of the body, speak the language that was picked", () => {
+  const { draw } = little((s, boat, garden) => { for (let i = 0; i < 60; i++) s.add({ source: i % 3 ? "chatgpt" : "claude", sourceId: `e${i}`, speaker: "me", ts: Date.UTC(2026, 3, 1, 9) + i * 86_400_000, folderId: i % 4 ? boat : garden, text: `Entry ${i}` }); });
+  speak("de", JSON.parse(readFileSync(new URL("../web/public/words/de.json", import.meta.url), "utf8")));
+  try {
+    const said = (["flow", "forgotten", "bars"] as const).flatMap((kind) => draw({ kind, then: kind === "bars" ? "weekday" : "" }).labels.map((l) => l.text));
+    for (const t of ["von", "nach", "heute"]) assert.ok(said.includes(t), t);
+    for (const t of ["from", "to", "today", "half"]) assert.ok(!said.includes(t), t);
+    for (const p of PARTS) assert.notEqual(tr(p.name), undefined);
+    assert.equal(tr(PARTS[HEART].name), "Herz"); assert.equal(PARTS[HEART].name, "Heart");
+  } finally { speak("en", {}); }
+});
+
+test("a stream of hundreds of bands over many years is there in a moment", () => {
+  const { draw } = little((s, boat, garden) => { for (let i = 0; i < 300; i++) s.add({ source: "written", sourceId: `e${i}`, speaker: "me", ts: NOW - i * 20 * DAY, folderId: i % 2 ? boat : garden, text: `Entry ${i}` }); });
+  const t = performance.now(), a = draw({ kind: "stream", then: "day", flat: false });
+  assert.equal(a.on.reduce((x, y) => x + y, 0), 300); assert.ok([...a.pos].every(Number.isFinite));
+  // It took over twenty seconds. The limit is wide, for a busy computer.
+  assert.ok(performance.now() - t < 9000);
 });

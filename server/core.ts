@@ -3,14 +3,15 @@ import { guessGroups, GROUPS, type GroupMap } from "../shared/groups.ts";
 import { cleanLook, parseLook } from "../shared/look.ts";
 import { cleanSight, parseSight } from "../shared/sight.ts";
 import { merge } from "../shared/diff.ts";
-import type { Check, Checks, NextJob, NoteLine, View } from "../shared/types.ts";
-import { ACTION, type Ctx, draft, type Result, SAVING } from "./actions.ts";
+import type { Check, Checks, NextAt, NextJob, NoteLine, View } from "../shared/types.ts";
+import { ACTION, type Action, type Ctx, draft, type Result, SAVING } from "./actions.ts";
 import { alike } from "./alike.ts";
 import { type Topic, topics } from "./topics.ts";
 import { fromBase64 } from "../shared/channel.ts";
 import { lastImports, noteLinks, takeFile, takeOut } from "./importers.ts";
 import { finding, mentions } from "./finding.ts";
 import { type Ask, type Change, apply, closest, find, nexts, pairOf, related } from "./next.ts";
+import { choose, marksOf, swings } from "./swings.ts";
 import { type Reply, act, understand } from "./intent.ts";
 import { pickup } from "./pickup.ts";
 import { type Today, today } from "./today.ts";
@@ -36,7 +37,7 @@ export interface Options {
   /** Runs a change. A device that follows another also writes it down here, to hand it over later. */
   keep?<T>(path: string, body: unknown, run: () => T): T;
   /** Lets an AI work on a connection. Without this only the finding itself works. */
-  think?(a: Ask, at: { store: Store; change(c: Change): void; found(key: string): void; steps(at: Pick<NextJob, "reads" | "steps">): void }): { done: Promise<string>; stop(): void };
+  think?(a: Ask, at: { store: Store; change(c: Change): void; found(key: string): void; steps(at: NextAt): void }): { done: Promise<string>; stop(): void };
   /** Keeps checked notes until the person looked at them, also when the window closes in between. */
   holds?: boolean;
 }
@@ -44,6 +45,19 @@ export interface Options {
 const HOME_VIEW: View = { screen: "brain", filter: {} };
 const short = (e: any) => ({ ...e, text: e.text.length > 600 ? `${e.text.slice(0, 600)}…` : e.text });
 export const idList = (v: unknown) => (Array.isArray(v) ? v : String(v ?? "").split(",")).map(Number).filter((n) => Number.isInteger(n) && n > 0).slice(0, 500);
+
+/** What an AI hands over, in the kinds the tool asks for: a year may come as a number, and nothing as null. */
+function fitted(action: Action, args: any): any {
+  if (!args || typeof args !== "object" || Array.isArray(args)) return {};
+  return Object.fromEntries(Object.entries(args).filter(([, v]) => v !== null).map(([k, v]) => {
+    const want = (action.props[k] as { type?: string } | undefined)?.type;
+    if (want === "string" && typeof v === "object" && !(Array.isArray(v) && v.every((x) => typeof x === "string"))) throw new Error(`${action.name} takes "${k}" as plain text.`);
+    if (want === "string") return [k, String(v)];
+    if (want !== "number" || typeof v === "number") return [k, v];
+    if (typeof v !== "string" || !v.trim() || !Number.isFinite(Number(v))) throw new Error(`${action.name} takes "${k}" as a number.`);
+    return [k, Number(v)];
+  }));
+}
 
 export function core(o: Options) {
   const { store, mine, send } = o;
@@ -105,7 +119,7 @@ export function core(o: Options) {
   const home = (by = "You") => send("change", { by, summary: tr("Saved in your own record"), own: true });
   /** Words written beside the sample, on their way to the person's own record: what only the sample has is left behind. */
   function taken(a: any) {
-    const has = new Set(mine.notes().map((n) => n.title.toLowerCase())), folder = a.folder && mine.findFolder(String(a.folder))?.name;
+    const has = new Set(mine.notes().map((n) => n.title.toLowerCase())), folder = a.folder && mine.findFolder(String(a.folder), true)?.name;
     return {
       ...a, folder, folderId: undefined,
       ...(a.lines && { lines: a.lines.map((l: any) => ({ ...l, cites: [], text: String(l.text).replace(/\[\[([^\]]+)\]\]/g, (m, t) => (has.has(t.trim().toLowerCase()) ? m : t)) })) }),
@@ -116,6 +130,7 @@ export function core(o: Options) {
   function perform(name: string, args: any, actor: string, asked = false, sure = false, stay = false): Result {
     const action = ACTION.get(name);
     if (!action) throw new Error(`There is no tool called ${name}.`);
+    if (actor !== "You") args = fitted(action, args);
     for (const key of action.required ?? []) if (args?.[key] === undefined || args[key] === "") throw new Error(`${name} needs "${key}".`);
     // What is new and not the sample's belongs in the real record, even while the window shows the sample.
     const quiet = actor === "You" && !!args?.quiet, fresh = name === "remember" || name === SAVING || (name === "write_note" && !store().notes().some((n) => same(n.title, args.title)));
@@ -170,7 +185,7 @@ export function core(o: Options) {
     // What is looked up for the answer afterwards leaves the table open.
     if (r.view && !stay && !(asked && table && tabled && name !== "table" && r.view.screen === "brain")) {
       const before = view;
-      view = { ...view, ...r.view, entry: r.view.entry ?? (("entry" in r.view) ? undefined : view.entry), pickup: r.view.screen || r.view.filter ? r.view.pickup : view?.pickup };
+      view = { ...view, ...r.view, entry: r.view.entry ?? (("entry" in r.view) ? undefined : view.entry), pickup: r.view.screen || r.view.filter ? r.view.pickup : view?.pickup, part: r.view.screen ? r.view.part : view?.part };
       if ("entry" in r.view) selected = r.view.entry;
       send("view", { view, before, by: actor, chip: r.chip, asked, wrote: action.kind === "write" });
     }
@@ -283,11 +298,11 @@ export function core(o: Options) {
 
   let job: NextJob | null = null, stopJob = () => {};
   function link(s: Store, c: Change) {
-    // The window went to the sample, or came back from it, while an AI was at work.
+    keep("next", c, () => apply(s, c), s);
+    // The window went to the sample, or came back from it, while an AI was at work: it shows what was found once the other record is open again.
     if (s !== store()) return;
-    keep("next", c, () => apply(s, c));
     // That one was seen changes nothing else in the window, which asks for the list itself.
-    if (c.do !== "saw") changed();
+    if (c.do !== "saw" && !(c.do === "swing" && c.swing.do === "saw")) changed();
   }
   function begins(a: Ask) {
     if (!o.think) throw new Error(tr("There is no AI here to ask."));
@@ -300,17 +315,24 @@ export function core(o: Options) {
     stopJob = () => { stopped = true; run.stop(); ends({}); };
     send("next", { job });
     // Stopped, it was over at once, and another one may be at work by now.
-    run.done.then((key) => { if (!stopped) ends({ key }); }, (e) => { if (!stopped) ends({ error: (e as Error).message, signedOut: (e as { signedOut?: boolean }).signedOut ? (e as { who?: string }).who ?? "claude" : undefined }); });
+    run.done.then((key) => { if (!stopped) ends(s === store() ? { key } : {}); }, (e) => { if (!stopped) ends({ error: (e as Error).message, signedOut: (e as { signedOut?: boolean }).signedOut ? (e as { who?: string }).who ?? "claude" : undefined, limit: (e as { limit?: string }).limit }); });
   }
 
   /** A number of the one record means something else in the other. */
   const here = (record?: string) => { if (record && record !== (store() === mine ? "mine" : "sample")) throw new Error(tr("That belongs to the other record.")); };
 
   const routes: Record<string, Route> = {
-    "GET /api/next": async () => ({ ...(await nexts(store())), job }),
+    "GET /api/next": async () => ({ ...(await nexts(store())), swings: swings(store()), job }),
     "POST /api/next/find": async (a) => { const s = store(), k = await find(s, a); link(s, { do: "put", link: k }); return { key: k.key }; },
     "POST /api/next/drop": (a) => { link(store(), { do: "hide", key: String(a.key) }); return {}; },
     "POST /api/next/seen": (a) => { link(store(), { do: "saw", key: String(a.key) }); return {}; },
+    // A change of mind: that you saw it, and which of the two still counts.
+    "POST /api/next/swing": (a) => {
+      const key = String(a.key), pick = (["first", "newer", "both", "no", ""] as const).find((p) => p === a.pick);
+      const swing = a.seen ? { do: "saw" as const, key } : pick === undefined ? null : choose(store(), key, pick);
+      if (!swing) throw new Error(tr("That one is gone. Look again."));
+      link(store(), { do: "swing", swing }); return {};
+    },
     "POST /api/next/think": async (a) => { begins({ ...a, ...(a.key && { pair: await pairOf(store(), a.key) }) }); return {}; },
     "POST /api/next/stop": () => { stopJob(); return {}; },
     "GET /api/brain": () => store().brain(),
@@ -319,7 +341,7 @@ export function core(o: Options) {
       if (!e) throw new Error(tr("That entry is gone."));
       const thread = e.threadId ? store().threadEntries(e.threadId) : [];
       const at = thread.findIndex((t) => t.id === e.id);
-      return { entry: e, history: store().history(e.id), thread: thread.slice(Math.max(0, at - 6), at + 8), threadSize: thread.length, near: await near(e.id) };
+      return { entry: e, history: store().history(e.id), thread: thread.slice(Math.max(0, at - 6), at + 8), threadSize: thread.length, near: await near(e.id), marks: marksOf(store(), e.id) };
     },
     "GET /api/thread": (a) => {
       const s = store(), e = s.entry(Number(a.id), true);
@@ -426,7 +448,7 @@ export function core(o: Options) {
     look(v: View, e?: number) { view = v; selected = e; },
     /** Notes another device checked for this one. */
     held(list: Check[]) { if (o.holds) store().setSetting("checks", JSON.stringify(list)); else waiting = list; },
-    reset() { view = { ...HOME_VIEW }; selected = undefined; pending = undefined; worn = []; },
+    reset() { view = { ...HOME_VIEW }; selected = undefined; pending = undefined; worn = []; turn = null; table = null; checking = false; },
     forget() { pending = undefined; },
   };
 }

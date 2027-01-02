@@ -51,7 +51,7 @@ function Projects({ at, pick, close }: { at: number; pick: (id: number) => void;
 let quietly: (() => void) | null = null;
 /** A thought is being sent. */
 let busy = false;
-const seen = () => { const a = get(); return a.view.screen === "brain" && !document.hidden && !a.past && !a.flying && !a.palette && !a.intro && !calm() && a.server?.record === "mine"; };
+const seen = () => { const a = get(); return a.view.screen === "brain" && !document.hidden && !a.past && !a.flying && !a.talk && !a.palette && !a.intro && !calm() && a.server?.record === "mine"; };
 /** One dot goes from where the words began to its place in the brain, which may well be moving. Another one that sets off lets this one arrive at once. `before` were kept just before it and are simply there. */
 function land(from: { x: number; y: number }, id: number, words: string, says: string, before: number[]) {
   const near = hintOf(words).then(({ close: c }) => (c ? [c.id, ...c.near].filter((x) => x !== id && !before.includes(x)).slice(0, 3) : [])).catch(() => [] as number[]), asked = performance.now();
@@ -94,7 +94,7 @@ function land(from: { x: number; y: number }, id: number, words: string, says: s
 // ---- the box ----
 
 export function Quick() {
-  const asked = useApp((a) => a.quick), over = useApp((a) => a.palette || a.intro || a.flying || a.tour > 0 || !!a.review || !!a.checks?.open || a.talk > 0);
+  const asked = useApp((a) => a.quick), over = useApp((a) => a.palette || a.intro || a.flying || a.tour > 0 || !!a.review || !!a.checks?.open);
   const [there, setThere] = useState(false);
   if (asked && !there) setThere(true);
   useEffect(() => { if (asked && over) shut(); }, [asked, over]);

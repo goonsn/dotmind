@@ -52,6 +52,12 @@ test("a command the app offered comes back in English, and nothing else does", (
   assert.equal(heardAs("Recuerda que el barril\ntiene 200 litros"), "Remember that el barril\ntiene 200 litros");
 });
 
+test("in Turkish a command works with a small and a big i", () => {
+  speak("tr", { "When did I first mention {0}?": "İlk ne zaman bahsettim: {0}?", "Yes": "Işık" });
+  for (const said of ["İlk ne zaman bahsettim: cam?", "ilk ne zaman bahsettim: cam?", "İLK NE ZAMAN BAHSETTİM: cam?"]) assert.equal(heardAs(said), "When did I first mention cam?", said);
+  assert.equal(heardAs("ışık"), "Yes");
+});
+
 test("without an AI, the app does what its own Spanish commands ask", () => {
   const s = new Store(":memory:"); fillSample(s);
   const english = (t: string) => understand(t, you(s)).steps.map((x) => [x.call, x.args]);

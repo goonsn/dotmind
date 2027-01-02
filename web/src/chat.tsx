@@ -8,11 +8,13 @@ import { keep, kept } from "./drafts.ts";
 import { TodayBlock, useToday } from "./today.tsx";
 import { place, tr } from "../../shared/lang.ts";
 import { rich } from "./rich.tsx";
+import { KeyModel, RaiseLimit, toKeys } from "./keys.tsx";
+import { ORDER, SERVICES, dollars, keyOf, modelLabel } from "../../shared/keyed.ts";
 
 export const localName = (e: string) => e.split("/").pop()!.split(":")[0];
 /** Names of local models can be very long. What tells them apart comes first. */
 const brief = (name: string) => name.split("-").reduce((s, part) => (s.endsWith(" ") || s.length + part.length > 16 ? s.trim() + " " : `${s}-${part}`)).trim();
-export const engineName = (e: string, model?: string) => (e === "none" ? tr("No AI") : e === "claude" ? model ? modelName(model) : "Claude" : e === "gemini" ? "Gemini" : brief(localName(e)));
+export const engineName = (e: string, model?: string) => (e === "none" ? tr("No AI") : keyOf(e) ? SERVICES[keyOf(e)!].name : e === "claude" ? model ? modelName(model) : "Claude" : e === "gemini" ? "Gemini" : brief(localName(e)));
 
 /** Signing in happens in the browser, between you and Claude or Google. */
 export function SignIn({ children, who = "claude" }: { children?: ReactNode; who?: "claude" | "gemini" }) {
@@ -31,6 +33,7 @@ function Engine() {
   const model = useApp((a) => a.server!.claudeModel);
   const found = useApp((a) => a.found);
   const lender = useApp((a) => a.server!.main?.name ?? "");
+  const keys = useApp((a) => a.server!.keys), lent = useApp((a) => a.server!.lent);
   const open = useApp((a) => a.engines), setOpen = (engines: boolean) => set({ engines });
   const [sure, setSure] = useState<"" | "claude" | "gemini">("");
   const pick = (value: string) => { setOpen(false); setSure(""); api("setting", { key: "engine", value }).catch(fail); };
@@ -68,6 +71,12 @@ function Engine() {
               {found?.google.agy && <button className="opt" aria-pressed={engine === "gemini"} disabled={PHONE && !gemini.in} onClick={() => (engine === "gemini" && gemini.in ? close() : setSure("gemini"))}><b>{tr("Gemini")}</b><span>{PHONE ? gemini.in ? tr("Answers through {0}, on your Google account.", lender) : tr("Sign in to Google on {0} first.", lender) : gemini.in ? tr("Reads and reasons, on your Google account.") : tr("Reads and reasons, once you sign in to Google.")}</span></button>}
               {PHONE && !lender && <button className="opt" onClick={() => { set({ chatOpen: false, pairing: "join" }); go({ screen: "connections" }); }}><b>{tr("Your computer's AI")}</b><span>{tr("Connect your computer, and its Claude or Gemini answers here too.")}</span></button>}
               {found?.ollama.map((m) => <button key={m} className="opt" aria-pressed={engine === m} onClick={() => pick(m)}><b>{localName(m)}</b><span>{PHONE ? tr("Runs on {0} with Ollama.", lender) : tr("Runs on this computer with Ollama.")}</span></button>)}
+              {ORDER.map((s) => { const k = keys?.[s], on = engine === `key:${s}`; return k && <Fragment key={s}>
+                <button className="opt" aria-pressed={on} onClick={() => (on ? close() : pick(`key:${s}`))}><b>{tr("{0} with your key", SERVICES[s].name)}</b><span>{k.month === null ? tr("{0} this month", dollars(k.spentMonth)) : tr("{0} of {1} this month", dollars(k.spentMonth), dollars(k.month))}</span></button>
+                {on && <KeyModel service={s} k={k} />}
+              </Fragment>; })}
+              {lent?.map(({ service: s, model: m }) => <button key={s} className="opt" aria-pressed={engine === `lent:${s}`} onClick={() => pick(`lent:${s}`)}><b>{tr("{0} with the key on {1}", SERVICES[s].name, lender)}</b><span>{modelLabel(s, m)}</span></button>)}
+              <button className="opt" onClick={toKeys}><b>{tr("Use an API key")}</b><span>{tr("Claude, ChatGPT, Gemini or OpenRouter, with a limit you set.")}</span></button>
             </>
           )}
         </Popover>
@@ -142,6 +151,7 @@ export function Chat() {
             {m.error && <p className="err">{m.error}</p>}
             {!!m.review?.n && <button className="line to-review" onClick={() => set({ review: { ids: m.review!.ids, by: m.review!.by } })}>{m.review.n === 1 ? tr("Review the change") : tr("Review {0} changes", m.review.n)}</button>}
             {m.signedOut && !PHONE && m === chat.at(-1) && <SignIn who={m.signedOut === "gemini" ? "gemini" : "claude"} />}
+            {m.limit && m === chat.at(-1) && <RaiseLimit key={m.id} service={m.limit} again={() => send(chat.findLast((x) => x.who === "me")?.text)} />}
             {!m.done && !m.text && <div className="thinking"><i /><i /><i /></div>}
             {m.done && m.yes && m === chat.at(-1) && <div className="row"><button className="solid" onClick={() => send(tr("Yes"))}>{tr("Yes")}</button><button className="line" onClick={() => send(tr("Not now"))}>{tr("Not now")}</button></div>}
           </div>

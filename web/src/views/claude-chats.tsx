@@ -1,6 +1,7 @@
 import { type ReactNode, useState } from "react";
 import { HERE, PHONE } from "../device.ts";
 import { SignIn } from "../chat.tsx";
+import { SERVICES, keyOf } from "../../../shared/keyed.ts";
 import { api, count, day, fail, get, go, num, toast, useApp } from "../store.ts";
 import { type Waiting, Step, importAll, useWaiting } from "./steps.tsx";
 import { tr } from "../../../shared/lang.ts";
@@ -38,6 +39,8 @@ export function ClaudeChats({ choose, reading, over, title = tr("Bring in your C
 export function InOrder({ again }: { again: string }) {
   const s = useApp((a) => a.server)!, { w, look } = useWaiting(again), [busy, setBusy] = useState(false);
   const loose = s.ownCount - s.folders.reduce((n, f) => n + f.count, 0), job = s.sorting, some = !!w && w.chats + w.projects > 0;
+  // A key that answers in the chat does this too. Otherwise Claude does it, on its plan.
+  const own = keyOf(s.engine), by = job?.by ?? (own ? SERVICES[own].name : "Claude");
   if (s.record !== "mine" || !s.ownCount) return null;
   const act = async (f: () => Promise<unknown>) => { setBusy(true); try { await f(); } catch (e) { fail(e); } setBusy(false); await look(); };
   const sort = () => act(async () => { const r = await api<{ text: string }>("act", { name: "tidy_folders", args: {}, stay: true }); toast(r.text); });
@@ -53,14 +56,14 @@ export function InOrder({ again }: { again: string }) {
       <ul className="sources-list">
         <li><div><b>{tr("By their words, on this {0}", HERE)}</b><p>{tr("Quick and rough. Entries join the project they sound like, and a subject that several chats share becomes a project. Nothing is sent anywhere. You can undo it.")}</p></div>
           <button className="line" disabled={busy || !!job || loose <= 0} onClick={() => void sort()}>{tr("Sort")}</button></li>
-        {!PHONE && <li><div><b>{tr("By Claude")}</b><p>{job ? job.stage === "folders" ? tr("Claude is reading the titles and choosing projects.")
-            : job.stage === "chats" ? tr("Claude has sorted {0} of {1} chats.", num(job.done), num(job.total))
-            : tr("Claude has written the notes for {0} of {1}.", num(job.done), count(job.total, tr("project"), tr("projects")))
-          : some ? tr("Claude {0}. About {1} words of your chats are sent to Anthropic for it, those from other assistants too, and it uses your Claude plan. Private entries are never sent. You can undo it.", plan(w), num(w.words))
+        {!PHONE && <li><div><b>{tr("By {0}", by)}</b><p>{job ? job.stage === "folders" ? tr("{0} is reading the titles and choosing projects.", by)
+            : job.stage === "chats" ? tr("{0} has sorted {1} of {2} chats.", by, num(job.done), num(job.total))
+            : tr("{0} has written the notes for {1} of {2}.", by, num(job.done), count(job.total, tr("project"), tr("projects")))
+          : some ? own ? tr("{0} {1}. About {2} words of your chats are sent to {3} for it, those from other assistants too, and your key pays for it. It stops at your limit. Private entries are never sent. You can undo it.", by, plan(w), num(w.words), SERVICES[own].company) : tr("Claude {0}. About {1} words of your chats are sent to Anthropic for it, those from other assistants too, and it uses your Claude plan. Private entries are never sent. You can undo it.", plan(w), num(w.words))
           : loose > 0 ? tr("It only sorts chats, and none are waiting. Give the rest a project yourself, or sort them by their words.") : tr("Nothing is waiting. It sorts chats into projects and writes linked notes about them.")}</p>
           {job && <div className="bar" role="progressbar" aria-label={tr("Organising")} aria-valuenow={job.done} aria-valuemax={job.total}><i style={{ width: `${(job.done / Math.max(1, job.total)) * 100}%` }} /></div>}</div>
           {job ? <button className="line" onClick={() => void api("arrange/stop", {}).catch(fail)}>{tr("Stop")}</button>
-            : some && (s.claude.in ? <button className="line" disabled={busy} onClick={() => void organise()}>{tr("Send and organise")}</button> : <SignIn />)}</li>}
+            : some && (s.claude.in || own ? <button className="line" disabled={busy} onClick={() => void organise()}>{tr("Send and organise")}</button> : <SignIn />)}</li>}
       </ul>
     </>
   );

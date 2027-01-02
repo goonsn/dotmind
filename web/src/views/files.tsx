@@ -15,7 +15,7 @@ export function tell(all: Came[], lost: Lost[] = []) {
   const sum = (f: (c: Came) => number) => all.reduce((n, c) => n + f(c), 0), kept = sum((c) => c.kept), changed = sum((c) => c.changed ?? 0), back = sum((c) => c.back ?? 0);
   const out = [...lost, ...all.flatMap((c) => c.skipped ?? [])];
   if (!kept && !changed && out.length === 1) return toast(lineOf(out[0]));
-  const said = [kept && tr("{0} came in.", count(kept)), changed && tr("{0} changed.", changed), back && back === 1 ? tr("1 entry you had taken out is back.") : tr("{0} entries you had taken out are back.", back), out.length && (out.length === 1 ? tr("1 could not be read: {0}.", out[0].name) : tr("{0} could not be read.", out.length)), all.some((c) => c.own) && tr("This is your own record now.")].filter(Boolean);
+  const said = [kept && tr("{0} came in.", count(kept)), changed && tr("{0} changed.", changed), back && (back === 1 ? tr("1 entry you had taken out is back.") : tr("{0} entries you had taken out are back.", back)), out.length && (out.length === 1 ? tr("1 could not be read: {0}.", out[0].name) : tr("{0} could not be read.", out.length)), all.some((c) => c.own) && tr("This is your own record now.")].filter(Boolean);
   if (!said.length) return toast(all.some((c) => c.links?.length) ? tr("That is Claude's list of links. Step 4 now has the one with your chats.") : all.every((c) => c.empty) ? tr("There were no messages or notes in there.") : tr("Everything in there was already in your record."));
   if (out.length) toast(said.join(" "), () => set({ lost: out }), { label: out.length === 1 ? tr("Show why") : tr("Show them") }); else toast(said.join(" "));
 }

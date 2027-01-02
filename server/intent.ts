@@ -1,7 +1,7 @@
 import { BODIES, type BodyName, THEMES, colour } from "../shared/look.ts";
 import { KINDS, type KindName } from "../shared/sight.ts";
 import { type Dim, type Form, SOURCE_NAMES } from "../shared/types.ts";
-import { ACTION, type Ctx, type Result, entries, low as lower, sentenceWith } from "./actions.ts";
+import { ACTION, type Ctx, type Result, entries, low as lower, placeOf, sentenceWith } from "./actions.ts";
 import { count, findPeriod } from "./say.ts";
 import { TAGS } from "./words.ts";
 import { inEnglish, key, lang, place, small, tr } from "../shared/lang.ts";
@@ -11,7 +11,7 @@ export const COMMANDS = [
   key("Show me everything about {0}"), key("Show me everything from {0}"), key("Show everything"), key("Show the timeline"), key("Show clock"),
   key("Make a table of projects by month"), key("Make a table of sources by month"), key("How has my focus changed over time?"), key("Bring my notes up to date"),
   key("Go through my out-of-date notes one by one. Read the newer entries for each, then update the lines that changed or mark the note as still right."),
-  key("Sum up where I was in the conversation “{0}”."), key("Sum up where I was with {0}."), key("When did I first mention {0}?"), key("Where was I with {0}?"), key("What's still open?"),
+  key("Sum up where I was in the conversation “{0}”."), key("Sum up where I was with {0}."), key("When did I first mention {0}?"), key("Where was I with {0}?"), key("What's still open?"), key("Where did I change my mind?"),
   key("Sort my chats into projects"), key("Sort everything into folders"), key("Remember that {0}"),
   key("Merge {0} into {1}"), key("Rename {0} to {1}"), key("Make a project called {0}"), key("File this in {0}"), key("File this conversation in {0}"), key("Tag this as an idea"),
   key("Add a note {0}: {1}"), key("Add a note {0}:"), key("Add a note"), key("It should say {0}, not {1}"), key("This isn't mine"), key("Undo the last {0} changes"),
@@ -114,8 +114,10 @@ export function understand(input: string, c: Ctx, pending?: Reply["then"]): Repl
       const args: any = { rows, cols, form };
       const p = findPeriod(rest);
       if (p) args.period = p.match;
-      const f = rest.match(/ for (?:my )?(.+)$/) && near(rest.replace(p?.match ?? "", "").match(/ for (.+)$/)?.[1] ?? "");
+      const left = rest.replace(p?.match ?? "", "").match(/ for (.+)$/)?.[1].replace(/(?:[, ]+(?:please|thanks))+$/, "") ?? "", f = left && near(left);
       if (f) args.folder = f.name;
+      // Better no table than one that quietly has everything in it.
+      else if (left && !/^(?:me|us|it|this|that|all|everything|everyone|a|an|(?:my|the)(?: whole| entire)? (?:record|brain|notes|projects|chats))\b/.test(left)) return missing(left.replace(/^(?:the|my) /, ""));
       return one("table", args, () => `${tr("{0} run down the side and {1} across.", tr(DIM_SAID[rows]!), lower(tr(DIM_SAID[cols]!)))} ${cells(form)}`);
     }
   }
@@ -166,6 +168,7 @@ export function understand(input: string, c: Ctx, pending?: Reply["then"]): Repl
     return one("where_was_i", f ? { folder: f.name } : {}, (r) => r.told ?? tr("It is open, in your own words."));
   }
   if ((m = low.match(/^(?:(?:what(?:'s| is) (?:still |left )?open|what(?:'s| is| are) (?:my|the) (?:loose ends|open ends)|(?:show (?:me )?)?(?:my |the |all )*loose ends|what (?:do i |have i got |is )?(?:still |left )+(?:have )?to do|what did i mean to do)(?: (?:in|with|for|on) (.+?))?)[?.]?$/)) && (!m[1] || exact(m[1]) || partly(m[1]))) return one("loose_ends", m[1] ? { folder: (exact(m[1]) ?? partly(m[1]))!.name } : {});
+  if ((m = low.match(/^(?:(?:and |so |ok |okay )?(?:where|when|what|how often|have|did|show me where|find where)(?: have| did| all)? i(?: ever)? (?:change[d]? my mind|contradict(?:ed)? myself)(?: about)?|(?:show (?:me )?)?(?:my |the |all )*changes? of mind|(?:what|where) did i (?:change my mind about|say the opposite))(?: (?:in|with|for|on) (.+?))?[?.]?$/)) && (!m[1] || exact(m[1]) || partly(m[1]))) return one("changed_mind", m[1] ? { folder: (exact(m[1]) ?? partly(m[1]))!.name } : {});
   if (/^(?:so )?what(?:'s| is)?(?: should i (?:do|work on))? next\??$|^what should (?:i|we) (?:do|work on)(?: today| now| next| this week)?\??$/.test(low)) return one("open_view", { view: "next" }, () => tr("{0} is open.", tr("What's next")));
   if ((m = text.match(/^rename (?:the |my )?(folder |project |note )?(.+?) (?:to|as|into) (.+)$/i))) {
     const kind = (m[1] ?? "").trim().toLowerCase(), old = clean(m[2]), name = clean(m[3]), note = kind === "folder" || kind === "project" ? undefined : noteCalled(old), f = kind === "note" ? undefined : exact(old) ?? (note ? undefined : near(old));
@@ -258,10 +261,12 @@ export function understand(input: string, c: Ctx, pending?: Reply["then"]): Repl
 
   if (!asks && ((m = text.match(/should (?:say|be|read) (.+?),? (?:and )?not (.+)$/i)) || (m = text.match(/^change (?!of\b|(?:the|my) (?:shape|theme|look|graph) (?:to|into)\b)(.+?) (?:to|into) (.+)$/i)))) {
     const change = /^change/i.test(m[0]), [find, replace] = change ? [clean(m[1]), clean(m[2])] : [clean(m[2]), clean(m[1])];
-    if (c.selected) return one("correct_entry", { id: `e${c.selected}`, find, replace }, () => tr("Corrected to “{0}”. Your first wording stays in its history.", replace));
-    const e = c.store.search(find, {}, 20).find((e) => e.text.toLowerCase().includes(find.toLowerCase()));
+    const open = c.selected ? c.store.entry(c.selected) : null, there = open && placeOf(open.text, find);
+    // In the middle of another word or number it may not be what was meant.
+    if (c.selected && (!there || there.alone)) return one("correct_entry", { id: `e${c.selected}`, find, replace }, () => tr("Corrected to “{0}”. Your first wording stays in its history.", replace));
+    const some = open ? [open] : c.store.search(find, {}, 20), e = some.find((e) => placeOf(e.text, find)?.alone) ?? some.find((e) => placeOf(e.text, find));
     if (!e) return ask(tr("No entry says “{0}”. Open the one you mean and tell me again.", find));
-    return ask(tr("That would put “{0}” in place of “{1}” in this one: “{2}” Shall I?", replace, find, sentenceWith(e.text, find)), { call: "correct_entry", args: { id: `e${e.id}`, find, replace } });
+    return ask(tr("That would put “{0}” in place of “{1}” in this one: “{2}” Shall I?", replace, find, sentenceWith(e.text.slice(Math.max(0, ...[". ", "! ", "? ", "\n"].map((end) => e.text.lastIndexOf(end, placeOf(e.text, find)!.from - 1) + 1))), find)), { call: "correct_entry", args: { id: `e${e.id}`, find, replace } });
   }
 
   if (/^(?:which|what|are|is|how many|do|does|any|my|the|bring)\b.*\bnotes?\b.*\b(?:up to date|out of date|stale|updating)\b|^(?:review|update|refresh|freshen|check)\b.*\bnotes?\b/.test(low)) {

@@ -22,7 +22,7 @@ import { FULL, bodyOf, grownBody } from "../web/src/brain/bodies.ts";
 import { closeUp } from "../web/src/brain/grown.ts";
 import { bolts, strands } from "../web/src/brain/bolts.ts";
 import { type Ground, filled, ground } from "../web/src/brain/ground.ts";
-import { SCANNED, keep, needs, read, scanned } from "../web/src/brain/scans.ts";
+import { SCANNED, keep, needs, read, scanOf, scanned } from "../web/src/brain/scans.ts";
 import { joined, tracts } from "../web/src/brain/tracts.ts";
 import { charge, linesFor } from "../web/src/brain/charge.ts";
 import { grow } from "../web/src/brain/tree.ts";
@@ -441,3 +441,10 @@ test("the brain grows from its outline, by itself and in the nervous system", ()
   }
 });
 
+test("an entry moves and faces with the bone it lies on, also where two bones are equally far to the side", () => {
+  const s = scanOf("skeleton")!, b = scanned("skeleton", 20000), key = (x: number, y: number, z: number) => [x, y, z].map(Math.fround).join(), at = new Map<string, Set<string>>();
+  const own = (bone: number, x: number, y: number, z: number) => `${bone} ${Math.fround(x)} ${Math.fround(y)} ${Math.fround(z)}`;
+  for (let i = 0; i < s.n; i++) { const f = [0, 1, 2].map((k) => s.face[i * 3 + k]), k = key(...(f.map((v, k) => s.pos[i * 3 + k] + v * 0.006) as [number, number, number])); (at.get(k) ?? at.set(k, new Set()).get(k)!).add(own(s.bone![i], f[0], f[1], f[2])); }
+  let wrong = 0; for (let j = 0; j < b.n; j++) if (!at.get(key(b.pos[j * 3], b.pos[j * 3 + 1], b.pos[j * 3 + 2]))?.has(own(b.bones!.at[j], b.lie![j * 4], b.lie![j * 4 + 1], b.lie![j * 4 + 2]))) wrong++;
+  assert.equal(wrong, 0);
+});

@@ -15,18 +15,19 @@ import { rename } from "../../shared/ids.ts";
 import { draftsOf, keep, kept, renumber, settle } from "./drafts.ts";
 import type { Today } from "../../server/today.ts";
 import type { Loose } from "./ends.tsx";
+import type { KeyStates, Service } from "../../shared/keyed.ts";
 import type { BrainData, Check, Checks, Entry, Filter, Folder, NextJob, Nexts, NoteMeta, Period, View } from "../../shared/types.ts";
 import { type Lang, place, small, tr } from "../../shared/lang.ts";
 import { greetIn, respeak } from "./speak.ts";
 
-export interface Msg { id: number; who: "me" | "ai"; text: string; chips: string[]; done: boolean; error?: string; signedOut?: boolean | "claude" | "gemini"; yes?: boolean; review?: { ids: number[]; by: string; n: number } }
+export interface Msg { id: number; who: "me" | "ai"; text: string; chips: string[]; done: boolean; error?: string; signedOut?: boolean | "claude" | "gemini"; /** The key whose limit was in the way. */ limit?: Service; yes?: boolean; review?: { ids: number[]; by: string; n: number } }
 export interface Toast { text: string; undo?: () => void; /** What the button says when it isn't Undo. */ label?: string; /** The change it takes back. */ change?: number; key: number }
 export interface Change { id: number; at: number; actor: string; summary: string; undone: boolean }
 export interface Server {
   stamp?: string; checks?: Check[]; record: "mine" | "sample"; ownCount: number; folders: Folder[]; notes: NoteMeta[]; changes: Change[];
   rules: { id: number; kind: string; value: string }[]; view: View; working: { agent: string; doing: string } | null;
-  importing: { source: string; done: number; total: number; kept: number } | null; sorting: { stage: "folders" | "chats" | "notes"; done: number; total: number } | null; claudeModel: string;
-  live: Record<string, boolean>; claudeApp: { met: number; saved: number }; antigravity: { met: number; saved: number }; gemini: { in: boolean; known: boolean; signing: boolean }; follow: { path: string; whose: string; gone?: boolean; blind?: string[]; missing?: number }[]; reading: boolean; engine: string; greeted: boolean; claude: { in: boolean; plan: string; known: boolean; signing: boolean };
+  importing: { source: string; done: number; total: number; kept: number } | null; sorting: { stage: "folders" | "chats" | "notes"; done: number; total: number; by?: string } | null; claudeModel: string;
+  live: Record<string, boolean>; claudeApp: { met: number; saved: number }; antigravity: { met: number; saved: number }; gemini: { in: boolean; known: boolean; signing: boolean }; follow: { path: string; whose: string; gone?: boolean; blind?: string[]; missing?: number }[]; reading: boolean; engine: string; /** Keys on this device, without the keys themselves. */ keys?: KeyStates; /** Keys on the computer a phone is connected to. */ lent?: { service: Service; model: string }[]; greeted: boolean; claude: { in: boolean; plan: string; known: boolean; signing: boolean };
   look: string; sight: string; spaces: string; groups: GroupMap; lang?: Lang;
   /** Which organ of the whole body each project lives in. */
   homes?: Homes;
@@ -69,7 +70,7 @@ interface App {
   /** The first-start questions are open. */
   intro: boolean;
   /** The choice of an AI is open in the chat. */
-  engines: boolean;
+  engines: boolean; /** The page with the connections opens at the keys. */ keying: boolean;
   /** Goes up when words were put in the chat's box from outside, and when the connection is back. */
   boxed: number; back: number;
   /** The entry whose whole conversation is open to read. */
@@ -79,14 +80,16 @@ interface App {
   /** The entries that were found together, in their order, when one was opened from a search. */
   path: number[] | null;
   /** What “What's next” shows, which connection is open there, and what an AI is busy with for it. */
-  nexts: Nexts | null; nextOpen: string; nextJob: NextJob | null; nextError: { text: string; signedOut?: string; /** It belongs to the question at the top, and to no one connection. */ seek?: boolean } | null; /** An AI looked and found nothing. */ nextNone: boolean;
+  nexts: Nexts | null; nextOpen: string; nextJob: NextJob | null; nextError: { text: string; signedOut?: string; limit?: Service; /** It belongs to the question at the top, and to no one connection. */ seek?: boolean; /** It belongs to the changes of mind. */ swings?: boolean } | null; /** An AI looked and found nothing. */ nextNone: boolean;
+  /** Changes of mind: which one is open, and that an AI found none. */
+  swingOpen: string; swingNone: boolean;
 }
 export interface Past { t: number; playing: boolean; secs: number; film: { done: number; of: number } | null }
 
 let app: App = {
   server: null, brain: null, view: { screen: "brain", filter: {} }, chat: [], busy: false, toast: null, intake: { reading: "", over: false }, lost: null, handed: [], found: null,
   palette: false, quick: 0, chatOpen: innerWidth > 1080 && !PHONE,
-  year: null, whole: null, look: parseLook(localStorage.look ?? ""), sight: parseSight(localStorage.sight ?? ""), space: localStorage.space ?? "all", spaces: {}, viewMenu: false, picked: 0, shut: false, tour: 0, offline: false, asked: "", past: null, flying: false, alone: false, shot: null, review: null, checks: null, devices: null, pairing: "", more: false, nexts: null, nextOpen: "", nextJob: null, nextError: null, nextNone: false, intro: false, glow: null, engines: false, boxed: 0, back: 0, talk: 0, sought: [], path: null,
+  keying: false, year: null, whole: null, look: parseLook(localStorage.look ?? ""), sight: parseSight(localStorage.sight ?? ""), space: localStorage.space ?? "all", spaces: {}, viewMenu: false, picked: 0, shut: false, tour: 0, offline: false, asked: "", past: null, flying: false, alone: false, shot: null, review: null, checks: null, devices: null, pairing: "", more: false, nexts: null, nextOpen: "", nextJob: null, nextError: null, nextNone: false, swingOpen: "", swingNone: false, intro: false, glow: null, engines: false, boxed: 0, back: 0, talk: 0, sought: [], path: null,
 };
 applyLook(app.look);
 // A phone has no mouse.
@@ -102,7 +105,7 @@ export async function api<T = any>(path: string, body?: unknown): Promise<T> {
     method: "POST", headers: { "content-type": "application/json", "x-dotmind": "1" }, body: body instanceof Blob ? body : JSON.stringify(body),
   }).catch(() => { throw new Error(tr("Mindspeck isn't answering. Try again in a moment.")); });
   const j = await r.json();
-  if (!r.ok) throw new Error(j.error ?? tr("That didn't work. Try again in a moment."));
+  if (!r.ok) throw Object.assign(new Error(j.error ?? tr("That didn't work. Try again in a moment.")), { limit: j.limit });
   return j;
 }
 
@@ -114,7 +117,7 @@ export function toast(text: string, undo?: () => void, more: { label?: string; c
 }
 /** A message somebody is pointing at stays. */
 export function holdToast(on: boolean) { clearTimeout(toastTimer); if (!on) toastTimer = window.setTimeout(() => set({ toast: null }), 3000); }
-export const fail = (e: unknown) => toast((e as Error).message);
+export const fail = (e: unknown) => ((e as { limit?: string }).limit ? toast((e as Error).message, () => { set({ keying: true }); go({ screen: "connections" }); }, { label: tr("Change the limits") }) : toast((e as Error).message));
 /** Runs an action by its tool name, as if you had asked for it. */
 export const run = (name: string, args: unknown = {}) => api("act", { name, args }).catch((e) => { fail(e); });
 
@@ -330,12 +333,11 @@ export async function refresh() {
 }
 /** What belongs to the record that was open before goes with it. */
 function left(server: Server): Partial<App> {
-  muted = app.busy;
-  if (muted) void api("chat/stop", {}).catch(() => {});
+  if (app.busy) { muted = true; void api("chat/stop", {}).catch(() => {}); }
   clearTimeout(toastTimer);
   renumbered.forEach((f) => f());
   const held = server.checks ?? [];
-  return { chat: [], busy: false, toast: null, review: null, checks: held.length ? { items: held, total: held.length, working: false, open: false } : null, asked: "", past: null, flying: false, alone: false, shot: null, year: null, glow: null, today: undefined, ends: undefined, palette: false, quick: 0, talk: 0, sought: NOTHING, nexts: null, nextOpen: "", nextJob: null, nextError: null, nextNone: false };
+  return { chat: [], busy: false, toast: null, review: null, checks: held.length ? { items: held, total: held.length, working: false, open: false } : null, asked: "", past: null, flying: false, alone: false, shot: null, year: null, glow: null, today: undefined, ends: undefined, palette: false, quick: 0, talk: 0, sought: NOTHING, nexts: null, nextOpen: "", nextJob: null, nextError: null, nextNone: false, swingOpen: "", swingNone: false };
 }
 const vaultName = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
 /** Brings a folder of notes in and keeps following it. */
@@ -381,7 +383,7 @@ export function reviewed(ids: number[], n: number) {
 export function ask(text: string) {
   const words = text.trim();
   if (!words) return;
-  if (app.busy) {
+  if (app.busy || muted) {
     // The words wait in the box.
     const there = kept("chat")?.text.trim() ?? "";
     if (there !== words) keep("chat", { text: there ? `${there}\n${words}` : words });
@@ -390,7 +392,6 @@ export function ask(text: string) {
     return;
   }
   const id = Date.now();
-  muted = false;
   set({
     busy: true, chatOpen: true, palette: false,
     chat: [...app.chat, { id, who: "me", text: words, chips: [], done: true }, { id: id + 1, who: "ai", text: "", chips: [], done: false }],
@@ -432,6 +433,7 @@ export function start() {
       if (!met) { met = true; if (!app.offline) return; }
       // Whatever was said while the line was down is lost, so everything is looked at again.
       refresh().then(() => {
+        if (!app.server!.answering) muted = false;
         if (app.busy && !app.server!.answering) { patchMsg(0, (m) => ({ ...m, done: true, error: tr("The answer was cut off. Ask again.") })); set({ busy: false }); }
         set({ back: app.back + 1 });
       }).catch(() => {});
@@ -461,10 +463,15 @@ export function start() {
   on("year", ({ period, by, asked }: { period: Period; by: string; asked: boolean }) => {
     if (by === "You" || !writing(asked)) playYear(period); else toast(tr("{0}: a film of {1}", by, period.label), () => playYear(period), { label: tr("Play") });
   });
-  on("next", async ({ job, key, error, signedOut }: { job: NextJob | null; key?: string; error?: string; signedOut?: string }) => {
-    const here = app.view.screen === "next", was = app.nextJob?.doing, sought = was === "search";
-    set({ nextJob: job, ...(sought && !job && key === "" && !error && { nextNone: true }), ...(error && { nextError: { text: error, signedOut, seek: sought || was === "ask" } }) });
+  on("next", async ({ job, key, error, signedOut, limit }: { job: NextJob | null; key?: string; error?: string; signedOut?: string; limit?: Service }) => {
+    const was = app.nextJob?.doing, sought = was === "search", swings = was === "swings", here = app.view.screen === "next" && (app.view.part === "swings") === swings;
+    set({ nextJob: job, ...(sought && !job && key === "" && !error && { nextNone: true }), ...(swings && !job && key === "" && !error && { swingNone: true }), ...(error && { nextError: { text: error, signedOut, limit, seek: sought || was === "ask", swings } }) });
     if (key || (!job && here)) await loadNexts();
+    if (swings) {
+      if (key && !error && !PHONE && !app.swingOpen) set({ swingOpen: key });
+      if (!job && !here) { if (error) toast(error); else if (key !== undefined) toast(key ? tr("Your AI found where you changed your mind.") : tr("Your AI found no change of mind this time."), () => go({ screen: "next", part: "swings" }), { label: tr("Look¦a button that opens it") }); }
+      return;
+    }
     if (key && !error && !(sought && (PHONE || app.nextOpen))) set({ nextOpen: key });
     if (!job && !here) { if (error) toast(error); else if (key) toast(tr("Your AI is done. It is in What's next.")); else if (sought && key === "") toast(tr("Your AI found no real connection this time.")); }
   });
@@ -502,7 +509,7 @@ export function start() {
     const to = new Map(pairs), now = <T,>(v: T): T => rename(v, (id) => to.get(id));
     renumbered.forEach((f) => f(now));
     renumber((id) => to.get(id));
-    set({ view: now(app.view), talk: now(app.talk), nextOpen: now(app.nextOpen), ...(app.review && { review: { ...app.review, ids: now(app.review.ids) } }), chat: app.chat.map((m) => (m.review ? { ...m, review: { ...m.review, ids: now(m.review.ids) } } : m)) });
+    set({ view: now(app.view), talk: now(app.talk), nextOpen: now(app.nextOpen), swingOpen: now(app.swingOpen), ...(app.review && { review: { ...app.review, ids: now(app.review.ids) } }), chat: app.chat.map((m) => (m.review ? { ...m, review: { ...m.review, ids: now(m.review.ids) } } : m)) });
     if (app.server) set({ server: { ...app.server, notes: app.server.notes.map((n) => ({ ...n, id: now(n.id) })) } });
     leave(app.view);
   });
@@ -512,7 +519,7 @@ export function start() {
     if (d.done) { patchMsg(d.id, (m) => ({ ...m, done: true })); set({ busy: false }); return; }
     patchMsg(d.id, (m) => ({
       ...m, chips: d.chip && m.chips.at(-1) !== d.chip ? [...m.chips, d.chip] : m.chips,
-      text: d.text ? m.text + d.text : m.text, error: d.error ?? m.error, signedOut: d.signedOut ?? m.signedOut, yes: d.yes ?? m.yes,
+      text: d.text ? m.text + d.text : m.text, error: d.error ?? m.error, signedOut: d.signedOut ?? m.signedOut, limit: d.limit ?? m.limit, yes: d.yes ?? m.yes,
     }));
   });
   listen();

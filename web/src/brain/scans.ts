@@ -92,18 +92,16 @@ export function inks(name: ScanName) {
 export function scanned(name: BodyName, n: number): Body {
   const s = kept.get(name);
   if (!s) throw new Error(`${name} isn't here yet`);
-  const share = room(name, s), rnd = random(17), from: number[] = [];
+  const share = room(name, s), rnd = random(17);
   const c = scatter(n, 23, (r: Rnd) => {
     const i = Math.floor(r() * s.n);
     if (r() > share(i)) return null;
-    from.push(i);
     // A hair above the surface, so what hides the far side never hides these.
-    return { p: [0, 1, 2].map((k) => s.pos[i * 3 + k] + s.face[i * 3 + k] * 0.006) as V, s: 1 };
+    return { p: [0, 1, 2].map((k) => s.pos[i * 3 + k] + s.face[i * 3 + k] * 0.006) as V, s: 1, of: i };
   }, 2.4);
-  const near = new Map(from.map((i) => [Math.fround(s.pos[i * 3] + s.face[i * 3] * 0.006), i]));
   const along = new Float32Array(n), lie = new Float32Array(n * 4), own = s.bone ? new Uint8Array(n) : null;
   for (let j = 0; j < n; j++) {
-    const i = near.get(c.pos[j * 3]) ?? 0;
+    const i = c.of[j];
     if (own) own[j] = s.bone![i];
     along[j] = s.along[i]; lie.set([s.face[i * 3], s.face[i * 3 + 1], s.face[i * 3 + 2], Math.max(0.15, s.tone[i])], j * 4);
   }

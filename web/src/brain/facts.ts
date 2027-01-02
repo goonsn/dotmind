@@ -1,6 +1,7 @@
 import type { BrainData, Dim } from "../../../shared/types.ts";
 import type { KindName } from "../../../shared/sight.ts";
 import type { Group } from "./arrange.ts";
+import { weekStart } from "../../../shared/table.ts";
 import { key, place, tr } from "../../../shared/lang.ts";
 
 /** What a graph says, and what its picture points at. It is counted over every topic there is, so folding small ones together, or drawing it flat, never changes it. */
@@ -54,11 +55,13 @@ const upper = (t: string) => t[0].toUpperCase() + t.slice(1);
 export function facts({ d, kind, all, A, B, first, then, ranked, now: at, flat, per, sources }: About): Facts {
   const total = all.length, t0 = d.ts[all[0]], t1 = d.ts[all[total - 1]], now = today(d, all, at), old = (now - t0) / DAY;
   const lead = !B.length || kind === "grid" || kind === "folders", dim = lead ? first : then, groups = lead ? A : B;
-  const real = groups.filter((g) => !none(g, dim)), topics = [...(real.length ? real : groups)].sort((x, y) => y.ids.length - x.ids.length), loose = real.length ? total - sum(real.map((g) => g.ids.length)) : 0;
+  const real = groups.filter((g) => !none(g, dim)), topics = [...(real.length ? real : groups)].sort((x, y) => y.ids.length - x.ids.length), loose = real.length ? sum(groups.filter((g) => none(g, dim)).map((g) => g.ids.length)) : 0;
   const top = topics[0], only = groups.length === 1, stars = new Set<string>(top ? [top.key] : []);
   let peak: Facts["peak"];
   const out = (answer: string, more: Partial<Facts> = {}): Facts => ({ answer, stars: [...stars], topics, peak, ...more });
   const all1 = (g: Group, of: Dim | null) => { const where = timed(of) ? tr("from {0}", said(g, of)) : of === "folder" ? tr("in {0}", g.label) : g.label; return total === 1 ? tr("The one entry is {0}.", where) : tr("All {0} entries are {1}.", num(total), where); };
+  /** Every group an entry is in. Only with tags there can be several. */
+  const allOf = (l: Group[]) => { const at = new Map<number, number[]>(); l.forEach((g, k) => { for (const i of g.ids) { const o = at.get(i); if (o) o.push(k); else at.set(i, [k]); } }); return (i: number) => at.get(i) ?? []; };
   const inOf = (l: Group[]) => { const at = new Int32Array(d.ids.length).fill(-1); l.forEach((g, k) => { for (const i of g.ids) at[i] = k; }); return at; };
   /** Who grew the most, by the one rule every graph goes by. */
   const growth = () => {
@@ -70,8 +73,8 @@ export function facts({ d, kind, all, A, B, first, then, ranked, now: at, flat, 
   };
   /** The fullest place where a topic meets a stretch of the other axis. */
   const fullest = () => {
-    const other = lead ? B : A, of = lead ? then : first, a = inOf(topics), b = inOf(other), n = new Map<number, number>(); let best = -1;
-    for (const i of all) if (a[i] >= 0 && b[i] >= 0) { const k = a[i] * other.length + Math.floor(b[i] / per) * per, v = (n.get(k) ?? 0) + 1; n.set(k, v); if (best < 0 || v > n.get(best)! || (v === n.get(best) && k < best)) best = k; }
+    const other = lead ? B : A, of = lead ? then : first, a = allOf(topics), b = allOf(other), n = new Map<number, number>(); let best = -1;
+    for (const i of all) for (const p of a(i)) for (const q of b(i)) { const k = p * other.length + Math.floor(q / per) * per, v = (n.get(k) ?? 0) + 1; n.set(k, v); if (best < 0 || v > n.get(best)! || (v === n.get(best) && k < best)) best = k; }
     if (best < 0) return "";
     const g = topics[Math.floor(best / other.length)], k = best % other.length, o = other[k], count = n.get(best)!; stars.add(g.key).add(o.key); peak = { topic: g.key, at: o.key, n: count };
     return tr("{0}, with {1}", timed(dim) && !timed(of) ? `${o.label} ${when(g, dim)}` : `${g.label} ${when(o, of, other[Math.min(other.length, k + per) - 1])}`, entries(count));
@@ -102,7 +105,7 @@ export function facts({ d, kind, all, A, B, first, then, ranked, now: at, flat, 
     case "sparkline": return out(`${growth()}${old < 30 ? "" : ` ${tr("A green line has more than the 30 days before, a red one less.")}`}`);
     case "ledger": return out(growth());
     case "lanes": {
-      const from = weekStartOf(t0), days = Math.ceil((Math.max(t1, from + 7 * DAY) - from) / DAY) + 1, busy = new Array(days).fill(0), away = Math.max(3, days / 45);
+      const from = weekStart(t0), days = Math.ceil((Math.max(t1, from + 7 * DAY) - from) / DAY) + 1, busy = new Array(days).fill(0), away = Math.max(3, days / 45);
       for (const g of topics) for (const r of runs(d, g.ids, away)) for (let i = Math.floor((d.ts[r[0]] - from) / DAY), e = Math.floor((d.ts[r[r.length - 1]] - from) / DAY); i <= e; i++) busy[i]++;
       const most = Math.max(...busy), own = busy.filter(Boolean);
       return out(most < 2 ? tr("You worked on one topic at a time.") : tr("At most you had {0} going at once, around {1}. A usual day has {2}.", some(most, "topic"), date(from + (busy.indexOf(most) + 0.5) * DAY), Math.max(1, Math.round(sum(own) / own.length))), { busy });
@@ -112,13 +115,13 @@ export function facts({ d, kind, all, A, B, first, then, ranked, now: at, flat, 
       return out(only ? tr("{0} has lived for {1}.{2}", g.label, lasted(span(g) / DAY), live ? ` ${tr("It is still going.")}` : ` ${tr("Nothing came in over the last 30 days.")}`) : tr("{0} has lived the longest, {1}. {2}", g.label, lasted(span(g) / DAY), live ? tr("{0} of {1} are still going.", num(live), num(topics.length)) : tr("Nothing came in over the last 30 days.")));
     }
     case "bars": {
-      const list = [...groups].sort((x, y) => y.ids.length - x.ids.length); let seen = 0, k = 0; while (k < list.length && (seen += list[k].ids.length) < total / 2) k++;
+      const list = [...groups].sort((x, y) => y.ids.length - x.ids.length); const seen = new Set<number>(); let k = 0; while (k < list.length - 1 && (list[k].ids.forEach((i) => seen.add(i)), seen.size < total / 2)) k++;
       return out(only ? all1(top, dim) : k === 0 && list[0] === top ? tr("{0} alone has {1} of what is shown.", top.label, share(top.ids.length, total)) : ranked && k ? tr("Half of what is shown is in the {0} biggest of {1}.", num(k + 1), num(list.length)) : tr("{0} has the most, with {1}.", top.label, share(top.ids.length, total)));
     }
     case "ranks": {
       if (topics.length < 2) return out(all1(top, dim));
-      const by = inOf(topics), n = topics.map(() => 0), firsts: { k: number; at: Group }[] = [];
-      for (const p of parts(A)) { for (const g of p) for (const i of g.ids) if (by[i] >= 0) n[by[i]]++; const best = Math.max(...n); if (best) firsts.push({ k: n.indexOf(best), at: p[0] }); }
+      const by = allOf(topics), n = topics.map(() => 0), firsts: { k: number; at: Group }[] = [];
+      for (const p of parts(A)) { for (const g of p) for (const i of g.ids) for (const k of by(i)) n[k]++; const best = Math.max(...n); if (best) firsts.push({ k: n.indexOf(best), at: p[0] }); }
       const turns = firsts.filter((x, i) => i && x.k !== firsts[i - 1].k), last = turns[turns.length - 1], was = last && firsts[firsts.indexOf(last) - 1]; stars.add(topics[firsts[firsts.length - 1].k].key); if (was) stars.add(topics[was.k].key);
       return out(last ? tr("First place changed hands {0}. {1} took it from {2} around {3} and has kept it since.", turns.length === 1 ? tr("once") : some(turns.length, "time"), topics[last.k].label, topics[was.k].label, said(last.at, first)) : tr("{0} has been first the whole time.", topics[firsts[0].k].label));
     }
@@ -174,7 +177,6 @@ export function facts({ d, kind, all, A, B, first, then, ranked, now: at, flat, 
     }
   }
 }
-const weekStartOf = (t: number) => { const d = new Date(t); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.getTime(); };
 /** The stretches in which something went on without a longer pause. */
 export function runs(d: BrainData, ids: number[], away: number) { const out: number[][] = []; for (const i of ids) { const last = out[out.length - 1]; if (last && d.ts[i] - d.ts[last[last.length - 1]] < away * DAY) last.push(i); else out.push([i]); } return out; }
 /** Every pause of three days or more, longest first. */

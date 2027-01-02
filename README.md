@@ -46,6 +46,8 @@ Click the name in the corner to move between spaces: mindspeck shows everything,
 
 The tab What's next asks if you want to find a connection. Say yes and your own Claude or Gemini reads through your projects, picks the ones that may belong together, compares their entries and keeps only what the entries on both sides show. You can also pick two subjects yourself, or ask in your own words. Each subject gets half a brain, with lines between the entries that belong together. It suggests questions too, and looks them up online on a button press, with its sources. Nothing is read before you say so. The phone uses the AI on your computer for that. Entries you mark private are never sent.
 
+The second part of the page, Changed my mind, shows where you said one thing and later the opposite. Your AI only gets your own words for this, never private entries, and a pair is shown only if both quotes stand word for word in your entries. You choose which one still counts. The other one keeps its place, says so in its entry, and every AI that reads your record is told which one to go by. You can change that at any time.
+
 ## What goes in
 
 - **Claude Code** sessions, kept up to date as you work. Codex sessions the same way.

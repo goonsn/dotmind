@@ -64,6 +64,8 @@ public final class MainActivity extends Activity {
     private WebView web;
     private Wifi wifi;
     private Door door;
+    private Keys keys;
+    private final Ask ask = new Ask();
     private ValueCallback<Uri[]> picking;
     /** A file that waits for somebody to say where it goes, and the question it answers. */
     private byte[] writing;
@@ -91,6 +93,7 @@ public final class MainActivity extends Activity {
         now = this;
         wifi = new Wifi(this);
         door = new Door(wifi, this::tell);
+        keys = new Keys(this);
         root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
         setContentView(root);
@@ -277,6 +280,32 @@ public final class MainActivity extends Activity {
                 return "";
             });
         }
+
+        /** The page can put a key in, use it and forget it. It can't read one. */
+        @JavascriptInterface
+        public String keys() { return keys.list(); }
+        @JavascriptInterface
+        public void keep(int id, String service, String key) { later(work, id, () -> keys.keep(service, key)); }
+        @JavascriptInterface
+        public void drop(int id, String service) { later(work, id, () -> { keys.drop(service); return ""; }); }
+
+        /** Asks a service. With `key` a new one is tried, before it is kept. */
+        @JavascriptInterface
+        public void ask(int id, int flow, String service, String path, String body, String key) {
+            later(work, id, () -> {
+                String with = key.isEmpty() ? keys.of(service) : key;
+                if (with == null) throw new IOException("unsent");
+                ask.ask(flow, service, path, body, with, new Ask.Told() {
+                    @Override
+                    public void begun(int status, int wait) { tell("{\"flow\":" + flow + ",\"status\":" + status + ",\"wait\":" + wait + "}"); }
+                    @Override
+                    public void text(String part) { tell("{\"flow\":" + flow + ",\"text\":" + JSONObject.quote(part) + "}"); }
+                });
+                return "";
+            });
+        }
+        @JavascriptInterface
+        public void halt(int flow) { work.execute(() -> ask.halt(flow)); }
 
         /** The screen stays on while something long goes on, such as the first sync. */
         @JavascriptInterface

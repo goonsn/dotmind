@@ -44,10 +44,8 @@ export function chapters(d: BrainData, folders: Pick<Folder, "id" | "name">[], p
   const name = new Map(folders.map((f) => [f.id, f.name])), count = (of: number[]) => { const m = new Map<number, number>(); for (const i of of) if (name.has(d.folder[i])) m.set(d.folder[i], (m.get(d.folder[i]) ?? 0) + 1); return [...m].sort((a, b) => b[1] - a[1]); };
   const out: Chapter[] = [], before = d.ts.reduce((a, t) => Math.min(a, t), Infinity), days = Math.max(1, Math.round((midnight(Math.min(p.to, now)) + DAY - midnight(Math.max(p.from, before))) / DAY)), oneDay = midnight(start) === midnight(end);
   const all = { say: tr("You kept {0} {1}.", thoughts(n), during(p.label)), more: oneDay && days > 1 ? tr("All on {0}.", day(start, true)) : pace(n, days) };
-  out.push({ key: "all", shots: [
-    { secs: 0.8, ...all, lit: [], go: [{ at: ids.slice(0, 1), near: 4.2, secs: 0.8 }] },
-    { secs: 6.7, ...all, lit: ids, go: [{ at: null, near: 1.12, secs: 4.6, turn: 0.22 }] },
-  ] });
+  // The dots may come from another shape. They land first, and only then does it go closer.
+  out.push({ key: "all", shots: [{ secs: 8.6, ...all, lit: ids, go: [{ at: null, near: 1.08, secs: 2.2, turn: 0.1 }, { at: ids.slice(0, 1), near: 2.3, secs: 2.2 }, { at: null, near: 1.12, secs: 3, turn: 0.22 }] }] });
 
   // What came in all at once says nothing about that day.
   const minute = new Map<number, number>(), at = (i: number) => Math.floor(d.ts[i] / 60000), byDay = new Map<number, number[]>();

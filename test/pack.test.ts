@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { isPack, pack, packName, unpack } from "../server/pack.ts";
+import { looseEnds, setEnd } from "../server/ends.ts";
+import { apply } from "../server/next.ts";
 import { Store } from "../server/store.ts";
 import { record } from "../phone/record.ts";
 import { isLocal } from "../shared/ids.ts";
@@ -132,4 +134,22 @@ test("the phone hands the file over and opens one, also while it follows a compu
   await unpack(third, files[0].bytes);
   assert.deepEqual(texts(third), texts(s));
   assert.equal(third.entry(at(third, "Plan").lines[0].cites[0])!.text, "The big light one, reworded");
+});
+
+test("a file carries connections and put-off loose ends, but hides nothing that was here already", async () => {
+  const s = fresh(), to = fresh(), now = Date.now(), one = s.makeFolder("Boat"), two = s.makeFolder("Garden");
+  const say = (x: Store, text: string, sourceId: string) => x.add({ source: "test", sourceId, speaker: "me", ts: now - 1000, text })!.id;
+  const both = "I still need to call the plumber about the sink.", sail = "I still need to mend the big sail.";
+  to.makeFolder("Kitchen"); say(to, both, "a");
+  const a = say(s, both, "a"), b = say(s, sail, "b"), side = (folderId: number, name: string) => ({ name, folderId });
+  for (const id of [a, b]) setEnd(s, "You", { id }, "no");
+  apply(s, { do: "put", link: { key: `f${one}|f${two}`, a: side(one, "Boat"), b: side(two, "Garden"), mine: true, at: 5, told: { say: "Both need water.", real: true, a: [b], b: [], by: "Claude", at: 5 }, next: [] } });
+  apply(s, { do: "hide", key: "wsail|wsoil" });
+  await carry(s, to);
+  const k = JSON.parse(to.setting("next")!), name = (id: number) => to.folders().find((f) => f.id === id)!.name;
+  assert.deepEqual([k.kept.length, k.hidden, name(k.kept[0].a.folderId), name(k.kept[0].b.folderId), to.entry(k.kept[0].told.a[0])!.text], [1, [], "Boat", "Garden", sail]);
+  assert.deepEqual(looseEnds(to).found.map((e) => e.text), [both]);
+  const empty = fresh();
+  await carry(s, empty);
+  assert.deepEqual([looseEnds(empty).found, JSON.parse(empty.setting("next")!).hidden], [[], ["wsail|wsoil"]]);
 });

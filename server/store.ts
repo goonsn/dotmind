@@ -8,7 +8,7 @@ import { COLORS } from "../shared/palette.ts";
 import { relinked } from "../shared/links.ts";
 import { scrub } from "./scrub.ts";
 import { TAGS, WORD, bare, guessTags, isStop, likely, slip, terms } from "./words.ts";
-import { tr } from "../shared/lang.ts";
+import { lang, tr } from "../shared/lang.ts";
 
 type Row = Record<string, any>;
 export interface ChangeRow { id: number; summary: string; undone: boolean; undo: Undo[] }
@@ -83,21 +83,29 @@ const SCHEMA = `
 /** One kind is looked up by its words, so those are always kept in English. */
 const told = (summary: string) => summary.replace(/^Took out (.+), (\d+) entr(?:y|ies)$/, (_, name, n) => (n === "1" ? tr("Took out {0}, {1} entry", name, n) : tr("Took out {0}, {1} entries", name, n)));
 const asChange = (r: any): ChangeRow => ({ id: r.id, summary: r.summary, undone: !!r.undone, undo: JSON.parse(r.undo) });
-const sha = (s: string) => createHash("sha256").update(s).digest("hex");
+export const sha = (s: string) => createHash("sha256").update(s).digest("hex");
+/** The first so many letters. An emoji takes two places, and half of one would be kept as a broken sign that equals nothing. */
+export const start = (s: string, n: number) => s.slice(0, n).replace(/[\uD800-\uDBFF]$/, "");
 /** A project's name has room for 60 letters. A longer one ends after a whole word. */
-export const fitting = (name: string) => { const s = name.trim(), cut = s.slice(0, 60); return s.length <= 60 || /\s/.test(s[60]) ? cut.trim() : cut.replace(/\s+\S*$/, ""); };
+export const fitting = (name: string) => { const s = name.trim(), cut = start(s, 60); return s.length <= 60 || /\s/.test(s[60]) ? cut.trim() : cut.replace(/\s+\S*$/, ""); };
 const same = (a: string, b: string) => a.toLocaleLowerCase() === b.toLocaleLowerCase();
 /** Written without spaces between the words, so the index only knows whole sentences. */
-const UNSPACED = /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}\p{sc=Thai}]/u;
+export const UNSPACED = /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}\p{sc=Thai}]/u;
+/** What a rule keeps out: "cat" and "cats", but not "education". German also puts the word it is about last, as in "Zahnarzt". */
+const ruled = (value: string, text: string) => {
+  const v = value.toLowerCase(), t = text.toLowerCase(), letter = /[\p{L}\p{N}\p{M}]/u, near = (s: string) => letter.test(s) && !UNSPACED.test(s);
+  for (let i = t.indexOf(v); i >= 0; i = t.indexOf(v, i + 1)) if (!i || !near(v[0]) || !near(t[i - 1]) || (lang === "de" && !near(t[i + v.length] ?? ""))) return true;
+  return false;
+};
 /** An entry whose making was taken back. It is hidden like a private one, and comes back when it is brought in again. */
 const BACK = 2;
 /** When a row was written is no part of what it says. */
 const WHEN = ["updated", "reviewed"];
 /** A text the way it is kept. */
-export const clean = (s: string) => scrub(s.replace(/\r\n/g, "\n").replaceAll("\0", "").trim().slice(0, 200_000)).text;
+export const clean = (s: string) => scrub(start(s.replace(/\r\n/g, "\n").replaceAll("\0", "").trim(), 200_000)).text;
 const flat = (s: string) => s.replace(/\s+/g, " ").trim();
-/** Whether a chat is only called by the first words of this text. */
-export const calledBy = (title: string, text: string) => { const t = flat(title).replace(/(?:…|\.{3})$/, "").trim(), w = flat(text); return !!t && (w.slice(0, 80).trim() === t || (t.length >= 20 && w.startsWith(t))); };
+/** Whether a chat is only called by the first words of this text. Older versions could cut an emoji in two there. */
+export const calledBy = (title: string, text: string) => { const t = flat(title).replace(/(?:…|\.{3}|[\uFFFD\uD800-\uDBFF])$/, "").trim(), w = flat(text); return !!t && (w.slice(0, 80).trim() === t || (t.length >= 20 && w.startsWith(t))); };
 /** Everything that is a chat with an assistant, whoever made it. */
 const CHATS = "('claude', 'claude-code', 'chatgpt', 'gemini', 'codex', 'gemini-cli', 'antigravity', 'assistant')";
 const VISIBLE = "e.private = 0 AND (e.thread_id IS NULL OR t.mine = 1) AND e.text <> ''";
@@ -241,7 +249,7 @@ export class Store {
           if (to && again(`folders:${to}`, "name")) { rest.unshift(u); continue; }
           done.add(key);
           // Nothing anybody wrote is ever dropped from the record; undoing its creation hides it.
-          if (u.table === "entries") { this.run("UPDATE entries SET private = ? WHERE id = ? AND private = 0", BACK, u.id); this.hushTitle(u.id); }
+          if (u.table === "entries") this.setAside(u.id);
           else if (u.table === "notes") this.run("UPDATE notes SET gone = 1 WHERE id = ?", u.id);
           else if (u.table === "folders") this.dropFolder(u.id);
           // Hidden entries may still belong to it, and need it when they come back.
@@ -313,7 +321,7 @@ export class Store {
   private keptOut(source: string, text: string, folderId: number | null) {
     return this.rules().some((r) => r.kind === "source" ? r.value === source
       : r.kind === "folder" ? folderId !== null && Number(r.value) === folderId
-      : text.toLowerCase().includes(r.value.toLowerCase()));
+      : ruled(r.value, text));
   }
 
   logRequest(agent: string, tool: string, detail: string, entries: number) {
@@ -344,23 +352,23 @@ export class Store {
     return row?.id ?? id;
   }
 
-  /** Exact name first, then a name or alias that contains the words asked for. */
-  findFolder(name: string): Folder | null {
+  /** Exact name first, then a name or alias that contains the words asked for. With `whole` only the name itself, now or before, for what changes something. */
+  findFolder(name: string, whole = false): Folder | null {
     const want = name.trim().toLowerCase().replace(/^(?:the|my) /, "").replace(/ (?:folder|project)$/, "");
     if (!want) return null;
     const all = this.folders();
     const exact = all.find((f) => f.name.toLowerCase() === name.trim().toLowerCase());
     if (exact) return exact;
-    const names = (f: Folder) => [f.name, ...f.aliases].map((n) => n.toLowerCase());
-    return all.find((f) => names(f).includes(want))
-      ?? all.find((f) => names(f).some((n) => n.startsWith(want)))
+    const names = (f: Folder) => [f.name, ...f.aliases].map((n) => n.toLowerCase()), called = all.find((f) => names(f).includes(want));
+    if (called || whole) return called ?? null;
+    return all.find((f) => names(f).some((n) => n.startsWith(want)))
       ?? all.find((f) => names(f).some((n) => (n.length > 3 && ` ${want} `.includes(` ${n} `)) || (want.length > 3 && n.includes(want))))
       ?? null;
   }
 
   /** `own` is for somebody who asks for a new folder: a name that another folder only had before is free again. */
   makeFolder(name: string, by = "you", own = false): number {
-    const cut = name.trim().slice(0, 60), called = this.folderNamed(cut) ? cut : fitting(name);
+    const cut = start(name.trim(), 60), called = this.folderNamed(cut) ? cut : fitting(name);
     if (!called) throw new Error(tr("Give the project a name."));
     const id = this.folderNamed(called), there = id && this.get("SELECT by, merged_into m FROM folders WHERE id = ?", id)!;
     if (there && own && there.m && there.by === "renamed") { this.made("folders", id); this.update("folders", id, { name: called, merged_into: null, by }); return id; }
@@ -414,25 +422,25 @@ export class Store {
 
   thread(source: string, sourceId: string, title = ""): number {
     const row = this.get("SELECT id FROM threads WHERE source = ? AND source_id = ?", source, sourceId);
-    const id: number = row?.id ?? this.run("INSERT INTO threads(id, source, source_id, title) VALUES(?,?,?,?)", this.next(), source, sourceId, scrub(title).text.slice(0, 160));
+    const id: number = row?.id ?? this.run("INSERT INTO threads(id, source, source_id, title) VALUES(?,?,?,?)", this.next(), source, sourceId, start(scrub(title).text, 160));
     this.made("threads", id);
     return id;
   }
   threadRow(id: number) { return this.get("SELECT * FROM threads WHERE id = ?", id); }
-  titleThread(id: number, title: string) { this.run("UPDATE threads SET title = ? WHERE id = ?", scrub(title).text.slice(0, 160), id); }
+  titleThread(id: number, title: string) { this.run("UPDATE threads SET title = ? WHERE id = ?", start(scrub(title).text, 160), id); }
   /** Every wording an entry has had, where it was not erased. */
   private wordings(id: number): string[] { return this.all("SELECT text FROM versions WHERE entry_id = ? AND text IS NOT NULL", id).map((v) => v.text); }
   /** Gives a chat the name it has elsewhere. Without one it is called by the first thing asked in it that may be read. */
   nameThread(id: number, title = "", anew = false) {
     const was = (this.threadRow(id)?.title as string) ?? "";
-    let name = scrub(title).text.slice(0, 160);
+    let name = start(scrub(title).text, 160);
     // Of an erased entry nobody knows any more what it said, so a name from elsewhere may give it away.
     if (name && this.all("SELECT id, text FROM entries WHERE thread_id = ? AND private <> 0", id).some((e) => !e.text || this.wordings(e.id).some((w) => calledBy(name, w)))) name = "";
     if (!name && was && !anew) return;
     name ||= this.firstWords(id);
     if (name !== was) this.update("threads", id, { title: name });
   }
-  private firstWords(thread: number): string { return flat(this.get("SELECT text FROM entries WHERE thread_id = ? AND private = 0 AND text <> '' ORDER BY speaker <> 'me', ts, id LIMIT 1", thread)?.text ?? "").slice(0, 80); }
+  private firstWords(thread: number): string { return start(flat(this.get("SELECT text FROM entries WHERE thread_id = ? AND private = 0 AND text <> '' ORDER BY speaker <> 'me', ts, id LIMIT 1", thread)?.text ?? ""), 80); }
   /** A chat called by the words of an entry that was just hidden gets another name. */
   hushTitle(entryId: number) {
     const t = this.get("SELECT t.id, t.title FROM entries e JOIN threads t ON t.id = e.thread_id WHERE e.id = ?", entryId);
@@ -617,6 +625,12 @@ export class Store {
       s.no = s.no.filter((k: string) => !its(k));
       if (Object.keys(s.later).length + s.no.length < all) this.setSetting("ends", JSON.stringify(s));
     } catch { /* there are none */ }
+    try {
+      const s = JSON.parse(this.setting("swings", "")), its = (k: string) => k.split("|").includes(String(id)), n = s.kept.length + s.seen.length + s.no.length;
+      for (const k of ["seen", "no"]) s[k] = s[k].filter((x: string) => !its(x));
+      s.kept = s.kept.filter((k: Row) => !its(k.key));
+      if (s.kept.length + s.seen.length + s.no.length < n) this.setSetting("swings", JSON.stringify(s));
+    } catch { /* there are none */ }
     // What an AI made of it: connections, and notes that wait to be looked over.
     try {
       const s = JSON.parse(this.setting("next", "")), tied = (k: Row) => [k.told?.a, k.told?.b].some((l) => l?.includes(id)) || tells([k.told?.say, ...(k.next ?? []).map((q: unknown) => JSON.stringify(q))].join("\n"));
@@ -642,6 +656,8 @@ export class Store {
   /** Whether the file is sound all through. */
   sound() { try { return Object.values(this.get("PRAGMA quick_check(1)") ?? {})[0] === "ok"; } catch { return false; } }
 
+  /** Hides an entry until the same one comes in again. */
+  setAside(id: number) { this.run("UPDATE entries SET private = ? WHERE id = ? AND private = 0", BACK, id); this.hushTitle(id); }
   setPrivate(id: number, on: boolean) {
     this.tx(() => {
       this.update("entries", id, { private: on ? 1 : 0 });
@@ -940,7 +956,7 @@ export class Store {
         if (n.folderId !== undefined) set.folder_id = n.folderId;
         this.update("notes", id, set);
       } else {
-        id = this.insert("notes", { title: n.title.trim().slice(0, 120), folder_id: n.folderId ?? null, lines, by: n.by, created: now, updated: now, reviewed: now });
+        id = this.insert("notes", { title: start(n.title.trim(), 120), folder_id: n.folderId ?? null, lines, by: n.by, created: now, updated: now, reviewed: now });
       }
       this.insert("note_versions", { note_id: id, title: n.title, lines, by: n.by, at: now });
       return id;

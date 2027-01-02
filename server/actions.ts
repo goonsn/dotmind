@@ -9,7 +9,8 @@ import { fileLoose, fileNew, loose, proposeFolders } from "./organise.ts";
 import { type EndState, looseEnds, setEnd } from "./ends.ts";
 import { lately, pickup } from "./pickup.ts";
 import { count, findPeriod } from "./say.ts";
-import { type Store, fitting } from "./store.ts";
+import { type Store, UNSPACED, clean, fitting } from "./store.ts";
+import { markFor, marksOf, swings } from "./swings.ts";
 import { TAGS } from "./words.ts";
 import { key, lang, place, tr } from "../shared/lang.ts";
 
@@ -87,7 +88,10 @@ const notes = (n: number) => count(n, key("{0} note"), key("{0} notes")), ends =
 const ONOFF = ["on", "off"] as const;
 const S = (description: string, en?: readonly string[]) => ({ type: "string", description, ...(en ? { enum: en } : {}) });
 const IDS = { type: "array", items: { type: "string" }, description: 'Entry ids, such as ["e12", "e40"].' };
-const FOLDER = S("Folder name. A former or partial name works too.");
+const FOLDER = S("Folder name. A former or partial name works too."), INTO = S("The folder's full name. A former name works too.");
+/** What has no project is called that, so no project can be. */
+const nowhere = (name: unknown) => ["unsorted", tr("Unsorted").toLowerCase()].includes(String(name).trim().toLowerCase());
+const notThat = (name: unknown) => { if (nowhere(name)) throw new Error(tr("There is already a project called {0}.", tr("Unsorted"))); };
 const PERIOD = S('A stretch of time in plain words or dates: "last spring", "March to May 2026", "yesterday", "2026-04-01 to 2026-04-15".');
 const SPEAKER = S("Whose words: me (the person), ai, or other people.", ["me", "ai", "other"]);
 
@@ -106,8 +110,8 @@ function seenIds({ store, actor }: Ctx, v: unknown): number[] {
   return ids;
 }
 
-function folderNamed(store: Store, name: string) {
-  const f = store.findFolder(name);
+function folderNamed(store: Store, name: string, whole = false) {
+  const f = store.findFolder(String(name), whole);
   // An assistant is told every name there is. `act` in intent.ts tells a person which one they may have meant.
   if (!f) throw Object.assign(new Error(`There is no project called "${name}". Projects: ${store.folders().map((x) => x.name).join(", ") || "none yet"}.`), { noProject: name });
   return f;
@@ -146,8 +150,10 @@ export function describe(store: Store, f: Filter): string {
 const line = (store: Store, e: Entry, max = 420) => {
   const folder = e.folderId ? store.folders().find((f) => f.id === e.folderId)?.name : "Unsorted";
   const body = e.text.length > max ? `${e.text.slice(0, max)}… (${e.text.length} characters)` : e.text;
-  return `[e${e.id}] ${day(e.ts)} · ${e.speaker === "me" ? "the person" : e.author} · ${folder} · ${SOURCE_NAMES[e.source] ?? e.source}${e.threadTitle ? ` · "${e.threadTitle}"` : ""}\n  ${body.replaceAll("\n", "\n  ")}`;
+  return `[e${e.id}] ${day(e.ts)} · ${e.speaker === "me" ? "the person" : e.author} · ${folder} · ${SOURCE_NAMES[e.source] ?? e.source}${e.threadTitle ? ` · "${e.threadTitle}"` : ""}\n  ${body.replaceAll("\n", "\n  ")}${markFor(store, e.id, day)}`;
 };
+/** What an AI has to know about entries whose words it got without their numbers. */
+const replaced = (store: Store, ids: (number | undefined)[]) => { const l = [...new Set(ids)].flatMap((id) => { const m = id ? markFor(store, id, day) : ""; return m ? `\n[e${id}]${m}` : []; }); return l.length ? `\n\nSome of this no longer counts:${l.join("")}` : ""; };
 const lines = (store: Store, list: Entry[], max?: number) => list.map((e) => line(store, e, max)).join("\n\n");
 
 const NOTE_LINES = {
@@ -322,7 +328,7 @@ export const ACTIONS: Action[] = [
       if (!n) throw new Error(`There is no note called "${a.title}". Notes: ${store.notes().map((x) => x.title).join(", ") || "none yet"}.`);
       return {
         chip: tr("Reading {0}", n.title), view: { screen: "notes", note: n.id }, read: n.newer.map((e) => e.id),
-        text: `# ${n.title}\nUpdated ${day(n.updated)}.\n${store.open(n.lines).map((l) => `${l.text}${l.cites.length ? ` (${l.cites.map((c) => `e${c}`).join(", ")})` : ""}`).join("\n")}`
+        text: `# ${n.title}\nUpdated ${day(n.updated)}.\n${store.open(n.lines).map((l) => `${l.text}${l.cites.length ? ` (${l.cites.map((c) => { const [m] = marksOf(store, c); return `e${c}${m ? `, no longer counts, see e${m.id}` : ""}`; }).join(", ")})` : ""}`).join("\n")}`
           + (n.newer.length ? `\n\nNewer entries on this subject:\n${lines(store, n.newer, 600)}` : "\n\nNothing newer on this subject."),
       };
     },
@@ -356,11 +362,11 @@ export const ACTIONS: Action[] = [
     name: "show", kind: "window",
     about: "Light entries in the brain by folder, period, speaker, words or ids, and say how many there are. Use for \"show me everything about X\".",
     props: { query: S("Words the entries must contain. Leave out to show a whole folder or period."), folder: FOLDER, period: PERIOD, speaker: SPEAKER, tag: S("Only entries with this tag.", TAGS), source: S("Only entries from this app or place, such as ChatGPT."), ids: IDS, label: S("Short name for what is shown, used with ids.") },
-    run: ({ store }, a) => {
+    run: ({ store, actor }, a) => {
       const f = filterOf(store, a);
       let some = false;
-      if (a.ids?.length) { f.ids = toIds(a.ids); f.label = a.label ?? tr("a selection"); }
-      else if (a.query) { const found = store.seek(a.query, f, 2000); f.ids = found.ids; f.label = `“${a.query}”`; some = !found.every; }
+      if (a.ids?.length) { f.ids = toIds(a.ids).filter((id) => store.entry(id, actor === "You")); f.label = a.label ?? tr("a selection"); }
+      else if (a.query) { const found = store.seek(a.query, f, 100000); f.ids = found.ids; f.label = `“${a.query}”`; some = !found.every; }
       if (a.tag || a.source) {
         const d = store.brain(), tag = TAGS.indexOf(a.tag), from = a.source ? sourceKey(a.source) : undefined, ids = f.ids ? new Set(f.ids) : null;
         if (a.tag && tag < 0) throw new Error(`Tags: ${TAGS.join(", ")}.`);
@@ -480,10 +486,10 @@ export const ACTIONS: Action[] = [
       const source = actor === "Claude" ? "claude" : actor === "Antigravity" ? "antigravity" : "assistant";
       const threadId = old && old.source === source ? old.id as number : store.thread(source, `live:${randomUUID()}`, a.title);
       const row = store.threadRow(threadId)!, id = `c${threadId}`;
-      const last = store.threadEntries(threadId).filter((e) => e.speaker === "me").at(-1);
+      const had = store.threadEntries(threadId), at = had.findLastIndex((e) => e.speaker === "me"), last = had[at], reply = had.slice(at + 1).find((e) => e.speaker === "ai");
       const now = Date.now(), key = `live:${randomUUID()}`;
-      // The same message twice in a moment is one message.
-      if (last && last.text === String(a.asked).trim() && now - last.ts < 60_000) return { chip: tr("Already saved"), text: `Already saved. This conversation is ${id}.` };
+      // The same message twice in a moment is one message, unless it got another answer: "yes" can be said twice.
+      if (last && last.text === clean(String(a.asked)) && (!reply || reply.text === clean(String(a.answer))) && now - last.ts < 60_000) return { chip: tr("Already saved"), text: `Already saved. This conversation is ${id}.` };
       const one = (speaker: "me" | "ai", text: string, ts: number) => store.add({ source, sourceId: `${key}:${speaker}`, threadId, speaker, author: speaker === "me" ? "You" : actor, ts, text, folderId: row.folder_id });
       const kept = store.tx(() => [one("me", String(a.asked), now - 1), one("ai", String(a.answer), now)].filter(Boolean).length);
       if (kept) { store.nameThread(threadId); fileNew(store, [threadId]); }
@@ -498,7 +504,8 @@ export const ACTIONS: Action[] = [
     run: ({ store, actor }, a) => {
       const you = actor === "You";
       const { out, changeId } = store.change(actor, (r) => r ? tr("Kept “{0}”", String(a.text).slice(0, 60)) : tr("Kept nothing"), () => {
-        const folderId = a.folder ? store.findFolder(a.folder)?.id ?? store.makeFolder(a.folder, actor) : null;
+        const none = a.folder ? nowhere(a.folder) : you && a.quiet && a.folder === null;
+        const folderId = a.folder && !none ? store.findFolder(a.folder, true)?.id ?? store.makeFolder(a.folder, actor) : null;
         const speaker = a.speaker ?? (you ? "me" : "ai");
         const r = store.add({
           source: you ? "written" : "assistant", kind: "memory", speaker, ts: Date.now(), text: a.text, folderId,
@@ -507,7 +514,7 @@ export const ACTIONS: Action[] = [
         if (r && a.tag) store.tag([r.id], a.tag);
         if (r && you && a.quiet && /^\s*- \[ ?\]/.test(a.text)) store.tag([r.id], "to do");
         // Somebody who picked Unsorted themself says so with null, and then nothing is guessed.
-        if (r && !folderId && !(you && a.quiet && a.folder === null)) fileNew(store, [], [r.id]);
+        if (r && !folderId && !none) fileNew(store, [], [r.id]);
         return r;
       });
       if (!out) return { chip: tr("Kept out by a rule"), text: you ? tr("Nothing was kept: it is empty or one of your rules keeps it out.") : "Nothing was kept: it is empty or one of the person's rules keeps it out." };
@@ -523,10 +530,10 @@ export const ACTIONS: Action[] = [
     run: (c, a) => {
       const { store, actor } = c, e = store.entry(toId(a.id));
       if (!e) throw new Error(`There is no entry ${a.id}.`);
-      const at = a.find ? e.text.toLowerCase().indexOf(String(a.find).toLowerCase()) : -1;
-      if (a.find && at < 0) throw new Error(c.actor === "You" ? tr("That entry doesn't say “{0}”. Open the one you mean and tell me again.", a.find) : `e${e.id} does not say "${a.find}".`);
+      const at = a.find ? placeOf(e.text, String(a.find)) : null;
+      if (a.find && !at) throw new Error(c.actor === "You" ? tr("That entry doesn't say “{0}”. Open the one you mean and tell me again.", a.find) : `e${e.id} does not say "${a.find}".`);
       if (!a.find && !a.text) throw new Error("Say what to change: find and replace, or text.");
-      const next = a.find ? e.text.slice(0, at) + (a.replace ?? "") + e.text.slice(at + a.find.length) : a.text;
+      const next = at ? e.text.slice(0, at.from) + (a.replace ?? "") + e.text.slice(at.to) : a.text;
       const { changeId } = store.change(actor, a.find ? tr("Corrected “{0}” to “{1}”", a.find, a.replace ?? "") : tr("Reworded an entry"), () => store.editEntry(e.id, next, actor));
       return { chip: tr("Correcting the entry"), changeId, read: [e.id], view: { entry: e.id }, text: `e${e.id} now reads:\n${next}\nThe earlier wording is in its history.` };
     },
@@ -538,6 +545,7 @@ export const ACTIONS: Action[] = [
     run: (c, a) => {
       const { store, actor } = c, ids = a.ids?.length ? seenIds(c, a.ids) : [];
       a = { ...a, name: fitting(String(a.name)) };
+      notThat(a.name);
       const { changeId } = store.change(actor, tr("Made the project {0}", a.name), () => {
         const id = store.makeFolder(a.name, actor, true);
         if (ids.length) fileThem(store, ids, id, a.conversations);
@@ -548,9 +556,9 @@ export const ACTIONS: Action[] = [
   {
     name: "file_entries", kind: "write",
     about: "Move entries into a folder. With conversations: true, each id moves its whole conversation.",
-    props: { ids: IDS, folder: FOLDER, conversations: { type: "boolean" } }, required: ["ids", "folder"],
+    props: { ids: IDS, folder: INTO, conversations: { type: "boolean" } }, required: ["ids", "folder"],
     run: (c, a) => {
-      const { store, actor } = c, f = /^unsorted$/i.test(a.folder) ? { id: null, name: tr("Unsorted") } : folderNamed(store, a.folder), ids = seenIds(c, a.ids);
+      const { store, actor } = c, f = nowhere(a.folder) ? { id: null, name: tr("Unsorted") } : folderNamed(store, a.folder, true), ids = seenIds(c, a.ids);
       const { out: n, changeId } = store.change(actor, (n) => tr("Filed {0} in {1}", entries(n), f.name), () => fileThem(store, ids, f.id, a.conversations));
       return { chip: tr("Filing {0} in {1}", entries(n), f.name), changeId, text: tr("Filed {0} in {1}.", entries(n), f.name) };
     },
@@ -560,18 +568,19 @@ export const ACTIONS: Action[] = [
     about: "Two folders are the same project: make one part of the other. The old name keeps working as another name.",
     props: { from: S("The folder that disappears."), into: S("The folder that stays.") }, required: ["from", "into"],
     run: ({ store, actor }, a) => {
-      const from = folderNamed(store, a.from);
-      const into = folderNamed(store, a.into);
+      const from = folderNamed(store, a.from, true);
+      const into = folderNamed(store, a.into, true);
       const { changeId } = store.change(actor, tr("Merged {0} into {1}", from.name, into.name), () => store.mergeFolders(from.id, into.id));
       return { chip: tr("Merging {0} into {1}", from.name, into.name), changeId, view: { screen: "brain", filter: { folders: [into.id] } }, text: `${from.name} is now part of ${into.name}, which holds ${entries(from.count + into.count)}. The old name still finds it.` };
     },
   },
   {
     name: "rename_folder", kind: "write", about: "Give a folder a better name.",
-    props: { folder: FOLDER, name: S("The new name.") }, required: ["folder", "name"],
+    props: { folder: INTO, name: S("The new name.") }, required: ["folder", "name"],
     run: ({ store, actor }, a) => {
-      const f = folderNamed(store, a.folder);
+      const f = folderNamed(store, a.folder, true);
       a = { ...a, name: fitting(String(a.name)) };
+      notThat(a.name);
       if (store.folders().some((x) => x.id !== f.id && x.name.toLowerCase() === String(a.name).trim().toLowerCase())) throw new Error(tr("There is already a project called {0}.", String(a.name).trim()));
       const { changeId } = store.change(actor, tr("Renamed {0} to {1}", f.name, a.name), () => store.renameFolder(f.id, a.name));
       return { chip: tr("Renaming {0} to {1}", f.name, a.name), changeId, text: tr("{0} is now called {1}.", f.name, a.name) };
@@ -639,10 +648,10 @@ export const ACTIONS: Action[] = [
   {
     name: "write_note", kind: "write",
     about: "Write a new note, or replace one of the same title. Every line that states something should cite the entries it came from.",
-    props: { title: S("Note title."), lines: NOTE_LINES, folder: FOLDER }, required: ["title", "lines"],
+    props: { title: S("Note title."), lines: NOTE_LINES, folder: INTO }, required: ["title", "lines"],
     run: ({ store, actor }, a) => {
       const old = store.notes().find((n) => n.title.toLowerCase() === String(a.title).trim().toLowerCase());
-      const folderId = a.folder ? folderNamed(store, a.folder).id : undefined;
+      const folderId = a.folder ? folderNamed(store, a.folder, true).id : undefined;
       const { out: id, changeId } = store.change(actor, old ? tr("Rewrote the note {0}", a.title) : tr("Wrote the note {0}", a.title), () => store.saveNote({ id: old?.id, title: a.title, lines: whole(store, old ? store.note(old.id)!.lines : [], a.lines, actor), folderId, by: actor }));
       return { chip: tr("Writing {0}", a.title), changeId, view: { screen: "notes", note: id }, text: `Saved "${a.title}".` };
     },
@@ -672,7 +681,7 @@ export const ACTIONS: Action[] = [
     }, required: ["title"],
     run: ({ store, actor }, a) => {
       const { n, next } = edited(store, a, actor);
-      const title = String(a.rename ?? "").trim() || n.title, folderId = a.folder ? folderNamed(store, a.folder).id : undefined;
+      const title = String(a.rename ?? "").trim() || n.title, folderId = a.folder ? folderNamed(store, a.folder, true).id : undefined;
       if (title === n.title && folderId === undefined && JSON.stringify(next) === JSON.stringify(n.lines)) throw new Error("Say what to change: change, add, rename or folder.");
       const { changeId } = store.change(actor, tr("Changed the note {0}", n.title), () => store.saveNote({ id: n.id, title, lines: next, folderId, by: actor }));
       return { chip: tr("Changing {0}", title), changeId, view: { screen: "notes", note: n.id }, text: `Saved. "${title}" now reads:\n${store.open(next).map((l) => l.text).join("\n")}` };
@@ -731,7 +740,7 @@ export const ACTIONS: Action[] = [
       return {
         chip: tr("Where you were with {0}", p.name), view: { screen: "brain", filter: { folders: [id] }, entry: undefined, pickup: { folder: id } },
         read: [...new Set([p.last?.id, p.answer?.id, ...[...p.settled, ...p.open].map((l) => l.id)].filter((n): n is number => !!n))],
-        text: p.last ? p.text : `The person has written nothing in ${p.name} yet.${p.file ? ` The newest file is “${p.file.title}”.` : ""}`,
+        text: p.last ? `${p.text}${replaced(store, [p.last.id, ...p.settled, ...p.open].map((l) => (typeof l === "number" ? l : l.id)))}` : `The person has written nothing in ${p.name} yet.${p.file ? ` The newest file is “${p.file.title}”.` : ""}`,
         ...(!p.last && { told: [tr("You have written nothing in {0} yet.", p.name), p.file && tr("The newest file is “{0}”.", p.file.title)].filter(Boolean).join(" ") }),
       };
     },
@@ -740,12 +749,26 @@ export const ACTIONS: Action[] = [
     name: "loose_ends", kind: "read",
     about: "What the person still means to do: what they marked as a loose end, and lines with an empty square in their entries and notes. Use it when they ask what is still open or what they had left to do.",
     props: { folder: FOLDER },
-    run: ({ store }, a) => {
+    run: ({ store, actor }, a) => {
       const f = a.folder ? folderNamed(store, String(a.folder)) : null, open = looseEnds(store).open.filter((e) => !f || e.folderId === f.id), some = open.slice(0, 60), names = new Map(store.folders().map((x) => [x.id, x.name]));
       return {
         chip: tr("Looking for loose ends"), read: [...new Set(some.flatMap((e) => e.id ?? []))],
-        text: open.length ? `${f ? tr("{0} in {1}, newest first:", ends(open.length), f.name) : tr("{0}, newest first:", ends(open.length))}\n${some.map((e) => `- ${e.text} (${[day(e.ts), names.get(e.folderId ?? 0)].filter(Boolean).join(", ")}) [${e.note ? `n${e.note}` : `e${e.id}`}]`).join("\n")}${open.length > some.length ? `\n${tr("And {0} more.", open.length - some.length)}` : ""}`
+        text: open.length ? `${f ? tr("{0} in {1}, newest first:", ends(open.length), f.name) : tr("{0}, newest first:", ends(open.length))}\n${some.map((e) => `- ${e.text} (${[day(e.ts), names.get(e.folderId ?? 0)].filter(Boolean).join(", ")}) [${e.note ? `n${e.note}` : `e${e.id}`}]`).join("\n")}${open.length > some.length ? `\n${tr("And {0} more.", open.length - some.length)}` : ""}${actor === "You" ? "" : replaced(store, some.map((e) => e.id))}`
           : f ? tr("Nothing is left open in {0}.", f.name) : tr("Nothing is left open."),
+      };
+    },
+  },
+  {
+    name: "changed_mind", kind: "read",
+    about: "Where the person changed their mind: what they said first, the opposite they said later, and which of the two counts. Use it when they ask where they changed their mind or contradicted themselves. It lists what was found before and opens it in the window.",
+    props: { folder: FOLDER },
+    run: ({ store }, a) => {
+      const f = a.folder ? folderNamed(store, String(a.folder)) : null, all = swings(store).filter((s) => s.pick !== "no" && (!f || s.then.folderId === f.id || s.now.folderId === f.id)), some = all.slice(0, 20);
+      const counts = { first: tr("The first one counts."), newer: tr("The newer one counts."), both: tr("Both count."), no: "" };
+      return {
+        chip: tr("Looking for changes of mind"), view: { screen: "next", part: "swings" }, read: some.flatMap((s) => [s.then.id, s.now.id]),
+        text: all.length ? `${all.length === 1 ? tr("You changed your mind here:") : tr("You changed your mind in {0} places, newest first:", all.length)}\n${some.map((s) => `- ${s.about ? `${s.about.replace(/^./u, (x) => x.toUpperCase())}. ` : ""}${day(s.then.ts)}: “${s.then.quote}” [e${s.then.id}] ${day(s.now.ts)}: “${s.now.quote}” [e${s.now.id}] ${s.pick ? counts[s.pick] : tr("You haven't said which one counts.")}`).join("\n")}${all.length > some.length ? `\n${tr("And {0} more.", all.length - some.length)}` : ""}`
+          : f ? tr("No change of mind is known in {0}. Your AI can look for more on this page.", f.name) : tr("No change of mind is known yet. Your AI can look for them on this page."),
       };
     },
   },
@@ -766,6 +789,12 @@ export const ACTIONS: Action[] = [
 ];
 
 const sourceKey = (said: unknown) => Object.entries(SOURCE_NAMES).find(([k, v]) => [k, v.toLowerCase()].includes(String(said).trim().toLowerCase()))?.[0];
+/** Where these words stand: by themselves if they do, and only else in the middle of others, as 4000 does in 14,000. */
+export function placeOf(t: string, words: string): { from: number; to: number; alone: boolean } | null {
+  const one = (a = "", b = "") => (/\d/.test(a) && /\d/.test(b)) || (/\p{L}/u.test(a) && /\p{L}/u.test(b) && !UNSPACED.test(a + b)), all = [...t.matchAll(new RegExp(words.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "giu"))].map((m) => ({ from: m.index, to: m.index + m[0].length }));
+  const alone = all.find(({ from, to }) => !one(t[from - 1], t[from]) && !one(t[to - 1], t[to]) && !(/\d/.test(t[from]) && /\d[.,]$/.test(t.slice(0, from))) && !(/\d/.test(t[to - 1]) && /^[.,]\d/.test(t.slice(to))));
+  return alone ? { ...alone, alone: true } : all[0] ? { ...all[0], alone: false } : null;
+}
 /** The sentence that has these words, or as many of them as one has. */
 export function sentenceWith(t: string, words: string, max = 180) {
   const want = (words.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []).map((w) => (w.length > 5 ? w.slice(0, -2) : w)), all = t.replace(/\s+/g, " ").trim().match(/.+?(?:[.!?](?=\s|$)|$)/g) ?? [t];
@@ -806,7 +835,7 @@ export function blind(store: Store, name: string, a: any) {
   const titles = new Set(store.notes().map((n) => n.title.toLowerCase())), title = String(a?.title ?? "").trim();
   let as = title;
   for (let i = 2; titles.has(as.toLowerCase()); i++) as = `${title} ${i}`;
-  return { ...a, title: as, folder: a?.folder && store.findFolder(a.folder) ? a.folder : undefined, lines: Array.isArray(a?.lines) ? a.lines.map((l: any) => (typeof l === "string" ? l : { text: l?.text })) : a?.lines };
+  return { ...a, title: as, folder: a?.folder && store.findFolder(String(a.folder), true) ? a.folder : undefined, lines: Array.isArray(a?.lines) ? a.lines.map((l: any) => (typeof l === "string" ? l : { text: l?.text })) : a?.lines };
 }
 /** What may be said about how it went: never a word, name or number out of the record. */
 export function bare(name: string, r: Result | null): string {

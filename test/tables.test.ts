@@ -4,6 +4,7 @@ import { core } from "../server/core.ts";
 import { understand } from "../server/intent.ts";
 import { fillSample } from "../server/sample.ts";
 import { Store } from "../server/store.ts";
+import { buildTable } from "../shared/table.ts";
 
 const setup = () => {
   const store = new Store(":memory:"), sent: { type: string; data: any }[] = [];
@@ -76,4 +77,12 @@ test("whoever asks for a table sees one, whatever the assistant does", () => {
   at.perform("show", { folder: "Greenhouse" }, "Claude", true);
   at.finish(3);
   assert.equal(at.view.screen, "brain", "nobody asked for one here");
+});
+
+test("weeks by months also hold a record of many years", () => {
+  const store = new Store(":memory:"), DAY = 864e5, from = Date.UTC(2006, 0, 2, 12);
+  for (let i = 0; i < 20 * 52; i++) store.add({ source: "written", speaker: "me", ts: from + i * 7 * DAY, text: `Week ${i}` });
+  store.add({ source: "written", speaker: "me", ts: from, text: "A second one in the first week" });
+  const t = buildTable(store.brain(), store.folders(), "week", "month");
+  assert.deepEqual([t.total, t.max], [20 * 52 + 1, 2]);
 });

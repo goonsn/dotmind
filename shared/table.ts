@@ -31,11 +31,12 @@ export function passes(d: BrainData, i: number, f: Filter, idSet?: Set<number> |
 }
 
 export const weekStart = (t: number) => {
+  // In one step: where the clock changes at midnight, a day may begin at one, and going back from there would miss the start of Monday.
   const d = new Date(t);
-  d.setHours(0, 0, 0, 0);
-  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
-  return d.getTime();
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() + 6) % 7)).getTime();
 };
+/** The last moment of its Sunday. A week with a clock change is an hour shorter or longer. */
+export const weekEnd = (t: number) => weekStart(weekStart(t) + 7.5 * DAY) - 1;
 
 export function keysFor(d: BrainData, i: number, dim: Dim): string[] {
   const t = new Date(d.ts[i]);
@@ -81,10 +82,10 @@ export function axisFor(d: BrainData, dim: Dim, seen: Map<string, number>, folde
   }
   if (dim === "week" || dim === "day") {
     const nums = keys.map(Number).sort((a, b) => a - b);
-    const out: Axis[] = [];
+    const out: Axis[] = [], named = new Intl.DateTimeFormat(place("en"), { day: "numeric", month: "short" });
     // Half a day of slack keeps the step on Monday across clock changes.
     for (let t = nums[0]; t <= nums.at(-1)!; t = dim === "week" ? weekStart(t + 7.5 * DAY) : new Date(new Date(t).getFullYear(), new Date(t).getMonth(), new Date(t).getDate() + 1).getTime()) {
-      out.push({ key: String(t), label: new Date(t).toLocaleDateString(place("en"), { day: "numeric", month: "short" }) });
+      out.push({ key: String(t), label: named.format(t) });
     }
     return out;
   }
@@ -117,6 +118,8 @@ export function buildTable(d: BrainData, folders: Folder[], rows: Dim, cols: Dim
   if (!total) return { rows: [], cols: [], cells: [], max: 0, total };
   const R = axisFor(d, rows, seenR, folders);
   const C = axisFor(d, cols, seenC, folders);
+  let max = 0;
+  for (const list of cells.values()) max = Math.max(max, list.length);
   const grid = R.map((r) => C.map((c) => cells.get(`${r.key}|${c.key}`) ?? []));
-  return { rows: R, cols: C, cells: grid, max: Math.max(...grid.flat().map((c) => c.length)), total };
+  return { rows: R, cols: C, cells: grid, max, total };
 }

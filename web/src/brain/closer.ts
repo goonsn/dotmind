@@ -1,4 +1,4 @@
-import { place } from "../../../shared/lang.ts";
+import { place, tr } from "../../../shared/lang.ts";
 import * as THREE from "three";
 import { ARMS, BRAIN, HEART, PARTS, RIBS, SKULL, SPINE, opened, shut } from "./anatomy.ts";
 import type { Body, V } from "./bodies.ts";
@@ -100,7 +100,7 @@ export class Closer {
       this.tags.forEach((t) => { t.el.remove(); t.line.remove(); t.dot.remove(); });
       this.tags = parts.map((part) => {
         const el = document.createElement("button"), who = document.createElement("b"), count = document.createElement("i"), line = document.createElementNS("http://www.w3.org/2000/svg", "polyline"), dot = document.createElementNS("http://www.w3.org/2000/svg", "circle");
-        el.append(part.name, who, count); if (NARROW[part.key]) who.style.setProperty("--most", `${NARROW[part.key]}px`); el.type = "button"; dot.setAttribute("r", "2.5");
+        el.append(tr(part.name), who, count); if (NARROW[part.key]) who.style.setProperty("--most", `${NARROW[part.key]}px`); el.type = "button"; dot.setAttribute("r", "2.5");
         const tag: Tag = { part, el, who, count, line, dot, y: NaN, go: 1, goal: 1, wait: 0, way: "", ax: 0, ay: 0, wide: null };
         el.onclick = () => this.pick(tag.part); el.onpointerenter = () => { this.hot = part.zone; this.held = true; }; el.onpointerleave = () => { this.hot = null; this.held = false; };
         this.names.append(el); this.svg.append(line, dot);

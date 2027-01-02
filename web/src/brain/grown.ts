@@ -207,9 +207,8 @@ function strew(z: number, s: Specks, n: number, till: number) {
   const list: number[] = []; let most = 0, lo = Infinity, hi = -Infinity;
   for (let i = 0; i < s.n; i++) if (s.order[i] <= till) { list.push(i); most = Math.max(most, s.share[i]); lo = Math.min(lo, s.pos[i * 3 + 1]); hi = Math.max(hi, s.pos[i * 3 + 1]); }
   if (!list.length) list.push(0);
-  const from: number[] = [];
-  const c = scatter(n, 71 + z, (r) => { const i = list[Math.floor(r() * list.length)]; if (r() * most > s.share[i]) return null; from.push(i); return { p: [0, 1, 2].map((k) => s.pos[i * 3 + k] + s.face[i * 3 + k] * 0.0015) as V, s: 1 }; }, Math.max(0.12, hi - lo) * 1.3);
-  const near = new Map(from.map((i) => [Math.fround(s.pos[i * 3] + s.face[i * 3] * 0.0015), i])), out = { at: c.pos, from: Int32Array.from({ length: n }, (_, j) => near.get(c.pos[j * 3]) ?? list[0]) };
+  const c = scatter(n, 71 + z, (r) => { const i = list[Math.floor(r() * list.length)]; if (r() * most > s.share[i]) return null; return { p: [0, 1, 2].map((k) => s.pos[i * 3 + k] + s.face[i * 3 + k] * 0.0015) as V, s: 1, of: i }; }, Math.max(0.12, hi - lo) * 1.3);
+  const out = { at: c.pos, from: c.of };
   if (LAID.size > 40) LAID.delete(LAID.keys().next().value!);
   LAID.set(key, out);
   return out;

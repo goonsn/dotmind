@@ -127,6 +127,28 @@ test("a damaged record is offered a copy, and Mindspeck goes on with it", { time
   assert.ok(readdirSync(h).some((f) => f.startsWith("record-aside-")), "the damaged file is kept");
 });
 
+async function opened(h: string, port: number) {
+  started.push(spawn(process.execPath, ["server/main.ts", "--home", h, "--port", String(port)], { cwd: join(import.meta.dirname, ".."), env: { ...process.env, DOTMIND_HOME: h, USERPROFILE: h, HOME: h, APPDATA: h, LOCALAPPDATA: h, CLAUDE_CONFIG_DIR: join(h, "nc"), GEMINI_CLI_HOME: join(h, "ng") }, stdio: "ignore" }));
+  let state: any; for (let i = 0; i < 60 && !state; i++) { await nap(200); state = await fetch(`http://localhost:${port}/api/state`).then((r) => r.json()).catch(() => null); }
+  return state;
+}
+
+test("two exports of the same kind that come in at once are taken out one by one", { timeout: 30_000 }, async () => {
+  const h = home(), port = 25008; await opened(h, port);
+  const api = (path: string, body?: string) => fetch(`http://localhost:${port}/api/${path}`, body === undefined ? {} : { method: "POST", headers: { "x-dotmind": "1" }, body }).then((r) => r.json() as any);
+  const chats = (by: string) => JSON.stringify(Array.from({ length: 120 }, (_, i) => ({ conversation_id: `${by}${i}`, title: "", create_time: 1_700_000_000 + i, mapping: { a: { message: { id: `${by}${i}-a`, author: { role: "user" }, create_time: 1_700_000_000 + i, content: { content_type: "text", parts: [`${by} asks ${i}`] } } } } })));
+  await Promise.all(["Anna", "Bert"].map((by) => api(`file?name=${by}.json`, chats(by))));
+  const first = (await api("imports")).find((i: any) => i.name === "Anna.json");
+  await api("import/out", JSON.stringify(first));
+  assert.equal((await api("state")).ownCount, 120);
+});
+
+test("Mindspeck opens when the file about the main copy was only half written", { timeout: 30_000 }, async () => {
+  const h = home(), port = 25007, s = new Store(join(h, "record.db")); say(s, "Still here"); s.close();
+  writeFileSync(join(h, "main.json"), "\0".repeat(300));
+  assert.equal((await opened(h, port))?.ownCount, 1);
+});
+
 test("the copy that is about to be used stays, whatever else has to go", async () => {
   const h = home(), c = new Copies(h), s = new Store(join(h, "record.db"));
   say(s, "Morning words"); const first = c.make(s)!.file;

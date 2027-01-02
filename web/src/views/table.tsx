@@ -185,7 +185,7 @@ export function TableView({ arriving, landed }: { arriving: boolean; landed: () 
   const pick = (axis: "rows" | "cols", v: Dim) => change(axis === "rows" ? { rows: v, cols: v === spec.cols ? spec.rows : spec.cols } : { cols: v, rows: v === spec.rows ? spec.cols : spec.rows });
   // Where a year doesn't fit beside its month, January is called by the year. A name that would touch the one before it is left out.
   const every = Math.ceil(30 / Math.max(1, cw)), wide = (s: string) => s.length * 6.7, named = new Set<number>(); let end = -99;
-  const names = t.cols.map((c, i) => (i && /^Jan \d\d$/.test(c.label) && wide(c.label) > cw - 4 ? `20${c.label.slice(4)}` : c.label));
+  const names = t.cols.map((c, i) => (spec.cols === "month" && i && /^Jan \d\d$/.test(c.label) && wide(c.label) > cw - 4 ? `20${c.label.slice(4)}` : c.label));
   names.forEach((s, i) => { const mid = (i + 0.5) * cw, half = wide(s) / 2; if (i % every || mid - half < end + 4) return; named.add(i); end = mid + half; });
   return (
     <section className={`view table ${arriving ? "arriving" : ""}`}>

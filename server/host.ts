@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { BLOCK, type Block, type Done, type Half, type Keys, type Op, type Rows, type Sheet, TABLES, asOf, half, hex, keysOf, lock, meet, pairUp, promise, random, unhex, unlock } from "../shared/channel.ts";
 import { rename } from "../shared/ids.ts";
 import { type Core, core, redo } from "./core.ts";
-import type { NextJob } from "../shared/types.ts";
+import type { NextAt } from "../shared/types.ts";
 import type { Ask } from "./next.ts";
 import type { Store } from "./store.ts";
 import { type Lang, isLang, tr } from "../shared/lang.ts";
@@ -11,7 +11,7 @@ import { type Lang, isLang, tr } from "../shared/lang.ts";
 type Tell = (type: string, data: unknown) => void;
 interface Device { id: string; name: string; secret: string; since: number; seen: number }
 /** One connection an AI works on for another device, which asks now and then whether it is done. */
-interface Job { id: number; key: string; /** How often something was heard of it, and what. */ n: number; at?: Pick<NextJob, "reads" | "steps">; over: boolean; error?: string; waiting: (() => void) | null; stop(): void }
+interface Job { id: number; key: string; /** How often something was heard of it, and what. */ n: number; at?: NextAt; over: boolean; error?: string; waiting: (() => void) | null; stop(): void }
 interface Live { job?: Job; keys: Keys; seat: Core; sessions: Map<string, Set<number>>; events: { n: number; type: string; data: unknown }[]; count: number; waiting: (() => void) | null; chatting: boolean; reading: number; met: Set<string> }
 interface Try { sid: string; id: string; name: string; own: Half; other: Uint8Array<ArrayBuffer>; number?: string; secret?: string; answer?: boolean }
 /** One question from the network, and how to answer it. */
@@ -37,14 +37,14 @@ interface Options {
   chat(text: string, engine: string, at: Core, tell: Tell, model?: string, lang?: Lang): Promise<void>;
   stop(): void;
   /** Lets this computer's AI work on a connection for another device. */
-  think?(a: Ask, found: (key: string) => void, steps: (at: Pick<NextJob, "reads" | "steps">) => void): { done: Promise<string>; stop(): void };
+  think?(a: Ask, found: (key: string) => void, steps: (at: NextAt) => void): { done: Promise<string>; stop(): void };
   forget(at: Core): void;
 }
 
 const WAIT = 180_000;
 /** Old changes can hold a lot, and only the newest are ever taken back. */
 const CHANGES = 300;
-const SETTINGS = ["groups", "homes", "spaces", "look", "sight", "next", "imports", "ends"];
+const SETTINGS = ["groups", "homes", "spaces", "look", "sight", "next", "imports", "ends", "swings"];
 
 export class Host {
   private o: Options;
@@ -261,7 +261,7 @@ export class Host {
       const run = this.o.think(a, (key) => { job.key = key; job.n++; tell(); }, (at) => { job.at = at; job.n++; tell(); });
       job.stop = run.stop;
       run.done.then((key) => { job.key = key; }, (e) => { job.error = (e as Error).message; }).finally(() => { job.over = true; tell(); });
-      return { id: job.id, steps: true };
+      return { id: job.id, steps: true, swings: true };
     }
     if (path === "next/poll") {
       const { job } = live;

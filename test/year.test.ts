@@ -92,5 +92,7 @@ test("the first and last words come before the whole year, and only where there 
 test("the camera moves in every chapter, and goes close in most of them", () => {
   const list = Array.from({ length: 60 }, (_, i) => ({ ts: at(1 + (i % 6), 1 + (i % 9)) + i * 7e6, folder: (i % 3) + 1 })), c = chapters(brain(list), FOLDERS, yearOf(2026), +new Date(2026, 11, 28)).chapters;
   for (const x of c) for (const shot of x.shots) { assert.ok(shot.go.length > 0); assert.ok(shot.go.every((s) => s.near >= 1 && s.secs > 0)); assert.ok(shot.go.reduce((n, s) => n + s.secs + (s.stay ?? 0), 0) <= shot.secs + 0.01, x.key); }
-  assert.ok(c.filter((x) => x.shots.some((s) => s.go.some((g) => g.near > 3))).length >= 3);
+  assert.ok(c.filter((x) => x.shots.some((s) => s.go.some((g) => g.near > 2))).length >= 3);
+  // The dots may still be flying in from another shape: it stays back until they are there.
+  assert.ok(c[0].shots[0].go[0].near < 1.2 && c[0].shots[0].go[0].secs >= 2);
 });

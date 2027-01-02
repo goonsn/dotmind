@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { diary, trace } from "../app/log.ts";
-import { inside, jotPlace, knownSize, least, textSize } from "../app/place.ts";
+import { inside, jotPlace, knownSize, least, saveIn, textSize } from "../app/place.ts";
 import { relayTo } from "../app/relay.ts";
 
 const nap = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -89,4 +89,10 @@ test("the box for a thought stands in the middle of the screen and never past it
   assert.equal(jotPlace(a, 1, 0).height, 72);
   const small = { x: 0, y: 0, width: 500, height: 300 }, b = jotPlace(small, 1.5, 400);
   assert.ok(b.x >= 0 && b.y >= 0 && b.x + b.width <= 500 && b.y + b.height <= 300);
+});
+
+test("a video can still be saved on a computer without a Videos folder", () => {
+  const pathOf = (name: string) => { if (name === "videos") throw new Error("Failed to get 'videos' path"); return `/me/${name}`; };
+  assert.equal(saveIn("videos", pathOf), "/me/home");
+  assert.equal(saveIn("pictures", pathOf), "/me/pictures");
 });

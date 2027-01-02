@@ -112,9 +112,9 @@ class Wires {
 }
 
 /** Places n dots with even spacing. `draw` offers a point and its shade, or nothing. */
-function scatter(n: number, seed: number, draw: (r: Rnd) => { p: V; s: number; /** How much more room it wants than the others. */ g?: number } | null, start = 7) {
+function scatter(n: number, seed: number, draw: (r: Rnd) => { p: V; s: number; /** How much more room it wants than the others. */ g?: number; /** The speck it lies on. */ of?: number } | null, start = 7) {
   const rnd = random(seed);
-  const pos = new Float32Array(n * 3), shade = new Float32Array(n);
+  const pos = new Float32Array(n * 3), shade = new Float32Array(n), of = new Int32Array(n);
   let gap = start / Math.sqrt(n);
   const cell = gap;
   const grid = new Map<number, number[]>();
@@ -131,12 +131,12 @@ function scatter(n: number, seed: number, draw: (r: Rnd) => { p: V; s: number; /
     if (!free(got.p, got.g ?? 1)) { if (++misses > 22) { gap *= 0.98; misses = 0; } continue; }
     misses = 0;
     pos.set(got.p, i * 3);
-    shade[i] = got.s;
+    shade[i] = got.s; of[i] = got.of ?? 0;
     const at = key(...got.p), list = grid.get(at);
     if (list) list.push(i); else grid.set(at, [i]);
     i++;
   }
-  return { pos, shade, gap };
+  return { pos, shade, gap, of };
 }
 
 // ---- solid shapes, as the distance to their skin ----
@@ -265,10 +265,9 @@ function torso(y: number, a: number, k = 1): V {
 /** The brain on a real backbone, which holds nearly half of the entries. The cord runs down inside it. */
 function backed(n: number): Body {
   const s = scanOf("backbone")!, { room, tint, bright } = inks("backbone"), rnd = random(9), START = 0.5, K = 0.5, UP = -0.27, HEAD: V = [0, 1.15, 0.08];
-  const down = Math.round(n * 0.45), top = growingBrain(n - down), from: number[] = [], spot = (i: number, off = 0): V => [s.pos[i * 3] + s.face[i * 3] * off, s.pos[i * 3 + 1] + UP + s.face[i * 3 + 1] * off, s.pos[i * 3 + 2] + s.face[i * 3 + 2] * off];
+  const down = Math.round(n * 0.45), top = growingBrain(n - down), spot = (i: number, off = 0): V => [s.pos[i * 3] + s.face[i * 3] * off, s.pos[i * 3 + 1] + UP + s.face[i * 3 + 1] * off, s.pos[i * 3 + 2] + s.face[i * 3 + 2] * off];
   const canal = CANAL.map(([y, z]): V => [0, (y - 1132.13) / 332.65 + UP, (z - 54.7) / 332.65]), mid = new Line(bent([[0, HEAD[1] - 0.12, 0.06], ...canal], 160), 0, 0, START), wide = (t: number) => 0.024 * (1 - 0.7 * soft((t - 0.72) / 0.28)) + 0.03 * Math.exp(-t * 26);
-  const bones = scatter(down, 31, (r) => { const i = Math.floor(r() * s.n); if (r() > room(i)) return null; from.push(i); return { p: spot(i, 0.006), s: 1 }; }, 2.4);
-  const near = new Map(from.map((i) => { const p = spot(i, 0.006); return [Math.fround(p[0]) + 9 * Math.fround(p[1]), i]; }));
+  const bones = scatter(down, 31, (r) => { const i = Math.floor(r() * s.n); return r() > room(i) ? null : { p: spot(i, 0.006), s: 1, of: i }; }, 2.4);
   // On the spine the brain sits level, in its own proportions, and its halves lie close together.
   const NOD = 0.19, cos = Math.cos(NOD), sin = Math.sin(NOD), head = (x: number, y: number, z: number): V => [(z - Math.sign(z) * 0.022 * Math.exp(-((z / 0.12) ** 2))) * K * 1.06, (y * cos - x * sin) * K * 1.06 + HEAD[1], (x * cos + y * sin) * K * 1.06 + HEAD[2]];
   const pos = new Float32Array(n * 3), lay = new Float32Array(n * 3), lie = new Float32Array(n * 4), shade = new Float32Array(n).fill(0.9), crown: V = [0, HEAD[1] + K * 0.75, 0];
@@ -276,7 +275,7 @@ function backed(n: number): Body {
   for (let i = 0; i < top.n; i++) pos.set(head(top.pos[i * 3], top.pos[i * 3 + 1], top.pos[i * 3 + 2]), i * 3);
   const way = (y: number) => START + (HEAD[1] - 0.12 - y);
   for (let k = 0; k < down; k++) {
-    const p: V = [bones.pos[k * 3], bones.pos[k * 3 + 1], bones.pos[k * 3 + 2]], i = near.get(p[0] + 9 * p[1]) ?? 0, w = top.n + k, t = (1.05 + UP - p[1]) / 2.1;
+    const p: V = [bones.pos[k * 3], bones.pos[k * 3 + 1], bones.pos[k * 3 + 2]], i = bones.of[k], w = top.n + k, t = (1.05 + UP - p[1]) / 2.1;
     pos.set(p, w * 3); lie.set([s.face[i * 3], s.face[i * 3 + 1], s.face[i * 3 + 2], Math.max(0.15, s.tone[i])], w * 4);
     // Laid along the brain from front to back, so every project keeps one stretch of the spine.
     lay.set([lerp(0.85, -0.85, t), 0.3 * Math.sin(Math.PI * t) + 0.1, p[0] * 2.4], w * 3);

@@ -7,7 +7,7 @@ export type Spots = Map<number, Spot>;
 /** The brain signs in here, so a table can ask where its dots are. */
 export const brain: { spots: () => Spots; away: (on: boolean) => void; back: (secs: number) => void; tone: (color: string) => string } = { spots: () => new Map(), away: () => {}, back: () => {}, tone: (c) => c };
 /** The same for one new entry that comes from where it was typed: what is new waits outside until it is let in, and where its place is by now. */
-export const door: { expect: () => void; letIn: (id?: number) => void; spot: (id: number) => Spot | undefined; pulse: (id: number) => void; tie: (id: number | null, others?: number[]) => void } = { expect: () => {}, letIn: () => {}, spot: () => undefined, pulse: () => {}, tie: () => {} };
+export const door: { expect: () => void; letIn: (id?: number) => void; spot: (id: number) => Spot | undefined; pulse: (id: number) => void; tie: (id: number | null, others?: number[]) => void; places: (ids: number[]) => { at: (number[] | undefined)[]; dots: Float32Array; front: number } | null } = { expect: () => {}, letIn: () => {}, spot: () => undefined, pulse: () => {}, tie: () => {}, places: () => null };
 export const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 let sky: HTMLCanvasElement | null = null, raf = 0, at: Spots = new Map(), stamps = new Map<number, number>();

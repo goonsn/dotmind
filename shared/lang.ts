@@ -29,7 +29,9 @@ export const inLanguage = (l: Lang = lang) => (l === "en" ? "" : `\n\nThe person
 export function inEnglish(said: string, commands: readonly string[]) {
   if (lang === "en") return said;
   back ??= commands.map((c) => {
-    const order: number[] = [], text = (words[c] ?? c.split("¦")[0]).replace(/[.*+?^$()|[\]\\]/g, "\\$&").replace(/\{(\d)\}/g, (_, i) => { order.push(+i); return "(.+?)"; });
+    const order: number[] = [], text = (words[c] ?? c.split("¦")[0]).replace(/[.*+?^$()|[\]\\]/g, "\\$&")
+      // Turkish has two of them, and only there İ and i are the same letter.
+      .replace(/[İiIı]/g, (x) => (lang !== "tr" ? x : "İi".includes(x) ? "[İi]" : "[Iı]")).replace(/\{(\d)\}/g, (_, i) => { order.push(+i); return "(.+?)"; });
     return [new RegExp(`^\\s*${text}[.!\\s]*$`, "iu"), c, order];
   });
   for (const [re, c, order] of back) { const m = said.match(re); if (m) return c.replace(/\{(\d)\}/g, (_, i) => m[order.indexOf(+i) + 1] ?? ""); }

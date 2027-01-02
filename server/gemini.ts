@@ -78,7 +78,7 @@ export function askGemini(o: { home: string; prompt: string; context: string; se
       if (!why && !code) return ok({ session });
       if (o.session && !said && LOST.test(`${why}\n${err}`)) return ok(askGemini({ ...o, session: null }, talk));
       if (SIGNED_OUT.test(why || err)) return no(Object.assign(new Error(tr("You are not signed in to Google. Sign in, then ask me once more.")), { signedOut: true, who: "gemini" }));
-      no(new Error((why || err.trim().split("\n").pop() || tr("Gemini stopped before it finished. Ask me once more.")).slice(0, 300)));
+      no(Object.assign(new Error((why || err.trim().split("\n").pop() || tr("Gemini stopped before it finished. Ask me once more.")).slice(0, 300)), said && { session }));
     });
   });
 }

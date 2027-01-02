@@ -9,6 +9,7 @@ import { Store } from "../server/store.ts";
 import { merge } from "../shared/diff.ts";
 import { ACTION } from "../server/actions.ts";
 import { scrub } from "../server/scrub.ts";
+import { speak } from "../shared/lang.ts";
 
 const stores: Store[] = [], homes: string[] = [];
 after(() => { for (const s of stores) try { s.close(); } catch { /* closed in the test */ } for (const h of homes) rmSync(h, { recursive: true, force: true }); });
@@ -293,4 +294,32 @@ test("an assistant can't keep everything out with one letter", () => {
   const s = fresh();
   assert.throws(() => ask(s, "keep_out", { kind: "word", value: "e" }), /three letters/);
   assert.equal(s.rules().length, 0);
+});
+
+test("an emoji where a name is cut stays whole or goes, so a private entry still takes the chat's name along", () => {
+  const s = fresh(), words = `${"My secret plan for the lake house ".repeat(4).slice(0, 79)}🚤 and the rest of it, which is long enough`;
+  const made = (source: string) => { const t = s.thread(source, "t", ""); return [t, s.add({ source, sourceId: "m", threadId: t, speaker: "me", ts: 1, text: words })!.id]; };
+  const [t, id] = made("claude");
+  s.nameThread(t, words.slice(0, 80), true);
+  assert.doesNotMatch(s.threadRow(t)!.title, /\uFFFD/);
+  s.setPrivate(id, true);
+  assert.equal(s.threadRow(t)!.title, "");
+  // What an older version cut in two is found as well.
+  const [old, said] = made("chatgpt");
+  s.run("UPDATE threads SET title = ? WHERE id = ?", `${words.slice(0, 79)}\uFFFD`, old);
+  s.setPrivate(said, true);
+  assert.equal(s.threadRow(old)!.title, "");
+  const long = `${"a".repeat(59)}🚤 club`;
+  assert.equal(s.makeFolder(long), s.makeFolder(long));
+  assert.doesNotMatch(s.folders().map((f) => f.name).join(), /\uFFFD/);
+});
+
+test("a word kept out takes only words that begin with it", () => {
+  const s = fresh(), kept = (text: string) => !!s.add({ source: "written", speaker: "me", ts: 1, text });
+  s.addRule("word", "cat"); s.addRule("word", "猫");
+  for (const t of ["Education is a vacation", "My application", "concatenate"]) assert.ok(kept(t), t);
+  for (const t of ["The cat sleeps", "Two cats", "cat's toy", "(Cat)", "私の猫です"]) assert.ok(!kept(t), t);
+  s.addRule("word", "Arzt");
+  speak("de", {});
+  try { assert.ok(!kept("Morgen zum Zahnarzt")); assert.ok(kept("Die Education")); } finally { speak("en", {}); }
 });

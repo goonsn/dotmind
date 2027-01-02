@@ -123,7 +123,7 @@ test("natural requests do what they say, without an AI", () => {
     ["The brown hen and the white hen are the same", "ask", /Shall I keep it/],
     ["The pump is loud again today", "ask", /Shall I keep it/],
     ["help", "ask", /Try/], ["what can you do?", "ask", /Try/], ["thanks", "ask", /welcome/], ["hello", "ask", /Hello/],
-    ["how many entries do I have?", "ask", /1,869 entries/],
+    ["how many entries do I have?", "ask", /1,870 entries/],
     ["how many notes do I have?", "ask", /8 notes/],
   ];
   assert.ok(cases.length >= 60);
@@ -205,6 +205,17 @@ test("a note whose making was taken back is hidden, and its words stay in the re
   assert.equal(s.notes().length, 0);
 });
 
+test("a table for one year holds that year, and what it can't be for is said", () => {
+  const s = new Store(":memory:"); fillSample(s);
+  const c = you(s), args = (t: string) => understand(t, c).steps.map((x) => [x.args.folder, x.args.about, x.args.period])[0];
+  assert.deepEqual(args("make a table of projects by month for 2026"), [undefined, undefined, "for 2026"]);
+  assert.deepEqual(args("make a table of sources by month for 2026 for the greenhouse"), ["Greenhouse", undefined, "for 2026"]);
+  assert.deepEqual(args("show me the greenhouse for 2026"), ["Greenhouse", undefined, "for 2026"]);
+  assert.match(understand("make a table of projects by month for the zeppelin", c).ask!, /no project called “zeppelin”/);
+  assert.equal(understand("make a table of projects by month for me", c).steps.length, 1);
+  assert.equal(findPeriod("what I bought for 2000 euros"), null);
+});
+
 test("a question waits only for the very next thing that is said", () => {
   const s = new Store(":memory:"), at = core({ store: () => s, mine: s, send: () => {} });
   at.answer(1, at.reads("keep the cat out"));
@@ -226,6 +237,28 @@ test("a program outside takes back only what it did itself, and private entries 
   s.setPrivate(e.id, true); s.makeFolder("Health");
   for (const [name, args] of [["tag_entries", { ids: [`e${e.id}`], tag: "idea" }], ["file_entries", { ids: [`e${e.id}`], folder: "Health" }], ["make_folder", { name: "New", ids: [`e${e.id}`] }]] as const) assert.throws(() => run("Codex", name, args), /There is no entry/, name);
   assert.equal(s.entry(e.id, true)!.folderId, null);
+});
+
+test("everything with a word is lit and counted, also when it is in thousands of entries", () => {
+  const s = new Store(":memory:");
+  s.tx(() => { for (let i = 0; i < 2100; i++) s.add({ source: "written", speaker: "me", ts: i, text: `Tomato ${i}` }); });
+  assert.match(ACTION.get("show")!.run(you(s), { query: "tomato" }).text, /^2,100 entries lit/);
+  s.close();
+});
+
+test("what an AI hands over in another kind is taken for what it means", () => {
+  const s = new Store(":memory:"), window = core({ store: () => s, mine: s, send: () => {} }), run = (name: string, args: any) => window.perform(name, args, "Codex").text;
+  const a = s.add({ source: "written", speaker: "me", ts: Date.UTC(2025, 5, 5), text: "Order 2025 is for the garden" })!.id, hidden = s.add({ source: "written", speaker: "me", ts: 2, text: "A hidden thing" })!.id;
+  s.setPrivate(hidden, true);
+  assert.match(run("timeline", { period: 2025, limit: "5", folder: null }), /garden/);
+  assert.match(run("search", { query: 2025 }), /garden/);
+  assert.match(run("search", { query: ["garden"] }), /garden/);
+  assert.throws(() => run("make_folder", { name: null }), /make_folder needs "name"/);
+  assert.throws(() => run("remember", { text: { a: 1 } }), /remember takes "text" as plain text/);
+  assert.throws(() => run("search", { query: "garden", limit: "many" }), /as a number/);
+  assert.match(run("show", { ids: [`e${a}`, `e${hidden}`, "e999"] }), /^1 entry lit/);
+  assert.doesNotMatch(run("show", { ids: [`e${hidden}`] }), /lit/, "one that is private can't be lit for an assistant");
+  s.close();
 });
 
 test("with reading off no tool tells an outside program anything of the record", async () => {
@@ -261,7 +294,7 @@ test("with reading off no tool tells an outside program anything of the record",
   const after = new Store(join(home, "record.db"));
   assert.ok(after.changes(50).length > before, "what it added is there");
   assert.equal(after.entry(1)!.text, "The zeppelin sleeps in the hangar.");
-  assert.deepEqual(after.folders().map((f) => f.name), ["Flugplatz"]);
+  assert.deepEqual(after.folders().map((f) => f.name), ["Flugplatz", "Flug"], "a name that only begins the same is another project");
   assert.equal(after.note(after.findNote("Blimpsheet")!)!.lines[0].text, "Fill the hangar", "a note with the same name is not written over");
   after.close();
   rmSync(home, { recursive: true, force: true });

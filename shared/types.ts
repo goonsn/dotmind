@@ -66,6 +66,8 @@ export interface Filter {
   period?: Period;
   speaker?: Speaker;
   ids?: number[];
+  /** The first two of them are joined by a line. */
+  tied?: boolean;
   label?: string;
   /** The part of the growing body that is open. Its entries are in `ids`. */
   part?: string;
@@ -97,6 +99,8 @@ export interface View {
   begin?: string;
   /** The project or conversation “Where was I” is open on. */
   pickup?: { folder?: number; thread?: number };
+  /** Which part of “What's next” is open. Without it, the connections. */
+  part?: "swings";
 }
 
 /** What was found on the web, and where. */
@@ -115,11 +119,23 @@ export interface Linked {
   key: string; a: LinkSide; b: LinkSide; ties: [number, number][]; mine: boolean; fresh: boolean; ask?: string;
   told?: { say: string; real: boolean; by: string; at: number }; next: Question[];
 }
-export interface Nexts { asked: Linked[]; found: Linked[] }
+export interface Nexts { asked: Linked[]; found: Linked[]; swings?: Swing[] }
 /** Two subjects an AI compared, and whether there was anything in it. Without `real` it is still reading them. */
 export interface NextStep { a: Pick<LinkSide, "name" | "folderId">; b: Pick<LinkSide, "name" | "folderId">; real?: boolean }
-/** What an AI is busy with in “What's next”: looking for connections by itself, understanding a question, explaining a connection, or looking something up. `reads` is how many subjects it goes through. */
-export interface NextJob { doing: "search" | "ask" | "tell" | "research"; key: string; q?: string; reads?: number; steps?: NextStep[] }
+/** The projects an AI reads at once while it looks for changes of mind, and how many places it marked there. */
+export interface NextLook { names: string[]; found?: number }
+/** What an AI is busy with in “What's next”: looking for connections by itself, understanding a question, explaining a connection, looking something up, or looking for changes of mind. `reads` is how many subjects or sentences it goes through, `checks` how many places it reads closely. */
+export interface NextJob { doing: "search" | "ask" | "tell" | "research" | "swings"; key: string; q?: string; reads?: number; steps?: NextStep[]; looks?: NextLook[]; checks?: number }
+/** How far it is. */
+export type NextAt = Pick<NextJob, "reads" | "steps" | "looks" | "checks">;
+
+/** Which of two things you said still counts. `no` means it never was a change of mind. */
+export type Counts = "first" | "newer" | "both" | "no";
+export interface SwingSide { id: number; ts: number; source: string; folderId: number | null; quote: string }
+/** A change of mind: what you said, and the opposite you said later. */
+export interface Swing { key: string; about: string; change: string; then: SwingSide; now: SwingSide; by: string; at: number; fresh: boolean; pick?: Counts }
+/** What an entry carries that no longer counts. `id` and `ts` are of the one that does, `newer` says that it came later. */
+export interface Mark { key: string; id: number; ts: number; about: string; quote: string; was: string; newer: boolean }
 
 /** Column arrays, one slot per entry, so tens of thousands of dots stay cheap to send. */
 export interface BrainData {

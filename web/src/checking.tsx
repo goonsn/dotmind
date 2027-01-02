@@ -53,7 +53,7 @@ export function Checking() {
     try {
       const r = await api<{ ids: number[]; updated: number; held: number; missed: string[] }>("checks", { items: kept });
       forgetPeeks();
-      const said = [r.updated && tr("{0} updated", count(r.updated, tr("note"), tr("notes"))), r.held && r.held === 1 ? tr("1 still holds¦a note is still right") : tr("{0} still hold¦notes are still right", r.held)].filter(Boolean).join(", ") || tr("Your notes stayed as they were");
+      const said = [r.updated && tr("{0} updated", count(r.updated, tr("note"), tr("notes"))), r.held && (r.held === 1 ? tr("1 still holds¦a note is still right") : tr("{0} still hold¦notes are still right", r.held))].filter(Boolean).join(", ") || tr("Your notes stayed as they were");
       leave(() => { set({ checks: null }); toast(r.missed.length ? tr("{0}. {1} changed in the meantime, so check again.", said, r.missed.join(", ")) : said, r.ids.length ? () => { void api("review", { ids: r.ids, undo: kept.map((k) => `note:${k.id}`), record }).then(forgetPeeks, fail); } : undefined); });
     } catch (e) { fail(e); setBusy(false); }
   };

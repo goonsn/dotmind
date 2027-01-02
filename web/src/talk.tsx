@@ -20,15 +20,18 @@ export const closeTalk = () => set({ talk: 0 });
 export function Talk({ id }: { id: number }) {
   const [d, setD] = useState<Part | null>(null), [wrong, setWrong] = useState(""), [finding, setFinding] = useFinding();
   const box = useRef<HTMLDivElement>(null), busy = useRef(false), aim = useRef<{ at: number; to: ScrollLogicalPosition } | null>(null), below = useRef<number | null>(null);
+  /** Goes up with every jump. A page that was asked for before it would end up in the wrong place. */
+  const turn = useRef(0);
   const part = (more: string) => api<Part>(`thread?id=${id}${more}`);
   const scroll = () => { const a = aim.current, el = a && box.current?.querySelector(`[data-at="${a.at}"]`); if (el) { el.scrollIntoView({ block: a!.to }); aim.current = null; } };
   const jump = (at: number, to: ScrollLogicalPosition = "start") => {
     aim.current = { at, to };
-    if (d && at >= d.from && at < d.from + d.entries.length) { scroll(); return; }
+    const mine = ++turn.current;
+    if (d && at >= d.from && at < d.from + d.entries.length) { busy.current = false; scroll(); more(); return; }
     busy.current = true;
-    part(`&n=${PAGE}&from=${Math.max(0, at - (to === "end" ? PAGE - 1 : 10))}`).then(setD, fail).finally(() => { busy.current = false; });
+    part(`&n=${PAGE}&from=${Math.max(0, at - (to === "end" ? PAGE - 1 : 10))}`).then((r) => { if (mine === turn.current) { busy.current = false; setD(r); } }, (e) => { if (mine === turn.current) { busy.current = false; fail(e); } });
   };
-  const start = () => { setWrong(""); part("").then((r) => { aim.current = { at: r.at, to: "start" }; setD(r); }, (e) => setWrong((e as Error).message)); };
+  const start = () => { const mine = ++turn.current; busy.current = false; setWrong(""); part("").then((r) => { if (mine !== turn.current) return; aim.current = { at: r.at, to: "start" }; setD(r); }, (e) => { if (mine === turn.current) setWrong((e as Error).message); }); };
   useEffect(() => { setD(null); start(); }, [id]);
   useFocusBack();
   // Whichever way it closes, by its cross or by going to another page.
@@ -49,11 +52,13 @@ export function Talk({ id }: { id: number }) {
     if (!up && (end >= d.size || el.scrollHeight - el.scrollTop - el.clientHeight > 900)) return;
     const from = up ? Math.max(0, d.from - PAGE) : end;
     busy.current = true;
+    const mine = turn.current;
     part(`&from=${from}&n=${up ? d.from - from : PAGE}`).then((r) => {
+      if (mine !== turn.current) return;
       busy.current = false;
       if (up) below.current = box.current ? box.current.scrollHeight - box.current.scrollTop : null;
       setD((x) => x && ({ ...x, size: r.size, from: up ? r.from : x.from, entries: up ? [...r.entries, ...x.entries] : [...x.entries, ...r.entries] }));
-    }, (e) => { busy.current = false; fail(e); });
+    }, (e) => { if (mine === turn.current) { busy.current = false; fail(e); } });
   }
   const all = async () => {
     const out: Entry[] = [];

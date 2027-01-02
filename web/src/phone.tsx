@@ -58,7 +58,7 @@ export function Tabs() {
         {tab("brain", tr("Brain"), () => to("brain"))}
         {tab("notes", tr("Notes"), () => to("notes"))}
         {tab("write", tr("Write"), () => to("write"))}
-        {tab("next", tr("Next¦the phone's short tab name for What's next"), () => { set({ nextOpen: "" }); to("next"); })}
+        {tab("next", tr("Next¦the phone's short tab name for What's next"), () => { set({ nextOpen: "", swingOpen: "" }); to("next"); })}
         {tab("ask", tr("Ask"), ask)}
         {tab("more", tr("More"), () => { set({ chatOpen: false, viewMenu: false }); setMore(!more); }, more ? 0 : stale)}
       </nav>
@@ -97,7 +97,7 @@ function More({ to, ask, stale, close }: { to: (s: Screen) => void; ask: () => v
         {table && row("table", tr("Table"), tr("The one you made last"), () => to("table"))}
         {row("review", tr("Review"), tr("Notes with newer entries"), () => to("review"), stale)}
         {row("bring-in", tr("Add"), tr("A chat export or a file"), () => to("bring-in"))}
-        {row("ask", tr("AI"), server.engine !== "none" ? tr("{0}, through {1}", engineName(server.engine, server.claudeModel), main!.name) : main?.id ? tr("Off. Plain commands still work") : tr("Connect your computer to use its Claude"), () => { if (server.engine !== "none" || main?.id) return ask(); to("connections"); set({ pairing: "join" }); })}
+        {row("ask", tr("AI"), server.engine.startsWith("key:") ? tr("{0} with your key", engineName(server.engine)) : server.engine !== "none" ? tr("{0}, through {1}", engineName(server.engine, server.claudeModel), main!.name) : main?.id ? tr("Off. Plain commands still work") : tr("Your computer's Claude, or an API key"), () => { ask(); if (server.engine === "none") set({ engines: true }); })}
         {UPDATER?.checkUpdate && row("update", tr("Check for updates"), tr("You have version {0}", window.dotmindPhone?.updater.version), () => { close(); UPDATER!.checkUpdate!(); })}
         <Kept to={to} alone={!main?.id && !followed && server.record === "mine" && server.ownCount + server.notes.length >= 20} />
       </section>
@@ -114,7 +114,7 @@ export function back(): boolean {
   if (a.pairing) set({ pairing: "" }); else if (a.quick) set({ quick: 0 }); else if (a.handed.length) set({ handed: [] }); else if (a.palette) set({ palette: false }); else if (a.review) set({ review: null }); else if (a.checks?.open) set({ checks: { ...a.checks, open: false } }); else if (a.more) set({ more: false }); else if (shutPop()) { /* it is closed */ } else if (a.talk) closeTalk(); else if (a.shot) { if (!document.querySelector(".studio[aria-busy=true]")) set({ shot: null }); } else if (a.year) endYear(); else if (a.alone) set({ alone: false });
   else if (a.tour) set({ tour: 0 }); else if (v.entry) go({ entry: undefined }); else if (a.chatOpen) set({ chatOpen: false }); else if (v.pickup) go({ pickup: undefined }); else if (a.viewMenu) set({ viewMenu: false });
   else if (a.past) leavePast();
-  else if (v.screen === "next" && a.nextOpen) set({ nextOpen: "" }); else if (walkBack()) { /* the page before */ } else if (v.note && v.screen === "notes") { still = true; go({ note: undefined }); } else if (v.screen !== "brain") { still = true; go({ screen: "brain" }); }
+  else if (v.screen === "next" && (v.part ? a.swingOpen : a.nextOpen)) set(v.part ? { swingOpen: "" } : { nextOpen: "" }); else if (walkBack()) { /* the page before */ } else if (v.note && v.screen === "notes") { still = true; go({ note: undefined }); } else if (v.screen !== "brain") { still = true; go({ screen: "brain" }); }
   else if (a.sight.on && !a.shut) set({ shut: true }); else if (v.filter.part || v.filter.small) stepBack(); else if (isFiltered(v.filter)) filterBy({}); else return picture.whole();
   return true;
 }

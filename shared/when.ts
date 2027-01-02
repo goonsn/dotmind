@@ -4,6 +4,9 @@ const DAY = 864e5;
 export const dayOf = (t: number) => { const d = new Date(t); return Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / DAY); };
 export const dayAt = (k: number) => { const d = new Date(k * DAY); return new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()).getTime(); };
 
+/** 2026-05-04 */
+export const dayText = (t: number) => { const d = new Date(t), two = (n: number) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`; };
+
 const weekday = (t: number) => new Date(t).toLocaleDateString(place("en-GB"), { weekday: "long" });
 const date = (t: number, now: number) => new Date(t).toLocaleDateString(place("en-GB"), { day: "numeric", month: "long", ...(new Date(t).getFullYear() !== new Date(now).getFullYear() && now - t > 200 * DAY && { year: "numeric" }) });
 /** Tuesday, 29 December */

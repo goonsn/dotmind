@@ -1,5 +1,7 @@
 import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { SignIn, engineName, localName } from "./chat.tsx";
+import { FirstKey } from "./keys.tsx";
+import { ORDER, SERVICES, dollars, keyOf } from "../../shared/keyed.ts";
 import { HERE, PHONE } from "./device.ts";
 import { calm } from "./flight.ts";
 import { LOGO_DOTS } from "./logo.ts";
@@ -167,7 +169,7 @@ function Vaults() {
 /** Who answers questions in the chat. Nothing is sent to anyone until one is picked here. */
 function Last({ top, join }: { top: React.Ref<HTMLHeadingElement>; join: () => void }) {
   const s = useApp((a) => a.server)!, found = useApp((a) => a.found);
-  const use = (value: string) => void api("setting", { key: "engine", value }).catch(fail);
+  const use = (value: string) => void api("setting", { key: "engine", value }).catch(fail), [adding, setAdding] = useState(false), some = ORDER.filter((x) => s.keys?.[x]);
   const row = (id: string, name: string, text: string, ready: ReactNode) => (
     <li key={id}><div><b>{name}</b><p>{text}</p></div>{s.engine === id && !ready ? <span className="soft">{tr("In use")}</span> : ready || <button className="line" onClick={() => use(id)}>{tr("Use")}</button>}</li>
   );
@@ -181,7 +183,12 @@ function Last({ top, join }: { top: React.Ref<HTMLHeadingElement>; join: () => v
         {found?.ollama.map((m) => row(m, localName(m), PHONE ? tr("Runs on your computer with Ollama.") : tr("Runs on this computer with Ollama."), null))}
       </ul>
     )}
-    {!PHONE && (s.engine === "claude" ? s.claude.in : s.engine === "gemini" && s.gemini.in) && <ul className="sources-list allow">
+    <ul className={`sources-list ${PHONE && !s.main?.id ? "" : "key-rows"}`}>
+      {some.map((x) => row(`key:${x}`, tr("{0} with your key", SERVICES[x].name), s.keys![x]!.month === null ? tr("You pay for each answer.") : tr("You pay for each answer, at most {0} a month.", dollars(s.keys![x]!.month!)), null))}
+      {!adding && <li><div><b>{some.length ? tr("Another API key") : tr("An API key")}</b><p>{tr("For Claude, ChatGPT, Gemini or OpenRouter. You pay for each answer, up to a limit you set.")}</p></div><button className="line" onClick={() => setAdding(true)}>{tr("Add a key")}</button></li>}
+    </ul>
+    {adding && <FirstKey close={() => setAdding(false)} />}
+    {!PHONE && (s.engine === "claude" ? s.claude.in : s.engine === "gemini" ? s.gemini.in : !!keyOf(s.engine)) && <ul className="sources-list allow">
       <li><div><b>{tr("Let assistants read my record")}</b><p>{tr("{0} needs this to answer from your notes and chats. It goes for every assistant you connect. Private entries are never given out.", engineName(s.engine))}</p></div><Switch on={s.reading} label={tr("Let assistants read my record")} onChange={(on) => { api("setting", { key: "reading", value: on ? "on" : "off" }).catch(fail); }} /></li>
     </ul>}
     {!PHONE && found && !found.claude && !found.google.agy && <p className="soft small intro-note">{tr("Mindspeck works without an AI, and you can add one later. To let Claude answer here, this computer needs Claude Code, which is a separate program from the Claude app. It shows up here by itself once it is installed.")}</p>}

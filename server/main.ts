@@ -5,21 +5,26 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { homedir, hostname } from "node:os";
 import { dirname, extname, isAbsolute, join, normalize } from "node:path";
 import { ORGANISER, cleanModel } from "../shared/models.ts";
-import { ACTION, ADDS, SAVING, bare, blind, describe, mcpTools } from "./actions.ts";
+import { ACTION, ADDS, SAVING, bare, blind, mcpTools } from "./actions.ts";
 import { claudeApp, offerExtension, showExtension } from "./claude-app.ts";
 import { type Step, arrange, toDo } from "./arrange.ts";
 import { type Account, askClaude, askJson, askOllama, cancelSignIn, claudeAccount, type Door, findClaude, ollamaJson, ollamaModels, plainEnv, signIn, signingIn, stopAsking, stopTalking } from "./engines.ts";
 import { type GoogleApp, askGemini, detectGoogle, findAgy, geminiAccount, geminiJson, linkGoogle } from "./gemini.ts";
 import { isPack, pack, packName, unpack } from "./pack.ts";
 import { windowsPointers } from "./pointers.ts";
-import { type Link, waitingExports, catchUp, detect, imports, takeSlowly } from "./importers.ts";
+import { type Link, waitingExports, catchUp, detect, halfImports, imports, takeSlowly } from "./importers.ts";
 import { followed, lookAgain, moveFolder, places, samePath, settleGone } from "./vault.ts";
 import { air, wire } from "./air.ts";
 import { type Core, SHARED, core } from "./core.ts";
 import { Host } from "./host.ts";
+import { type Thread, hidden, shut } from "./keyed.ts";
+import { openPurse } from "./keys.ts";
+import { SERVICES, type Service, keyOf } from "../shared/keyed.ts";
 import { join as joining } from "./join.ts";
-import type { NextJob } from "../shared/types.ts";
+import type { NextAt } from "../shared/types.ts";
 import { type Ask, type Change, type Mind, apply, think } from "./next.ts";
+import { windowText } from "./brief.ts";
+import { noticed } from "./spend.ts";
 import { NAME, OLD } from "./names.ts";
 import { moveHome, moveNames } from "./move.ts";
 import { HOME, PIPE, bridge } from "./pipe.ts";
@@ -65,14 +70,25 @@ let links: Link[] = [];
 const partIn = (file: string) => { links = links.filter((l) => !file.startsWith(l.name.replace(/\.zip$/i, ""))); };
 /** A long import takes turns with everything else, and says how far it is. */
 let bringing = 0;
+/** What a file brought in is told by its time, so the next one waits until this one is done. */
+let ahead: Promise<unknown> = Promise.resolve();
 const bring = async (name: string, from: Uint8Array | string, at: number) => {
+  let since = Infinity, done = () => {};
   bringing++;
+  const before = ahead;
+  ahead = new Promise<void>((ok) => { done = ok; });
   try {
+    await before;
+    since = Date.now();
     const r = await takeSlowly(mine, name, from, at, (p) => { importing = { source: name, kept: 0, ...p }; send("importing", importing); });
     if (r.kept) copy.brought(imports(mine).slice(-1));
     return r;
+  } catch (e) {
+    const half = imports(mine).filter((i) => i.name === name && i.from >= since);
+    if (half.length) copy.brought(half);
+    throw e;
   } finally {
-    bringing--;
+    bringing--; done();
     if (importing?.source === name) { importing = null; send("importing", null); }
   }
 };
@@ -80,7 +96,7 @@ const usedUp = (key: string) => mine.setSetting("exports", JSON.stringify([...ne
 let importing: { source: string; done: number; total: number; kept: number } | null = null;
 let working: { agent: string; doing: string } | null = null;
 let workingTimer: NodeJS.Timeout | undefined;
-let sorting: Step | null = null;
+let sorting: Step & { by?: string } | null = null;
 let stopSorting = false;
 
 // ---- live events ----
@@ -101,19 +117,51 @@ function setWorking(agent: string, doing: string) {
 
 /** This computer's part in keeping your devices alike. It does nothing until you connect one. */
 const copy = new Replica(mine);
+const stopped = halfImports(mine);
+if (stopped.length) copy.brought(stopped);
 const here = core({
   store, mine, holds: true, onActor: setWorking, think: (a, at) => thinks(a, at), send: (type, data) => (type === "changed" ? changed() : send(type, data)),
   keep: copy.keep,
 });
+
+// ---- your own keys ----
+
+/** What the keys are and have spent lies beside the record, never in it. */
+const purse = openPurse(HOME, {
+  changed: () => send("changed", {}),
+  notice: (n) => send("change", { by: "Mindspeck", undone: true, summary: noticed(n) }),
+});
+/** What is being asked with a key right now, and how to end it. */
+const asking = new Map<string, AbortController>();
+const until = (what: string) => { const off = new AbortController(); asking.set(what, off); return off.signal; };
+const endAsking = (what: string) => { asking.get(what)?.abort(); asking.delete(what); };
+const engineNow = () => mine.setting("engine", "none");
 
 // ---- chat ----
 
 let chatting = false;
 /** Whose window the chat answers in: the one on this computer, or another device's. */
 let seat: Core = here;
-const talks = new Map<Core, { session: string | null; google: string | null; history: { role: string; content: string }[] }>();
-const talkOf = (at: Core) => talks.get(at) ?? talks.set(at, { session: null, google: null, history: [] }).get(at)!;
+/** The record the chat is about. When the window turns to the other one, nothing more is done for it. */
+let about: Store = mine;
+/** `shut` is what was kept from the AI when it was asked last, and `read` says that words of the record may have come up. */
+const talks = new Map<Core, { session: string | null; google: string | null; thread: Thread | null; history: { role: string; content: string }[]; shut?: string; read?: boolean }>();
+const talkOf = (at: Core) => talks.get(at) ?? talks.set(at, { session: null, google: null, thread: null, history: [] }).get(at)!;
+/** The chat so far. It is left behind when something was made private since, or when it holds words of the record and this AI may not read it. */
+function talkTo(at: Core, engine: string) {
+  const now = shut(at === here ? store() : mine), mute = (!!keyOf(engine) || engine === "claude" || engine === "gemini") && closed("", at), was = talkOf(at);
+  if ((was.shut !== undefined && was.shut !== now) || (mute && was.read)) talks.delete(at);
+  const talk = talkOf(at);
+  talk.shut = now; talk.read ||= engine !== "none" && !mute;
+  return talk;
+}
+const stopChat = () => { stopTalking(); endAsking("chat"); };
 const forget = (at: Core) => { talks.delete(at); at.forget(); };
+const turnTo = (sample: boolean) => {
+  if (chatting && seat === here && sample !== onSample) stopChat();
+  onSample = sample; here.reset(); forget(here);
+};
+const stillThere = () => { if (seat === here && store() !== about) throw new Error(tr("Stopped.")); };
 
 /** The person keeps the words of their record from assistants. The invented sample is for everyone. */
 const closed = (name = "", at = here, title = "") => mine.setting("reading") !== "on" && (!onSample || at !== here || (ADDS.has(name) && !(name === "write_note" && store().notes().some((n) => n.title.toLowerCase() === title.trim().toLowerCase()))));
@@ -123,29 +171,24 @@ function windowNow(at: Core, mute = false): string {
   // Another device always shows the person's own record, also while this window is on the sample.
   const s = at === here ? store() : mine, { view, selected } = at;
   if (mute) return `The window shows the ${view.screen} view.${selected && s.entry(selected) ? ` Open entry: e${selected}. "This" means that entry.` : ""} Today is ${new Date().toDateString()}. "Let assistants read my record" is off, so you can't read the record and the tools don't tell what is in it. You can still show things in the window. If a question needs the person's own words, say in one sentence that they can turn it on under Connections.`;
-  const e = selected ? s.entry(selected) : null;
-  return [
-    `${view.screen} view of ${describe(s, view.filter)}.`,
-    e ? `Open entry: e${e.id}, "${e.text.slice(0, 200).replace(/\s+/g, " ")}". "This" means that entry.` : "",
-    `Today is ${new Date().toDateString()}.`,
-    onSample && at === here ? "The window shows the invented sample record, not the person's own." : "",
-  ].filter(Boolean).join(" ");
+  return windowText(s, at, onSample && at === here);
 }
 
 async function chat(text: string, engine: string, at = here, tell = send, using?: string, l = lang) {
   if (chatting) throw new Error(tr("Your AI is still answering. Try again in a moment."));
-  const id = Date.now(), talk = talkOf(at), { history } = talk;
+  const id = Date.now(), talk = talkTo(at, engine), { history } = talk, own = keyOf(engine);
+  const keep = (said: string) => history.push({ role: "user", content: text }, { role: "assistant", content: said });
   const say = (said: string, yes = false) => tell("chat", { id, text: said, yes });
-  const slow = engine === "none" ? undefined : setTimeout(() => tell("chat", { id, chip: tr("Still waiting for {0}", engine === "claude" ? "Claude" : engine === "gemini" ? "Gemini" : engine.split("/").pop()!.split(":")[0]) }), 60_000);
+  const slow = engine === "none" ? undefined : setTimeout(() => tell("chat", { id, chip: tr("Still waiting for {0}", engine === "claude" ? "Claude" : engine === "gemini" ? "Gemini" : own ? SERVICES[own].name : engine.split("/").pop()!.split(":")[0]) }), 60_000);
   const heard = (d: string) => { clearTimeout(slow); tell("chat", { id, text: d }); };
   try {
-    chatting = true; seat = at; seat.begin(text);
-    const reply = engine === "claude" || engine === "gemini" ? null : at.reads(text);
+    chatting = true; seat = at; about = at === here ? store() : mine; seat.begin(text);
+    const reply = own || engine === "claude" || engine === "gemini" ? null : at.reads(text);
     // Clear commands need no model. Small local ones garble them, and this is instant.
     if (reply && (engine === "none" || ((reply.steps.length || reply.then) && !reply.guess))) {
       const said = at.answer(id, reply);
       say(said, !!reply.then);
-      if (engine !== "none") history.push({ role: "user", content: text }, { role: "assistant", content: said });
+      if (engine !== "none") keep(said);
     } else if (engine === "claude") {
       setWorking("Claude", tr("Thinking"));
       const r = await askClaude({ model: using ? cleanModel(using) : model(), home: HOME, prompt: text, context: windowNow(at, closed("", at)), session: talk.session, lang: l }, { onText: heard });
@@ -156,6 +199,16 @@ async function chat(text: string, engine: string, at = here, tell = send, using?
       const r = await askGemini({ home: HOME, prompt: text, context: windowNow(at, closed("", at)), session: talk.google, lang: l }, { onText: heard });
       talk.google = r.session;
       if (!google.in) void checkGoogle();
+    } else if (own) {
+      const name = SERVICES[own].name;
+      setWorking(name, tr("Thinking"));
+      let said = "";
+      talk.thread = await purse.chat(own, { prompt: text, context: windowNow(at, closed("", at)), history, thread: talk.thread, lang: l, hidden: hidden(at === here ? store() : mine) }, {
+        onText: (d) => { said += d; heard(d); },
+        // The same door as for every other assistant, with the same rules about what may be read.
+        onTool: async (tool, args) => { try { return String(((await routes["POST /api/tool"]({ window: true, agent: name, name: tool, args }, null as never)) as { text: string }).text); } catch (e) { return `Error: ${(e as Error).message}`; } },
+      }, until("chat")).catch((e) => { if (e.thread !== undefined) { talk.thread = e.thread; keep(said); } throw e; });
+      keep(said);
     } else {
       setWorking(engine, tr("Thinking"));
       history.push({ role: "user", content: text });
@@ -163,9 +216,9 @@ async function chat(text: string, engine: string, at = here, tell = send, using?
       const answered = await askOllama({ model: engine, history: history.slice(-12), context: windowNow(at), lang: l }, {
         onText: (d) => { said += d; heard(d); },
         onTool: async (name, args) => {
-          try { const r = at.perform(name, args, engine.split(":")[0], true); tell("chat", { id, chip: r.chip }); return r.text; } catch (e) { return `Error: ${(e as Error).message}`; }
+          try { stillThere(); const r = at.perform(name, args, engine.split(":")[0], true); tell("chat", { id, chip: r.chip }); return r.text; } catch (e) { return `Error: ${(e as Error).message}`; }
         },
-      });
+      }).catch((e) => { if (said) history.push({ role: "assistant", content: said }); throw e; });
       if (!answered && reply) {
         const own = at.answer(id, reply);
         say((said ? "\n\n" : "") + own);
@@ -174,11 +227,13 @@ async function chat(text: string, engine: string, at = here, tell = send, using?
       history.push({ role: "assistant", content: said });
     }
   } catch (e) {
-    const out = !!(e as { signedOut?: boolean }).signedOut;
+    const out = !!(e as { signedOut?: boolean }).signedOut, { session } = e as { session?: string | null };
+    if (session) talk[engine === "gemini" ? "google" : "session"] = session;
     if (out) { if (engine === "gemini") google = { in: false, plan: "" }; else account = { in: false, plan: "" }; changed(); }
-    tell("chat", { id, error: (e as Error).message, signedOut: out && (engine === "gemini" ? "gemini" : "claude") });
+    tell("chat", { id, error: (e as Error).message, signedOut: out && (engine === "gemini" ? "gemini" : "claude"), limit: (e as { limit?: Service }).limit });
   } finally {
     clearTimeout(slow);
+    asking.delete("chat");
     chatting = false; seat = here;
     working = null;
     send("working", null);
@@ -236,35 +291,39 @@ const GOOGLE: Door = { id: "gemini", title: "Sign in to Google", missing: key("A
 const model = () => cleanModel(mine.setting("claudeModel", "haiku"));
 /** Only a person in the window can start this. */
 async function organise() {
-  if (sorting) throw new Error(tr("Claude is already organising your chats."));
+  if (sorting) throw new Error(tr("Your chats are already being sorted."));
   if (onSample) throw new Error(tr("Go to your own record first."));
   if (copy.merging) throw new Error(tr("Your devices are still being joined. Try again when that is done."));
   if (copy.host) copy.collect();
-  const step = (now: typeof sorting) => { sorting = now; send("sorting", now); };
+  // Whoever answers in the chat with a key sorts as well. Otherwise it is Claude.
+  const own = keyOf(engineNow()), by = own ? SERVICES[own].name : "Claude", using = own ? purse.model(own) : ORGANISER, stop = own && until("sorting");
+  const step = (now: typeof sorting) => { sorting = now && { ...now, by }; send("sorting", sorting); };
+  let limit: Service | undefined;
   stopSorting = false;
   try {
-    const r = await arrange(mine, { home: HOME, model: ORGANISER, actor: "Claude", onStep: (now) => { step(now); if (now.stage === "notes" && !now.done) changed(); }, stopped: () => stopSorting });
+    const r = await arrange(mine, { home: HOME, model: using, actor: by, onStep: (now) => { step(now); if (now.stage === "notes" && !now.done) changed(); }, stopped: () => stopSorting }, own ? (q) => purse.json(own, q, stop as AbortSignal).catch((e) => { limit ??= (e as { limit?: Service }).limit; throw e; }) : askJson);
     if (r.changes.length) {
-      mine.logRequest("Claude", "organise", ORGANISER, r.sorted);
-      send("change", { id: r.changes.at(-1), ids: r.changes, by: "Claude", summary: mine.changes(1)[0]?.summary, undone: false });
+      mine.logRequest(by, "organise", using, r.sorted);
+      send("change", { id: r.changes.at(-1), ids: r.changes, by, summary: mine.changes(1)[0]?.summary, undone: false });
     }
-    if (r.error) throw new Error(tr("Claude stopped early. {0} What it finished is kept.", r.error));
+    if (r.error) throw Object.assign(new Error(tr("{0} stopped early. {1} What it finished is kept.", by, r.error)), { limit });
     return r;
   } catch (e) {
     if ((e as { signedOut?: boolean }).signedOut) account = { in: false, plan: "" };
     throw e;
-  } finally { step(null); changed(); }
+  } finally { asking.delete("sorting"); step(null); changed(); }
 }
 
 let asks = 0;
 /** Lets the person's own AI work on a connection, for this window or for a phone. It starts only from a button. */
-function thinks(a: Ask, at: { store: Store; change(c: Change): void; found(key: string): void; steps(at: Pick<NextJob, "reads" | "steps">): void }) {
-  const engine = a.engine || mine.setting("engine", "none"), what = `next:${++asks}`, off = new AbortController(), base = { home: HOME, what, then: key("press the button again") };
+function thinks(a: Ask, at: { store: Store; change(c: Change): void; found(key: string): void; steps(at: NextAt): void }) {
+  const engine = a.engine || engineNow(), own = keyOf(engine), what = `next:${++asks}`, off = new AbortController(), base = { home: HOME, what, then: key("press the button again") };
   let end = () => {};
   const mind: Mind | null = engine === "none" ? null
     // Haiku is quick, and too quick to tell a real connection from a shared word.
     : engine === "claude" ? { name: "Claude", web: true, think: (q) => askJson({ ...base, ...q, model: cleanModel(a.model ?? model()) === "opus" ? "opus" : "sonnet" }) }
     : engine === "gemini" ? { name: "Gemini", web: true, think: (q) => geminiJson({ ...base, ...q }, (stop) => { end = stop; }) }
+    : own ? { name: SERVICES[own].name, web: false, think: (q) => purse.json(own, q, off.signal) }
     : { name: engine.split(":")[0], web: false, think: (q) => ollamaJson({ ...q, model: engine }, off.signal) };
   const done = (async () => {
     if (!mind) throw new Error(tr("Connect Claude or Gemini first."));
@@ -307,7 +366,7 @@ async function state() {
     claudeApp: { met: +mine.setting("met:claude-app", "0"), saved: +mine.setting("saved:claude-app", "0") },
     antigravity: { met: +mine.setting("met:antigravity", "0"), saved: +mine.setting("saved:antigravity", "0") },
     gemini: { in: google.in, known: googleKnown, signing: signingIn("gemini") },
-    follow: places(mine), reading: mine.setting("reading") === "on", lang, engine: mine.setting("engine", "none"), claude: { ...account, known, signing: signingIn() },
+    follow: places(mine), reading: mine.setting("reading") === "on", lang, engine: engineNow(), keys: purse.state(), claude: { ...account, known, signing: signingIn() },
     greeted: mine.setting("greeted") === "on", spaces: onSample ? "" : mine.setting("spaces", ""), main: main.state(), answering: chatting,
   };
 }
@@ -320,8 +379,8 @@ const host: Host = new Host({
   mine, air: air(), name: hostname(), changed, state: () => send("devices", host.state()),
   // Beside the record and not in it, so a copy of the record never holds the keys.
   keys: kept(KEYS),
-  about: async () => ({ engine: mine.setting("engine", "none"), claudeModel: model(), claude: { ...account, known }, found: { claude: !!findClaude(), gemini: !!findAgy(), ollama: await ollamaModels() }, gemini: { in: google.in } }),
-  chat, stop: stopTalking, forget,
+  about: async () => ({ engine: engineNow(), keys: purse.lent(), claudeModel: model(), claude: { ...account, known }, found: { claude: !!findClaude(), gemini: !!findAgy(), ollama: await ollamaModels() }, gemini: { in: google.in } }),
+  chat, stop: stopChat, forget,
   think: (a, found, steps) => thinks(a, { store: mine, found, steps, change: (c) => { apply(mine, c); changed(); } }),
 });
 if (!copy.kv("id")) copy.set("id", randomBytes(16).toString("hex"));
@@ -329,7 +388,7 @@ const main = joining({
   copy, wire: wire(), name: hostname(), id: copy.kv("id"), host, send,
   busy: () => here.view.screen === "write",
   before: () => {
-    if (onSample) { mine.setSetting("sample", "off"); onSample = false; here.reset(); }
+    if (onSample) { mine.setSetting("sample", "off"); turnTo(false); }
     // Whatever happens, there is a copy of this computer's notes from before the two were joined.
     copies.make(mine);
   },
@@ -375,6 +434,7 @@ const routes: Record<string, (a: any, req: IncomingMessage) => unknown> = {
   "GET /api/pointers": () => windowsPointers(),
 
   "POST /api/tool": (a) => {
+    if (a.window && chatting) stillThere();
     const inWindow = !!a.window && chatting, shut = closed(a.name, inWindow ? seat : here, String(a.args?.title ?? "")), action = ACTION.get(a.name);
     // The name comes from the program that asks. It can't be the person or the app itself.
     const called = String(a.agent ?? "").trim().slice(0, 40), actor = !called || (!inWindow && /^(?:you|me|mindspeck|dotmind|brainbow|undo)$/i.test(called)) || called === "An assistant" ? tr("An assistant") : called;
@@ -388,7 +448,7 @@ const routes: Record<string, (a: any, req: IncomingMessage) => unknown> = {
     const go = (args: any) => (inWindow ? seat : here).perform(a.name, args, actor, inWindow);
     let r: ReturnType<typeof go>;
     try { r = go(shut ? blind(mine, a.name, a.args) : a.args); } catch (e) {
-      if (!shut || / needs "/.test((e as Error).message)) throw e;
+      if (!shut || / (?:needs|takes) "/.test((e as Error).message)) throw e;
       mine.logRequest(actor, a.name, "failed", 0);
       return { text: bare(a.name, null) };
     }
@@ -396,8 +456,8 @@ const routes: Record<string, (a: any, req: IncomingMessage) => unknown> = {
     if (inWindow) (seat === here ? send : host.tell)("chat", { id: 0, chip: r.chip });
     return { text: shut ? bare(a.name, r) : r.text };
   },
-  "POST /api/chat": (a) => { void chat(String(a.text), a.engine ?? "none").catch((e) => send("chat", { id: Date.now(), error: e.message, done: true })); return {}; },
-  "POST /api/chat/stop": () => { stopTalking(); return {}; },
+  "POST /api/chat": (a) => { if (chatting) throw new Error(tr("Your AI is still answering. Try again in a moment.")); void chat(String(a.text), a.engine ?? "none").catch((e) => send("chat", { id: Date.now(), error: e.message, done: true })); return {}; },
+  "POST /api/chat/stop": () => { stopChat(); return {}; },
   "POST /api/chat/new": () => { forget(here); return {}; },
   "POST /api/view": (a) => { const r = here.routes["POST /api/view"](a); main.free(); return r; },
   "GET /api/copies": () => ({ copies: copies.list().map(({ file, at, entries, notes }) => ({ file, at, entries, notes })), follows: main.link?.pc.name ?? "", devices: host.state().devices.length }),
@@ -419,7 +479,7 @@ const routes: Record<string, (a: any, req: IncomingMessage) => unknown> = {
     if (SHARED.has(a.key)) copy.keep("setting", { key: a.key, value: a.value, was: mine.setting(a.key, "") }, () => mine.setSetting(a.key, a.value));
     else mine.setSetting(a.key, a.value);
     if (a.key === "language") talkIn(a.value);
-    if (a.key === "sample") { onSample = a.value === "on"; here.reset(); forget(here); send("view", { view: here.view, before: here.view, by: "You", chip: "" }); }
+    if (a.key === "sample") { turnTo(a.value === "on"); send("view", { view: here.view, before: here.view, by: "You", chip: "" }); }
     // The window already shows these.
     if (SHARED.has(a.key)) { main.soon(); return {}; }
     if (["look", "sight"].includes(a.key)) return {};
@@ -456,7 +516,20 @@ const routes: Record<string, (a: any, req: IncomingMessage) => unknown> = {
     return r;
   },
   "POST /api/arrange": () => organise(),
-  "POST /api/arrange/stop": () => { stopSorting = true; stopAsking(); return {}; },
+  "POST /api/arrange/stop": () => { stopSorting = true; stopAsking(); endAsking("sorting"); return {}; },
+  // Only a person in the window can start these. The key goes in and never comes out again.
+  "POST /api/keys": async (a) => {
+    await purse.add(a.service, a.key, a);
+    mine.setSetting("engine", `key:${a.service}`);
+    changed();
+    return {};
+  },
+  "POST /api/keys/set": async (a) => { await purse.set(a.service, a); return {}; },
+  "POST /api/keys/drop": async (a) => {
+    if (keyOf(engineNow()) === a.service) { endAsking("chat"); endAsking("sorting"); mine.setSetting("engine", "none"); }
+    await purse.drop(a.service);
+    return {};
+  },
   // Only a person in the window can start this. The answer comes back when the browser is done.
   "POST /api/claude/signin": async (a) => {
     const done = signIn(!!a.window);
@@ -560,7 +633,7 @@ const answer = async (req: IncomingMessage, res: ServerResponse) => {
       json(200, await route(args, req));
     } catch (e) {
       const m = (e as Error).message;
-      json(400, { error: /malformed|not a database/i.test(m) ? tr("The file with your notes is damaged. Close Mindspeck and open it again, and it offers you a copy.") : m });
+      json(400, { error: /malformed|not a database/i.test(m) ? tr("The file with your notes is damaged. Close Mindspeck and open it again, and it offers you a copy.") : m, limit: (e as { limit?: Service }).limit });
     }
     return;
   }

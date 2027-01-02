@@ -72,7 +72,8 @@ export class Board {
   thick = 0; mid = 0; twin = true;
   /** Drawn as on paper: no thickness, thin lines, and no dot that isn't an entry. */
   flat = false;
-  put(i: number, x: number, y: number, z = 0) { this.pos[i * 3] = x; this.pos[i * 3 + 1] = y; this.pos[i * 3 + 2] = z; this.on[i] = 1; }
+  /** An entry with several tags lies in every one of them: its dot in the first, and a speck in its colour in the others. */
+  put(i: number, x: number, y: number, z = 0) { if (this.on[i]) { this.grain.push(x, y, z); this.grainFace.push(0, 0, 0); this.grainOf.push(i); return; } this.pos[i * 3] = x; this.pos[i * 3 + 1] = y; this.pos[i * 3 + 2] = z; this.on[i] = 1; }
   grain: number[] = []; grainFace: number[] = []; grainOf: number[] = [];
   /** Fills any surface with its entries and with fine grain. `at` turns two numbers from 0 to 1 into a place, evenly by area; entries run along the first. */
   fill(ids: number[], area: number, at: (u: number, v: number) => At, o: Skin = {}) {
@@ -495,9 +496,12 @@ export function timeDim(d: BrainData, ids: number[]): Dim {
   return days < 25 ? "day" : days < 300 ? "week" : days < 365 * 7 ? "month" : "year";
 }
 
-function split(d: BrainData, folders: Folder[], ids: number[], dim: Dim, order: Order, keep: number, holes: boolean, merge: string[] = [], stars: string[] = []): Group[] {
+/** Here every group is counted for itself, so an entry is in each of its tags. Everywhere else all entries are shared out, and the first tag has it. */
+const EACH = new Set<KindName>(["bars", "ranks", "grid", "clusters", "horizon", "lanes", "sparkline", "ledger", "lifelines", "forgotten", "returns"]);
+
+function split(d: BrainData, folders: Folder[], ids: number[], dim: Dim, order: Order, keep: number, holes: boolean, merge: string[] = [], stars: string[] = [], each = false): Group[] {
   const by = new Map<string, number[]>();
-  for (const i of ids) { const k = keysFor(d, i, dim)[0] ?? "none"; const l = by.get(k); if (l) l.push(i); else by.set(k, [i]); }
+  for (const i of ids) { const own = keysFor(d, i, dim); for (const k of !own.length ? ["none"] : each ? own : own.slice(0, 1)) { const l = by.get(k); if (l) l.push(i); else by.set(k, [i]); } }
   const seen = new Map([...by].filter(([k]) => k !== "none").map(([k, l]) => [k, l.length]));
   const axis: Axis[] = seen.size ? axisFor(d, dim, seen, folders) : [];
   if (by.has("none")) axis.push({ key: "none", label: tr("No tag") });
@@ -511,7 +515,7 @@ function split(d: BrainData, folders: Folder[], ids: number[], dim: Dim, order: 
   if (!timed || !holes) list = list.filter((g) => g.ids.length);
   const folded = list.filter((g) => merge.includes(`${dim}:${g.key}`));
   if (folded.length > 1) {
-    const one = { key: "merged", label: folded.length < 3 ? folded.map((g) => g.label).join(` ${tr("and")} `) : tr("{0} merged", folded.length), color: folded[0].color, ids: folded.flatMap((g) => g.ids) };
+    const one = { key: "merged", label: folded.length < 3 ? folded.map((g) => g.label).join(` ${tr("and")} `) : tr("{0} merged", folded.length), color: folded[0].color, ids: [...new Set(folded.flatMap((g) => g.ids))] };
     list = list.flatMap((g) => (g === folded[0] ? [one] : folded.includes(g) ? [] : [g]));
   }
   if (keep && !timed && dim !== "weekday" && dim !== "hour" && list.length > keep + 1) {
@@ -519,7 +523,7 @@ function split(d: BrainData, folders: Folder[], ids: number[], dim: Dim, order: 
     const big = new Set([...list].sort((a, b) => +stars.includes(b.key) - +stars.includes(a.key) || b.ids.length - a.ids.length).slice(0, keep));
     const rest = list.filter((g) => !big.has(g));
     list = list.filter((g) => big.has(g));
-    list.push({ key: "rest", label: tr("{0} smaller", rest.length), color: -1, ids: rest.flatMap((g) => g.ids) });
+    list.push({ key: "rest", label: tr("{0} smaller", rest.length), color: -1, ids: [...new Set(rest.flatMap((g) => g.ids))] });
   }
   const first = (g: Group) => g.ids.reduce((t, i) => Math.min(t, d.ts[i]), Infinity);
   if (order === "count") list.sort((a, b) => b.ids.length - a.ids.length);
@@ -550,7 +554,7 @@ export function tinting(d: BrainData, folders: Folder[], dim: Dim): Tinting {
   return { keys: list.map((g, k) => ({ label: g.label, color: g.color ?? k, n: g.ids.length })), of };
 }
 /** The values along one axis, for picking which to fold together. */
-export const valuesOf = (d: BrainData, folders: Folder[], ids: number[], dim: Dim) => split(d, folders, ids, dim, dim === "folder" ? "count" : "date", 0, false).map((g) => ({ key: g.key, label: g.label, n: g.ids.length }));
+export const valuesOf = (d: BrainData, folders: Folder[], ids: number[], dim: Dim) => split(d, folders, ids, dim, dim === "folder" ? "count" : "date", 0, false, [], [], true).map((g) => ({ key: g.key, label: g.label, n: g.ids.length }));
 
 export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: number) => boolean) | null, room: Room, at = Date.now()): Arrangement {
   const all: number[] = [];
@@ -567,8 +571,8 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
   const ax = axesOf(d, all, s);
   const LINED: KindName[] = ["grid", "stream", "waves", "columns", "ranks", "horizon", "lanes", "sparkline", "clusters"];
   const holes = LINED.includes(s.kind);
-  const cutA = (keep: number, stars: string[] = []) => (ax.first ? split(d, folders, all, ax.first, ax.firstOrder, keep, s.kind === "grid" ? false : holes, s.merge, stars) : []);
-  const cutB = (keep: number, stars: string[] = []) => (ax.then ? split(d, folders, all, ax.then, ax.thenOrder, keep, holes, s.merge, stars) : []);
+  const cutA = (keep: number, stars: string[] = []) => (ax.first ? split(d, folders, all, ax.first, ax.firstOrder, keep, s.kind === "grid" ? false : holes, s.merge, stars, EACH.has(s.kind)) : []);
+  const cutB = (keep: number, stars: string[] = []) => (ax.then ? split(d, folders, all, ax.then, ax.thenOrder, keep, holes, s.merge, stars, EACH.has(s.kind)) : []);
   const { w: W, h: H, px } = room;
   /** A phone: the names have to leave room for the picture. */
   const tight = W < 480 * px, now = today(d, all, at);
@@ -588,7 +592,9 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
   const longest = (list: Group[]) => room.bare ? 0 : (Math.max(...list.map((g) => textWidth(name(g)))) + 14) * px;
   const topOf = (list: Group[]) => list.reduce((m, g) => (g.ids.length > m.ids.length ? g : m), list[0]);
   /** cells[a][b] */
-  const cross = () => { const c = A.map(() => B.map(() => [] as number[])); for (const i of all) if (inA[i] >= 0 && inB[i] >= 0) c[inA[i]][inB[i]].push(i); return c; };
+  const cross = () => { const c = A.map(() => B.map(() => [] as number[])); if (!(EACH.has(s.kind) && (ax.first === "tag" || ax.then === "tag"))) { for (const i of all) if (inA[i] >= 0 && inB[i] >= 0) c[inA[i]][inB[i]].push(i); return c; }
+    const own = new Map<number, number[]>(); B.forEach((g, k) => { for (const i of g.ids) { const o = own.get(i); if (o) o.push(k); else own.set(i, [k]); } });
+    A.forEach((g, j) => { for (const i of g.ids) for (const k of own.get(i) ?? []) c[j][k].push(i); }); return c; };
   /** The groups, biggest first, and apart from them what belongs to no project. */
   const sorted = () => { const none = (g: Group) => ax.first === "folder" && g.ids.every((i) => !d.folder[i]), list = A.filter((g) => !none(g)).sort((x, y) => y.ids.length - x.ids.length); return list.length ? { list, loose: A.filter(none).flatMap((g) => g.ids) } : { list: A, loose: [] as number[] }; };
   const byB = (ids: number[]) => [...ids].sort((x, y) => inB[x] - inB[y] || d.ts[x] - d.ts[y]);
@@ -619,7 +625,7 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
     b.wear = (ids) => { const c = d.folder[ids[0]]; return s.tint === "folder" && ids.every((i) => d.folder[i] === c) ? (B.find((g) => g.ids.includes(ids[0]))?.color ?? A.find((g) => g.ids.includes(ids[0]))?.color ?? "ink") : "ink"; };
   }
   if (s.kind === "ribbon") b.thick = s.flat ? 0 : 0.045;
-  if ((s.flat || BOTH.has(s.kind)) && flat({ b, d, s, all, A, B, inB, W, H, px, L, T, tight, now, per, F, sources, cross, name, longest, byB, feet, flowing, clock: clockAxis })) return done(s.kind === "ribbon" ? [-0.3, 0.22] : undefined);
+  if ((s.flat || BOTH.has(s.kind)) && flat({ b, d, s, all, A, B, then: ax.then, inB, W, H, px, L, T, tight, now, per, F, sources, cross, name, longest, byB, feet, flowing, clock: clockAxis })) return done(s.kind === "ribbon" ? [-0.3, 0.22] : undefined);
   switch (s.kind) {
     case "grid": {
       // Short stretches are put together, so the towers stay stout.
@@ -667,7 +673,7 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
       });
       // Fans of thread cross the hollow and tie each project's stretches together.
       B.forEach((g, k) => { for (let j = 1; j < hub[k].length; j++) { const from = b.strength.length; for (let w = 0; w < 7; w++) { const o = hub[k][j - 1], q = hub[k][j], s0 = P(o.r, o.m + (w / 6 - 0.5) * o.w, 0), s1 = P(q.r, q.m + (w / 6 - 0.5) * q.w, 0), mid: At = [(s0[0] + s1[0]) * 0.13, (s0[1] + s1[1]) * 0.13, 0]; b.trail((t) => { const u = 1 - t; return [0, 1, 2].map((z) => u * u * s0[z] + 2 * u * t * mid[z] + t * t * s1[z]) as At; }, 26, 0.4, g.color ?? k); } b.ways.push({ from, to: b.strength.length, label: g.label, ink: g.color ?? k, ends: [hub[k][j - 1], hub[k][j]].map((h) => ({ label: h.g.label, ids: h.ids })) }); } });
-      for (const g of B.filter(real).sort((p, q) => q.ids.length - p.ids.length).slice(0, 7)) { const k = B.indexOf(g), i = A.reduce((m, _, j) => (c[j][k].length > c[m][k].length ? j : m), 0), h = hub[k].find((_, j) => A.map((_, t) => t).filter((t) => c[t][k].length)[j] === i)!, p = P(h.r + 0.07, h.m); b.label(name(g), p[0], p[1], 0, { z: p[2] + 0.03, kind: "box", rank: 1000 + g.ids.length, ids: g.ids }); }
+      for (const g of B.filter((g) => real(g, ax.then)).sort((p, q) => q.ids.length - p.ids.length).slice(0, 7)) { const k = B.indexOf(g), i = A.reduce((m, _, j) => (c[j][k].length > c[m][k].length ? j : m), 0), h = hub[k].find((_, j) => A.map((_, t) => t).filter((t) => c[t][k].length)[j] === i)!, p = P(h.r + 0.07, h.m); b.label(name(g), p[0], p[1], 0, { z: p[2] + 0.03, kind: "box", rank: 1000 + g.ids.length, ids: g.ids }); }
       return done([-0.34, 0.44]);
     }
     case "spheres": {
@@ -851,9 +857,12 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
     case "stream": {
       // Bands hang from a straight line, like cloth: the longer they hang, the more there was.
       const c = cross(), foot = 30 * px, n = A.length, top = T - 6 * px, tail = room.bare ? 0 : 22 * px, w = W - longest(B) - tail, X = (k: number) => L + ((k + 0.5) / n) * w, wide = Math.max(0.7, n / 26), named: { g: Group; y: number }[] = [];
-      const row = B.map((_, k) => c.map((r) => r[k].length)), f = (k: number, t: number) => flowing(row[k], t * n - 0.5, wide), all = (t: number) => sum(B.map((_, k) => f(k, t)));
-      const peak = Math.max(...Array.from({ length: 200 }, (_, i) => all(i / 199))), h = (H - foot - 20 * px) / peak;
-      const under = (k: number) => (t: number) => { let y = top; for (let j = 0; j < k; j++) y -= f(j, t) * h; return y; };
+      const row = B.map((_, k) => c.map((r) => r[k].length)), f = (k: number, t: number) => flowing(row[k], t * n - 0.5, wide), fine = 900;
+      // Where every band ends is added up once: adding up all bands above for each point took many seconds with hundreds of bands.
+      const ends = [new Float64Array(fine + 1)]; B.forEach((_, k) => ends.push(ends[k].map((v, i) => v + f(k, i / fine))));
+      const end = (k: number, t: number) => { const x = Math.min(1, Math.max(0, t)) * fine, i = Math.min(fine - 1, Math.floor(x)); return ends[k][i] + (ends[k][i + 1] - ends[k][i]) * (x - i); };
+      const peak = ends[B.length].reduce((a, v) => Math.max(a, v), 0), h = (H - foot - 20 * px) / peak;
+      const under = (k: number) => (t: number) => top - end(k, t) * h;
       feet(A, X, -H / 2 + foot - 8 * px, w / n);
       B.forEach((g, k) => {
         const hi = under(k), lo = under(k + 1);
@@ -945,7 +954,7 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
           const end = Math.max(e, a + bw), h = pitch * 0.74;
           b.line(a, y, end, y, 0.42); b.line(a, y - 4 * px, a, y + 4 * px, 0.6);
           bin.forEach((l, j) => { if (!l.length) return; const q = Math.sqrt(l.length) / max, t = h * Math.min(1, 0.42 + q * 1.1); b.block(l, x0 + (j - 0.12) * bw, y - t / 2, bw * 1.24, t, { bare: true, fine: lerp(4, 2.7, Math.min(1, q * 1.8)) }); });
-          b.label(name(g), x0 - 12 * px, y, -1, { rank: 100 + g.ids.length, ids: g.ids, row: g.key }); if (!tight && real(g)) b.label(`${lasted(span / DAY)}${live ? tr(", still going") : ""}`, x0 + w + 12 * px, y, 1, { kind: "soft", rank: 90, ids: g.ids, row: g.key });
+          b.label(name(g), x0 - 12 * px, y, -1, { rank: 100 + g.ids.length, ids: g.ids, row: g.key }); if (!tight && real(g, ax.then)) b.label(`${lasted(span / DAY)}${live ? tr(", still going") : ""}`, x0 + w + 12 * px, y, 1, { kind: "soft", rank: 90, ids: g.ids, row: g.key });
         });
         return done();
       }
@@ -969,25 +978,25 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
       return done();
     }
     case "bars": {
-      const foot = 26 * px, ml = longest(B), pitch = (H - foot) / B.length, h = pitch * 0.8, max = Math.max(...B.map((g) => g.ids.length)), w = W - ml - 64 * px, x0 = L + ml, gap = step(max), ys = -H / 2 + foot; b.thick = Math.min(b.thick, h * 0.6);
+      const foot = 26 * px, ml = longest(B), pitch = (H - foot) / B.length, h = pitch * 0.8, max = Math.max(...B.map((g) => g.ids.length)), had = new Set<number>(), w = W - ml - 64 * px, x0 = L + ml, gap = step(max), ys = -H / 2 + foot; b.thick = Math.min(b.thick, h * 0.6);
       for (let v = 0; v <= max; v += gap) { const x = x0 + (v / max) * w; b.line(x, T, x, ys, v ? 0.12 : 0.8); for (let k = 0; k < 5 && v + (k * gap) / 5 <= max; k++) { const t = x + ((k * gap) / 5 / max) * w; b.line(t, ys, t, ys - (k ? 3 : 6) * px, 0.4); } b.label(num(v), x, ys - 9 * px, 0, { up: -1, kind: "soft", rank: 60 }); }
-      let seen = 0, half = -1;
+      let half = -1;
       B.forEach((g, k) => {
         const y = T - (k + 0.5) * pitch - h / 2, l = (g.ids.length / max) * w;
         b.block(g.ids, x0, y, l, h, { fine: 4 });
         b.label(name(g), x0 - 12 * px, y + h / 2, -1, { rank: 100 + g.ids.length, ids: g.ids, row: g.key });
         b.label(share(g.ids.length, total), x0 + l + 8 * px, y + h / 2, 1, { kind: "soft", rank: 99, row: g.key });
-        seen += g.ids.length;
-        if (half < 0 && seen >= total / 2) half = k;
+        for (const i of g.ids) had.add(i);
+        if (half < 0 && had.size >= total / 2) half = k;
       });
-      if (half < B.length - 1 && ax.thenOrder === "count") { const y = T - (half + 1) * pitch; b.line(x0, y, x0 + w, y, 1, "ink", b.thick + 0.004); b.label("half", x0 + w + 8 * px, y, 1, { kind: "box", rank: 1e9 }); }
+      if (half < B.length - 1 && ax.thenOrder === "count") { const y = T - (half + 1) * pitch; b.line(x0, y, x0 + w, y, 1, "ink", b.thick + 0.004); b.label(tr("half¦of everything"), x0 + w + 8 * px, y, 1, { kind: "box", rank: 1e9 }); }
       return done();
     }
     case "ranks": {
       // Running totals, so a topic keeps its place until another one passes it.
-      const c = cross(), N = Math.min(14, A.length), topics = B.filter(real).length, K = Math.max(1, Math.min(10, topics)), foot = 22 * px, part = parts(A);
+      const c = cross(), N = Math.min(14, A.length), topics = B.filter((g) => real(g, ax.then)).length, K = Math.max(1, Math.min(10, topics)), foot = 22 * px, part = parts(A);
       const sums = B.map(() => 0), place: number[][] = [], own = part.map((p) => B.map((_, k) => p.flatMap((g) => c[A.indexOf(g)][k])));
-      own.forEach((r) => { r.forEach((ids, k) => (sums[k] += ids.length)); place.push(B.map((_, k) => k).filter((k) => sums[k] && real(B[k])).sort((p, q) => sums[q] - sums[p])); });
+      own.forEach((r) => { r.forEach((ids, k) => (sums[k] += ids.length)); place.push(B.map((_, k) => k).filter((k) => sums[k] && real(B[k], ax.then)).sort((p, q) => sums[q] - sums[p])); });
       const ml = 24 * px, mr = longest(B) + 10 * px, w = W - ml - mr, x0 = L + ml, sw = w / N, pitch = (H - foot) / K, th = pitch * 0.56, Y = (r: number) => T - (r + 0.5) * pitch, X = (j: number) => x0 + (j + 0.5) * sw;
       for (let r = 0; r < K; r++) { b.line(x0, Y(r), x0 + w, Y(r), 0.1); b.label(String(r + 1), x0 - 8 * px, Y(r), -1, { kind: "soft", rank: 60 }); }
       const last = place[N - 1].slice(0, K), smooth = (t: number) => { const q = Math.max(0, Math.min(1, (t - 0.2) / 0.6)); return q * q * (3 - 2 * q); };
@@ -1150,7 +1159,7 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
       const far = Math.max(list[last].ago, 7), R = Math.min(H / 2 - 62 * px, W / 2 - (tight ? 34 : 70) * px), hub = 0.15, rad = (a: number) => hub + (1 - hub) * (a / far) ** 0.36, P = (r: number, q: number): At => [R * r * Math.sin(q), R * r * Math.cos(q), 0], max = Math.max(...list.map((x) => x.g.ids.length));
       // What is taken: left, right, bottom and top. Rings keep the place of their names free.
       type Area = [number, number, number, number]; const rings = [7, 30, 90, 180, 365, 730, 1460, 2920].filter((a) => a <= far * 1.02 && R * (rad(a) - hub) > 14 * px), fixed: Area[] = [[-R * hub, R * hub, -R * hub, R * hub]];
-      for (const a of [0, ...rings]) { const r = rad(a); b.trail((t) => P(r, t * TAU), 160, a ? 0.36 : 1); b.label(a ? (a < 365 ? some(a, "day") : some(a / 365, "year")) : "today", 0, a ? R * r + 3 * px : 0, 0, { up: a ? 1 : 0, kind: a ? "soft" : "", rank: 2000 - a, ...(a || s.flat ? {} : { out: 0 }) }); if (a) fixed.push([-28 * px, 28 * px, R * r, R * r + 18 * px]); }
+      for (const a of [0, ...rings]) { const r = rad(a); b.trail((t) => P(r, t * TAU), 160, a ? 0.36 : 1); b.label(a ? (a < 365 ? some(a, "day") : some(a / 365, "year")) : tr("today"), 0, a ? R * r + 3 * px : 0, 0, { up: a ? 1 : 0, kind: a ? "soft" : "", rank: 2000 - a, ...(a || s.flat ? {} : { out: 0 }) }); if (a) fixed.push([-28 * px, 28 * px, R * r, R * r + 18 * px]); }
       const one = list.map(({ g, ago }, k) => { const z = (tight ? 6 : 9) * px + (tight ? 9 : 22) * px * Math.sqrt(g.ids.length / max), text = fitted(g.label, tight && k !== last ? 88 : 122, k === last ? "box" : ""), half = Math.max(z, (textWidth(text, k === last ? "box" : "") / 2 + 3) * px); return { g, ago, z, text, half, r: Math.max(rad(ago), hub + (z + 5 * px) / R) }; });
       const area = (k: number, q: number): Area => { const { r, z, half } = one[k], [x, y] = P(r, q); return y > 0 ? [x - half, x + half, y - z, y + z + 42 * px] : [x - half, x + half, y - z - 42 * px, y + z]; }, apart = (p: Area, q: Area) => Math.max(q[0] - p[1], p[0] - q[1], q[2] - p[3], p[2] - q[3]);
       // They settle together: each moves to its freest spot, a few rounds long, with room for its name and its days.
@@ -1174,7 +1183,7 @@ export function arrange(d: BrainData, folders: Folder[], s: Sight, pass: ((i: nu
         // The name and the days stand on the side away from the middle, clear of the line to it.
         const up = c[1] > 0 ? 1 : -1, far = old ? 27 : 22;
         b.label(text, c[0], c[1] + up * (z + (up > 0 ? 22 : 5) * px), 0, { up, kind: old ? "box" : "", rank: 3000 + g.ids.length + (old ? 1e6 : 0), ids: g.ids, row: g.key });
-        b.label(ago ? some(ago, "day") : "today", c[0], c[1] + up * (z + (up > 0 ? 5 : far) * px), 0, { up, kind: "soft", rank: 2500, ids: g.ids, row: g.key });
+        b.label(ago ? some(ago, "day") : tr("today"), c[0], c[1] + up * (z + (up > 0 ? 5 : far) * px), 0, { up, kind: "soft", rank: 2500, ids: g.ids, row: g.key });
       });
       return done([-0.2, 0.12]);
     }

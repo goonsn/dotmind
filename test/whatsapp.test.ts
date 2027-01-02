@@ -53,3 +53,45 @@ test("the record takes it in once, knows its owner in groups too, and can take i
   takeOut(s, lastImports(s)[0]);
   assert.equal(s.get("SELECT COUNT(*) n FROM entries e JOIN threads t ON t.id = e.thread_id WHERE e.private = 0 AND t.mine = 1")!.n, 5);
 });
+
+test("the same chat from another time zone does not come in twice", () => {
+  const was = process.env.TZ, name = "WhatsApp Chat mit Ruth.txt", s = new Store(":memory:"), count = () => s.get("SELECT COUNT(*) n FROM entries")!.n;
+  const one = `31.05.26, 23:30 - Ruth: ok
+01.06.26, 00:30 - Ruth: ok
+01.06.26, 01:30 - Ruth: ok
+01.06.26, 02:30 - Ruth: Schlaf gut
+01.06.26, 10:00 - Sam: Kaffee?
+02.12.26, 10:00 - Ruth: Im Winter
+03.12.26, 10:00 - Sam: Ja`;
+  try {
+    process.env.TZ = "Europe/Berlin";
+    takeFile(s, name, strToU8(one));
+    const before = s.all("SELECT source_id, ts, text, thread_id FROM entries ORDER BY id"), threads = s.all("SELECT source_id FROM threads").length;
+    assert.equal(before.length, 7);
+    // Lagos is an hour behind in summer there and has the same time in winter here.
+    for (const zone of ["Africa/Lagos", "America/New_York", "Asia/Kolkata", "Pacific/Auckland", "Europe/Berlin"]) {
+      process.env.TZ = zone;
+      assert.deepEqual([takeFile(s, name, strToU8(one)).kept, zone], [0, zone]);
+      assert.deepEqual(s.all("SELECT source_id, ts, text, thread_id FROM entries ORDER BY id"), before, zone);
+    }
+    // What is new stands right behind it, a longer last message is an edit, and both are known the next time.
+    process.env.TZ = "America/New_York";
+    const more = `${one}\n03.12.26, 10:02 - Sam: gern\n03.12.26, 11:00 - Ruth: Bis gleich`;
+    const came = takeFile(s, name, strToU8(more));
+    assert.deepEqual([came.kept, came.changed], [1, 1]);
+    process.env.TZ = "Europe/Berlin";
+    assert.equal(takeFile(s, name, strToU8(more)).kept, 0);
+    assert.equal(new Date(s.get("SELECT ts FROM entries WHERE text = 'Bis gleich'")!.ts).getHours(), 11);
+    assert.equal(count(), 8); assert.equal(s.all("SELECT source_id FROM threads").length, threads);
+  } finally { if (was === undefined) delete process.env.TZ; else process.env.TZ = was; }
+});
+
+test("the same word at another hour is another message, and an erased one stays erased", () => {
+  const s = new Store(":memory:"), name = "WhatsApp Chat with Ruth.txt", take = (...l: string[]) => takeFile(s, name, strToU8(l.join("\n"))).kept;
+  assert.equal(take("13/06/26, 10:00 - Ruth: ok", "13/06/26, 11:00 - Sam: See you", "13/06/26, 12:00 - Ruth: The code is 4711"), 3);
+  s.erase(s.get("SELECT id FROM entries WHERE text LIKE '%4711'")!.id);
+  // Only the newer part of the chat was exported this time.
+  assert.equal(take("13/06/26, 11:00 - Sam: See you", "13/06/26, 12:00 - Ruth: The code is 4711", "13/06/26, 13:00 - Ruth: ok"), 1);
+  assert.equal(take("13/06/26, 14:00 - Ruth: ok", "13/06/26, 15:00 - Sam: Leaving now"), 2);
+  assert.equal(s.get("SELECT COUNT(*) n FROM entries WHERE text LIKE '%4711'")!.n, 0);
+});

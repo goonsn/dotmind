@@ -200,7 +200,7 @@ function Nav() {
         )}
         <div className={`status ${w || imp || sorting || ready ? "busy" : ""}`} aria-live="polite">
           <i />
-          <span>{imp ? tr("Bringing in {0} of {1}", num(imp.done), num(imp.total)) : sorting ? <><b>{tr("Claude")}</b> {sorting.stage === "folders" ? tr("is choosing projects") : sorting.stage === "chats" ? tr("sorting, {0} of {1}", num(sorting.done), num(sorting.total)) : tr("writing notes, {0} of {1}", num(sorting.done), num(sorting.total))}</> : w ? <><b>{w.agent}</b> {w.doing}</> : ready ? idle : <button className="link" onClick={() => set({ chatOpen: true, engines: true })}>{ai === "none" ? tr("Connect an AI") : idle}</button>}</span>
+          <span>{imp ? tr("Bringing in {0} of {1}", num(imp.done), num(imp.total)) : sorting ? <><b>{sorting.by ?? "Claude"}</b> {sorting.stage === "folders" ? tr("is choosing projects") : sorting.stage === "chats" ? tr("sorting, {0} of {1}", num(sorting.done), num(sorting.total)) : tr("writing notes, {0} of {1}", num(sorting.done), num(sorting.total))}</> : w ? <><b>{w.agent}</b> {w.doing}</> : ready ? idle : <button className="link" onClick={() => set({ chatOpen: true, engines: true })}>{ai === "none" ? tr("Connect an AI") : idle}</button>}</span>
         </div>
       </div>
     </nav>

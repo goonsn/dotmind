@@ -259,6 +259,11 @@
 .phone .sources-list li p, .phone .joining p { font-size: 14px; }
 .phone .joining { border-width: 1px 0; padding: 20px 0; }
 .phone .joining h3 { font-size: 20px; }
+.phone .sources-list li.has-key { display: block; }
+.phone .key-limits .dollars { width: 150px; }
+.phone :is(.a-key, .first-key) .seg { max-width: none; justify-self: stretch; }
+.phone .first-key .seg button { flex: auto; }
+.phone :is(.a-key, .first-key, .models) .seg button { min-height: 44px; padding: 3px 6px; }
 .phone .joining .todo li { font-size: 15.5px; }
 .phone .joining .six { font-size: min(19vw, 84px); }
 .phone .more .pc i.off { background: var(--ink3); }
@@ -345,14 +350,14 @@
 .phone .seek-words { padding: 18px 16px 20px; }
 .phone .seek-words h2 { font-size: 22px; }
 .phone .seek-go { width: 100%; }
-.phone .seek-go > .solid { width: 100%; min-height: 46px; }
+.phone .seek-go > .solid { width: 100%; min-height: 46px; text-align: center; }
 .phone .seek-go > .link { min-height: 40px; }
 .phone .next > .back-to { margin-left: 16px; }
 .phone .next > .open-link { margin-top: 6px; border-top: 1px solid var(--edge); }
 .phone .halves { height: 190px; }
 .phone .link-body { padding: 14px 16px 28px; }
 .phone .link-body .say { font-size: 17px; }
-.phone .explain .solid, .phone .ask-row > .solid { width: 100%; }
+.phone .explain .solid, .phone .ask-row > .solid { width: 100%; text-align: center; }
 .phone .ask-row > .solid { width: calc(100% - 24px); margin: 0 12px 12px; }
 .phone .subject-pick > input { min-height: 38px; }
 .phone .picks { width: min(300px, 78vw); max-height: 46vh; }
@@ -361,6 +366,12 @@
 .phone .ask-line { flex-direction: column; align-items: stretch; gap: 8px; }
 .phone .link-says, .phone .from { font-size: 14.5px; }
 .phone .tabbar button { font-size: 11.5px; }
+.phone .next-parts button { min-height: 44px; }
+.phone .link-more { min-height: 46px; align-items: center; }
+.phone .counts .seg { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
+.phone .counts .seg button { min-height: 46px; padding: 4px 8px; }
+.phone .counts .seg button:nth-child(3) { border-left: 0; }
+.phone .counts .seg button:nth-child(n + 3) { border-top: 1px solid var(--edge); }
 
 /* A picture of the brain: the picture on top, what it can be below */
 .phone .studio.picture { position: fixed; z-index: 46; padding: calc(var(--top) + 14px) 16px calc(var(--foot) + 14px); grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); gap: 12px; }

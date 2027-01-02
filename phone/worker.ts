@@ -4,7 +4,9 @@ import { gzipSync } from "fflate";
 import { fromBase64, hex, random, toBase64 } from "../shared/channel.ts";
 import type { Air, Knock } from "../server/host.ts";
 import { mend } from "../server/mend.ts";
+import { doubt } from "../server/spend.ts";
 import { Store } from "../server/store.ts";
+import { type Flow, locker } from "./keys.ts";
 import { record } from "./record.ts";
 import { shelf } from "./shelf.ts";
 import { use } from "./shims/sqlite.ts";
@@ -23,6 +25,8 @@ const post = (m: object) => (self as unknown as { postMessage(m: object): void }
 let asked = 0;
 const waiting = new Map<number, { ok(v: string): void; no(e: Error): void }>();
 const phone = (what: string, ...args: unknown[]) => new Promise<string>((ok, no) => { waiting.set(++asked, { ok, no }); post({ native: asked, what, args }); });
+
+const keys = locker(phone);
 
 /** The app holds the door while Mindspeck is open on this phone, and brings every knock here. */
 let knocks: ((k: Knock) => Promise<{ status: number; bytes?: Uint8Array; json?: object }>) | null = null, hears: ((text: string) => string) | null = null, places: string[] = [];
@@ -140,9 +144,10 @@ const ready = (async () => {
   store.run("CREATE TABLE IF NOT EXISTS phone_kv(key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID");
   const kv = (key: string) => store.get("SELECT value FROM phone_kv WHERE key = ?", key)?.value as string | undefined, put = (key: string, value: string) => store.run("INSERT OR REPLACE INTO phone_kv(key, value) VALUES(?,?)", key, value);
   if (!kv("id")) put("id", hex(random(16)));
+  if (word && kv("spent")) put("spent", doubt(kv("spent")!));
   const mine = kv("language");
   if (isLang(mine) && mine !== lang) speak(mine, await words(mine));
-  const r = record({ store, wire, air, words, name: info.name, id: kv("id")!, shelf: shelf("/coming.db"), send: (type, data) => post({ event: type, data }), hand: async (file, bytes) => (await phone("write", file, toBase64(bytes))) === "saved" });
+  const r = record({ store, wire, air, words, carrier: keys.carrier, name: info.name, id: kv("id")!, shelf: shelf("/coming.db"), send: (type, data) => post({ event: type, data }), hand: async (file, bytes) => (await phone("write", file, toBase64(bytes))) === "saved" });
   // What was not in the second copy when the app ended goes there next time, also when nothing else changes.
   let saved = behind || kv("wiped") === "1" ? -1 : store.rev, soon = 0, told = false;
   const tell = () => { if (!told && store.rev !== saved) { told = true; post({ behind: true }); } };
@@ -181,6 +186,7 @@ ready.then(() => post({ ready: true }), (e) => post({ broken: String((e as Error
 self.onmessage = async ({ data: m }: MessageEvent) => {
   if (m.native) { const w = waiting.get(m.native); waiting.delete(m.native); m.error === undefined ? w?.ok(m.value) : w?.no(new Error(m.error)); return; }
   if (m.gone) return gone.get(m.gone)?.();
+  if (m.flow) return keys.flows(m.flow, m as Flow);
   if (m.heard) return void phone("say", m.heard, hears?.(m.text) ?? "").catch(() => {});
   if (m.hand) return void Promise.resolve().then(() => phone("write", tr("Mindspeck damaged notes.db"), toBase64(pool.exportFile(pool.getFileNames().includes(FILE) ? FILE : HURT)))).then((v) => post({ handed: v }), (e) => post({ handed: "", why: plain(e) }));
   try {

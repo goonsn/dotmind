@@ -1,4 +1,9 @@
 {
+  "1.7.10": [
+    "Use your own API key for Claude, ChatGPT, Gemini or OpenRouter, with a monthly limit you set",
+    "Changed my mind, in What's next: your AI finds where you said one thing and later the opposite. You pick which counts",
+    "Small dots in Your 2026, a topic list that closes properly in What's next, and 64 bugs fixed"
+  ],
   "1.7.9": [
     "Mindspeck speaks Spanish, French, German, Portuguese, Italian and Turkish, on the computer and the phone",
     "Pick your language in the setup or at the top of the view settings",

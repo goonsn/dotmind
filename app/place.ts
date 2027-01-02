@@ -22,3 +22,8 @@ export function textSize(now: number, by: number): number {
 }
 /** The size as it was kept, if it is one of ours. */
 export const knownSize = (n: unknown) => (SIZES.includes(n as number) ? (n as number) : 1);
+
+/** Where a file is offered to be saved. A folder such as Videos can be deleted, and asking for one that is gone throws. */
+export function saveIn(folder: "downloads" | "pictures" | "videos", pathOf: (name: "downloads" | "pictures" | "videos" | "home") => string): string {
+  try { return pathOf(folder); } catch { return pathOf("home"); }
+}

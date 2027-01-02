@@ -1,5 +1,6 @@
 import type { Speaker } from "../shared/types.ts";
 import type { Store } from "./store.ts";
+import { applySwing, swingKey } from "./swings.ts";
 
 /**
  * An invented person's year, so the app can be tried before anything real is in it.
@@ -266,6 +267,12 @@ const NOTES: { title: string; project: string; age: number; by: string; lines: [
   ] },
 ];
 
+/** What they said once, and the opposite they said later. */
+const TURNS: { first: string; later: string; about: string; change: string; also?: { project: string; ago: number } }[] = [
+  { first: "Nine knobs. I decided: nine, and not one more.", later: "I broke my own rule. The synth has ten knobs now, because the drift knob is the best thing on it.", about: "the knobs of the synth", change: "You wanted nine knobs and not one more. Later you made it ten." },
+  { first: "The quarry, from the flat stone, 35 mm, facing north.", later: "I am moving the series from the 35 mm to the 24 mm lens, because the winter sky needs the room.", about: "the lens for the quarry photos", change: "You planned the quarry photos with the 35 mm lens. Later you moved the series to the 24 mm." },
+  { first: "No calls in Spanish for me. I only want to read, and speaking can wait.", later: "Next year I want to speak more, so one call with Marta every week.", about: "speaking Spanish", change: "You only wanted to read Spanish and leave the speaking for later. Now you want to speak more.", also: { project: "Spanish", ago: 262 } },
+];
 /** Thoughts from different projects that come down to the same thing, for “What's next” to find. */
 const ECHOES: [project: string, ago: number, text: string][] = [
   ["Greenhouse", 96, "On clear nights the glass loses its heat to the sky, and condensation drips on the seedlings before dawn."],
@@ -374,5 +381,12 @@ export function fillSample(store: Store) {
       store.saveNote({ title: note.title, lines, folderId: folders.get(note.project)!, by: note.by, at });
     }
     ECHOES.forEach(([project, ago, text], i) => store.add({ source: "written", sourceId: `e${i}`, speaker: "me", ts: place(ago, 9 + i), folderId: folders.get(project)!, text, kind: "note" }));
+    // The other halves of these are in the chats above.
+    TURNS.forEach((t, i) => { if (t.also) store.add({ source: "written", sourceId: `v${i}`, speaker: "me", ts: place(t.also.ago, 20), folderId: folders.get(t.also.project)!, text: t.first, kind: "note" }); });
+    const mine = store.list({}, 20000, 0, false).filter((e) => e.speaker === "me");
+    TURNS.forEach((t) => {
+      const [a, b] = [t.first, t.later].map((text) => mine.find((e) => e.text.includes(text))!);
+      applySwing(store, { do: "put", swing: { key: swingKey(a.id, b.id), a: { id: a.id, quote: t.first }, b: { id: b.id, quote: t.later }, about: t.about, change: t.change, by: "", at: now } });
+    });
   });
 }

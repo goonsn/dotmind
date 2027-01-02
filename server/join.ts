@@ -28,7 +28,8 @@ export function join({ copy, wire, name, id, host, send, busy, before, moved, ke
     link = new Link(wire, to, name, (a, p) => { about = a; copy.jot("about", JSON.stringify(a)); key.save(JSON.stringify(p)); send("changed", {}); });
     now = "away";
   }
-  { const saved = key.load(); if (saved) use(JSON.parse(saved)); }
+  // A computer that lost its power while it wrote this can leave half a file behind. Then the two are connected anew.
+  try { const saved = key.load(); if (saved) use(JSON.parse(saved)); } catch { /* not connected */ }
 
   copy.progress = (done, of) => { part = of > 2 ? done / of : null; said(); };
   copy.moved = (pairs) => { moved(); send("moved", { pairs }); };

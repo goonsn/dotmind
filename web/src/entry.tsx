@@ -1,17 +1,18 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { type Entry, api, clock, copy, day, fail, folderOf, go, isGone, tintOf, num, open, run, useApp } from "./store.ts";
+import { type Entry, api, clock, copy, day, fail, folderOf, go, isGone, tintOf, num, open, run, set, useApp } from "./store.ts";
 import { drop, keep, kept } from "./drafts.ts";
 import { Beside, steps, useBeside } from "./beside.tsx";
 import { Drop } from "./controls.tsx";
 import { tick } from "./ends.tsx";
 import { useSheet } from "./pull.ts";
+import type { Mark } from "../../shared/types.ts";
 import { useSought } from "./marks.tsx";
 import { readTalk } from "./talk.tsx";
 import { Words } from "./words.tsx";
 import { Dot, EntryRow, Select, forgetPeeks, fromOf, useFocusIn, whoOf, Together } from "./ui.tsx";
 import { tr } from "../../shared/lang.ts";
 
-interface Full { entry: Entry; history: { n: number; text: string | null; editor: string; at: number; hash: string }[]; thread: Entry[]; threadSize: number; near: Entry[] | null }
+interface Full { entry: Entry; history: { n: number; text: string | null; editor: string; at: number; hash: string }[]; thread: Entry[]; threadSize: number; near: Entry[] | null; marks: Mark[] }
 
 /** The words of the next one, there before it is opened. */
 let ready: Full | null = null, coming: { id: number; done: Promise<void> } | null = null;
@@ -95,14 +96,15 @@ export function EntryPanel({ id }: { id: number }) {
         )}
         {e.tags.length > 0 && <div className="tags">{e.tags.map((t) => <button key={t} title={tr("Remove this tag")} onClick={() => void act({ do: "untag", tag: t })}>{t}</button>)}</div>}
         {e.private && <p className="notice">{tr("Private. No assistant can read this, and it is left out of the brain, search and notes.")}</p>}
+        {d.marks.map((m) => <p className="notice mark" key={m.key}>{m.newer ? tr("You changed your mind about this on {0}.", day(m.ts)) : tr("This doesn't count. What you said on {0} still does.", day(m.ts))} <button className="link" onClick={() => open(m.id)}>{tr("See what counts")}</button> <button className="link" onClick={() => { set({ swingOpen: m.key }); go({ screen: "next", part: "swings" }); }}>{tr("Change this")}</button></p>)}
 
         <div className="does">
-          <label className="move">{tr("Project")}<Select key={id} value={e.folderId ?? 0} onPick={(v) => file(folders.find((o) => o.id === +v)?.name ?? tr("Unsorted"))}>
+          <label className="move">{tr("Project")}<Select key={id} value={e.folderId ?? 0} onPick={(v) => file(folders.find((o) => o.id === +v)?.name ?? "Unsorted")}>
               <option value={0}>{tr("Unsorted")}</option>
               {folders.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
             </Select>
           </label>
-          {e.threadId && d.threadSize > 1 && <div className="moved"><Drop open={!!filed?.open}>{filed && <p>{tr("Moved to {0}.", filed.to)}{" "}<button className="link" onClick={() => { setFiled({ ...filed, open: false }); void run("file_entries", { ids: [`e${id}`], folder: filed.to, conversations: true }); }}>{tr("Move the whole conversation ({0})", num(d.threadSize))}</button></p>}</Drop></div>}
+          {e.threadId && d.threadSize > 1 && <div className="moved"><Drop open={!!filed?.open}>{filed && <p>{tr("Moved to {0}.", filed.to === "Unsorted" ? tr("Unsorted") : filed.to)}{" "}<button className="link" onClick={() => { setFiled({ ...filed, open: false }); void run("file_entries", { ids: [`e${id}`], folder: filed.to, conversations: true }); }}>{tr("Move the whole conversation ({0})", num(d.threadSize))}</button></p>}</Drop></div>}
           {!e.private && !/^\s*(?:[-*•]|\d+[.)])\s+\[ \]\s/m.test(e.text) && (e.tags.includes("loose end") ? <button className="line" onClick={() => void tick({ id }, true)}>{tr("Done")}</button> : <button className="line" onClick={() => void tick({ id }, false)}>{tr("Add to loose ends")}</button>)}
           <button className="line" onClick={() => setEdit((x) => x ?? e.text)}>{tr("Correct")}</button>
           <button className="line" onClick={() => void copy(e.text, tr("Entry"))}>{tr("Copy")}</button>

@@ -8,7 +8,7 @@ import { NOTES, type Read, SKIP, decode, endOf, keepNote, pieces, readPaper, rel
 import { count } from "./say.ts";
 import { clean, type Store } from "./store.ts";
 import { fromHtml, fromJson, isTakeout, talksOf } from "./takeout.ts";
-import { ownName, readWhatsApp } from "./whatsapp.ts";
+import { named, ownName, readWhatsApp } from "./whatsapp.ts";
 import { type Fresh, type Job, findFiles, followed, lookInto, noteFolder, pretty } from "./vault.ts";
 import { guessTags } from "./words.ts";
 import { type Packed, type Source, inMemory, listZip } from "./zip.ts";
@@ -312,13 +312,18 @@ function chatgptTalks(data: any[]): Talk[] {
     const map: Record<string, any> = c.mapping ?? {}, way = new Set<string>();
     // A question asked again in other words leaves the old one behind. This is the way the chat really went.
     for (let at = c.current_node; at && map[at] && !way.has(at); at = map[at].parent) way.add(at);
+    // A message without a date of its own was said after the one it answers.
+    const when = (key: string) => {
+      for (let at = key, left = 9999; map[at] && left--; at = map[at].parent) { const t = map[at].message?.create_time; if (t) return t * 1000; }
+      return (c.create_time || c.update_time || NaN) * 1000;
+    };
     return {
       id: c.conversation_id ?? c.id ?? `${c.title}${c.create_time}`, title: c.title ?? "",
       messages: Object.entries(map).flatMap(([key, { id, message: m }]) => {
         const role = m?.author?.role;
         if ((role !== "user" && role !== "assistant") || m.metadata?.is_visually_hidden_from_conversation || (way.size && !way.has(key))) return [];
         const text = chatgptSays(m, role === "user");
-        return text ? [{ id: m.id ?? id, speaker: role === "user" ? "me" as const : "ai" as const, ts: (m.create_time ?? c.create_time) * 1000, text }] : [];
+        return text ? [{ id: m.id ?? id, speaker: role === "user" ? "me" as const : "ai" as const, ts: when(key), text }] : [];
       }),
     };
   });
@@ -525,11 +530,13 @@ function* takeOne(store: Store, h: Haul, name: string, bytes: Uint8Array, at: nu
     if (chat) {
       const me = ownName(chat, store.setting("whatsapp") || ""), months = new Map<string, Talk>();
       if (me && me !== store.setting("whatsapp")) store.setSetting("whatsapp", me);
+      const own = `${chat.with}:`, there = new Map(store.all("SELECT e.source_id s, e.text, t.source_id t FROM entries e JOIN threads t ON t.id = e.thread_id WHERE e.source = 'whatsapp' AND substr(e.source_id, 1, ?) = ?", own.length, own).map((e) => [e.s.slice(own.length) as string, e]));
+      const names = named(there.size ? chat.said.map((s) => ({ ...s, text: clean(s.text) })) : chat.said, [...there].map(([id, e]) => ({ id, text: e.text })));
       // A chat goes on for years, so each month of it is one conversation.
-      for (const s of chat.said) {
-        const d = new Date(s.ts), key = `${chat.with}:${d.getFullYear()}-${d.getMonth() + 1}`;
-        if (!months.has(key)) months.set(key, { id: key, title: `${chat.with}, ${d.toLocaleDateString("en", { month: "long", year: "numeric" })}`, messages: [] });
-        months.get(key)!.messages.push({ id: `${chat.with}:${s.id}`, ts: s.ts, text: s.text, ...(s.by === me ? { speaker: "me" } : { speaker: "other", by: s.by }) });
+      for (const [i, s] of chat.said.entries()) {
+        const { id, ts } = names[i], d = new Date(ts), was = there.get(id)?.t as string | undefined, key = was?.startsWith(own) ? was : `${own}${d.getFullYear()}-${d.getMonth() + 1}`, [y, m] = key.slice(own.length).split("-");
+        if (!months.has(key)) months.set(key, { id: key, title: `${chat.with}, ${new Date(+y, +m - 1).toLocaleDateString("en", { month: "long", year: "numeric" })}`, messages: [] });
+        months.get(key)!.messages.push({ id: `${own}${id}`, ts, text: s.text, ...(s.by === me ? { speaker: "me" } : { speaker: "other", by: s.by }) });
       }
       // One person or group is a project of its own. Newer months go where the person has put the older ones.
       const before = store.all("SELECT source_id s, folder_id f FROM threads WHERE source = 'whatsapp' AND substr(source_id, 1, ?) = ? ORDER BY id", chat.with.length + 1, `${chat.with}:`);
@@ -593,10 +600,12 @@ function* takeZip(store: Store, h: Haul, name: string, src: Source, at: number, 
 /** Takes an export or a file of any kind it knows, step by step. */
 function* taking(store: Store, name: string, src: Source, at: number): Steps<Came> {
   const h: Haul = { kept: 0, changed: 0, same: 0, what: "", links: [], skipped: [], sources: new Set(), fresh: { threads: new Set(), ids: new Set() }, known: { list: null } }, from = afterLast(store);
-  const back = putBack(store, name, src.size);
-  if (endOf(name) === ".zip") yield* takeZip(store, h, name, src, at); else yield* takeOne(store, h, name, src.read(0, src.size), at);
+  const back = putBack(store, name, src.size), steps = endOf(name) === ".zip" ? takeZip(store, h, name, src, at) : takeOne(store, h, name, src.read(0, src.size), at);
+  const note = (half?: true) => { if (h.kept) noteImport(store, { from, to: Date.now(), name, size: src.size, n: h.kept, sources: [...h.sources], ...(half && { half }) }); };
+  // Mindspeck may be closed in between, and then what came in so far can be taken out as well.
+  for (let s = steps.next(); !s.done; s = steps.next()) { note(true); yield s.value; }
   fileNew(store, h.fresh.threads, h.fresh.ids);
-  if (h.kept) noteImport(store, { from, to: Date.now(), name, size: src.size, n: h.kept, sources: [...h.sources] });
+  note();
   return {
     kept: h.kept, what: h.what, ...(back && { back }), ...(h.links.length && { links: h.links }), ...(h.changed && { changed: h.changed }), ...(h.skipped.length && { skipped: h.skipped }), ...(!(h.kept + h.changed + h.same + h.links.length + h.skipped.length) && { empty: true }),
   };
@@ -609,7 +618,8 @@ type Tell = (p: { done: number; total: number }) => void;
 async function slowly(store: Store, name: string, src: Source, ts: number, tell: Tell): Promise<Came> {
   const g = taking(store, name, src, ts);
   for (;;) {
-    const r = store.tx(() => g.next());
+    let r: IteratorResult<{ done: number; total: number }, Came>;
+    try { r = store.tx(() => g.next()); } catch (e) { halfImports(store, { name, size: src.size }); throw e; }
     if (r.done) return r.value;
     tell(r.value);
     await new Promise((ok) => setTimeout(ok, 5));
@@ -621,9 +631,16 @@ export const takeSlowly = (store: Store, name: string, from: Uint8Array | string
 
 // ---- what was brought in ----
 
-export interface Import { from: number; to: number; name: string; size: number; n: number; sources: string[] }
+export interface Import { from: number; to: number; name: string; size: number; n: number; sources: string[]; /** It is still going on, or it was stopped. */ half?: boolean }
 export const imports = (store: Store): Import[] => JSON.parse(store.setting("imports") || "[]");
-const noteImport = (store: Store, i: Import) => store.setSetting("imports", JSON.stringify([...imports(store), i].slice(-10)));
+const noteImport = (store: Store, i: Import) => store.setSetting("imports", JSON.stringify([...imports(store).filter((x) => !(x.half && x.from === i.from && x.name === i.name)), i].slice(-10)));
+/** Puts what stopped halfway on the list as it is, when Mindspeck starts again or when that one file broke off. */
+export function halfImports(store: Store, file?: { name: string; size: number }): Import[] {
+  const all = imports(store), left = all.filter((i) => i.half && (!file || (i.name === file.name && i.size === file.size)));
+  for (const i of left) delete i.half;
+  if (left.length) store.setSetting("imports", JSON.stringify(all));
+  return left;
+}
 /** Two small files can be done within one millisecond, and what they brought in is told apart by its time. */
 function afterLast(store: Store) {
   const last = Math.max(0, ...imports(store).map((i) => i.to)), end = performance.now() + 5;
@@ -634,7 +651,7 @@ function afterLast(store: Store) {
 const outAs = (i: Import) => `Took out ${i.name}, ${i.n} ${i.n === 1 ? "entry" : "entries"}`;
 const takenOut = (store: Store, i: Import) => store.get("SELECT id FROM changes WHERE undone = 0 AND summary = ? AND at >= ? ORDER BY id DESC LIMIT 1", outAs(i), i.to)?.id as number | undefined;
 /** The last files that brought something in, newest first. */
-export const lastImports = (store: Store) => imports(store).map((i) => ({ at: i.to, name: i.name, size: i.size, n: i.n, out: !!takenOut(store, i) })).reverse();
+export const lastImports = (store: Store) => imports(store).filter((i) => !i.half).map((i) => ({ at: i.to, name: i.name, size: i.size, n: i.n, out: !!takenOut(store, i) })).reverse();
 /** Hides everything one file brought in. The record itself drops nothing, so it can come back. */
 export function takeOut(store: Store, { at, name, size, back }: { at: number; name: string; size: number; back?: boolean }) {
   // Another device brought the same file in at a moment of its own.
@@ -658,4 +675,4 @@ function putBack(store: Store, name: string, size: number): number {
   return n;
 }
 /** What another device brought in, on the list here as well. */
-export const alsoImports = (store: Store, more: Import[]) => store.setSetting("imports", JSON.stringify([...imports(store), ...more.filter((m) => !imports(store).some((i) => i.to === m.to && i.name === m.name))].sort((a, b) => a.to - b.to).slice(-10)));
+export const alsoImports = (store: Store, more: Import[]) => store.setSetting("imports", JSON.stringify([...imports(store), ...more.filter((m) => !m.half && !imports(store).some((i) => i.to === m.to && i.name === m.name))].sort((a, b) => a.to - b.to || (a.name < b.name ? -1 : 1)).slice(-10)));

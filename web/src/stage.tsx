@@ -60,7 +60,7 @@ export function Heading({ title, close, back, step, burst, explode, children }: 
         <button className="line icon" aria-label={tr("Previous part")} title={tr("Previous part")} onClick={() => step(-1)}><svg width="8" height="12" viewBox="0 0 8 12"><path d="M7 1L2 6l5 5" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg></button>
         <button className="line icon" aria-label={tr("Next part")} title={tr("Next part")} onClick={() => step(1)}><svg width="8" height="12" viewBox="0 0 8 12"><path d="M1 1l5 5-5 5" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg></button>
       </span>}
-      {back && (f.small ? FURTHER[f.small] : SMALLER[f.part!])?.map((b) => <button key={b} className="line" title={tr("Look closer: {0}", tr(BODIES[b]))} onClick={() => filterBy({ ...f, small: b, via: f.small })}><svg width="13" height="13" viewBox="0 0 13 13" aria-hidden="true"><path d="M8.7 8.7L12.4 12.4M5.4 3.4v4M3.4 5.4h4" fill="none" stroke="currentColor" strokeWidth="1.3" /><circle cx="5.4" cy="5.4" r="4.6" fill="none" stroke="currentColor" strokeWidth="1.3" /></svg>{BODIES[b]}</button>)}
+      {back && (f.small ? FURTHER[f.small] : SMALLER[f.part!])?.map((b) => <button key={b} className="line" title={tr("Look closer: {0}", tr(BODIES[b]))} onClick={() => filterBy({ ...f, small: b, via: f.small })}><svg width="13" height="13" viewBox="0 0 13 13" aria-hidden="true"><path d="M8.7 8.7L12.4 12.4M5.4 3.4v4M3.4 5.4h4" fill="none" stroke="currentColor" strokeWidth="1.3" /><circle cx="5.4" cy="5.4" r="4.6" fill="none" stroke="currentColor" strokeWidth="1.3" /></svg>{tr(BODIES[b])}</button>)}
       {back && !f.small && <Tenant />}
       {close && <button className="quiet icon shut" aria-label={tr("Close")} title={tr("Close")} onClick={close}><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" strokeWidth="1.4" /></svg></button>}
       {children}
@@ -162,7 +162,7 @@ function Shown({ awake, trip, landed, again }: Seen & { again: () => void }) {
     scene.current = s;
     const off = onLit((ids) => s.pulse(ids));
     flight.brain.spots = () => s.spots(); flight.brain.away = (on) => s.away(on); flight.brain.back = (secs) => s.comeBack(secs);
-    Object.assign(flight.door, { expect: () => s.expect(), letIn: (id?: number) => s.letIn(id), pulse: (id: number) => s.pulse([id]), tie: (id: number | null, others?: number[]) => s.tie(id, others), spot: (id: number) => { const p = s.spots(id).get(id), at = canvas.current?.getBoundingClientRect(); return p && at && p.r ? { ...p, x: p.x + at.left, y: p.y + at.top } : undefined; } });
+    Object.assign(flight.door, { expect: () => s.expect(), letIn: (id?: number) => s.letIn(id), pulse: (id: number) => s.pulse([id]), tie: (id: number | null, others?: number[]) => s.tie(id, others), places: (ids: number[]) => s.homesOf(ids), spot: (id: number) => { const p = s.spots(id).get(id), at = canvas.current?.getBoundingClientRect(); return p && at && p.r ? { ...p, x: p.x + at.left, y: p.y + at.top } : undefined; } });
     flight.brain.tone = (c) => { const v = flight.parts(c), t = s.hueNow(v.map((x) => x / 255)); return `rgb(${t.map((x) => Math.round(x * 255)).join()})`; };
     const late = onPast((t, spark) => s.setUntil(t, spark));
     studio.open = (r) => s.film(r); studio.hand = (dx, dy, slide) => s.hand(dx, dy, slide); studio.closer = (by, x, y) => s.nearer(by, x, y); studio.rested = () => s.rested; ahead.of = (name) => s.prepare(name); picture.whole = () => s.stepOut();
@@ -264,6 +264,8 @@ function Shown({ awake, trip, landed, again }: Seen & { again: () => void }) {
     }, rest === null ? 90 : 130);
     return () => { live = false; clearTimeout(t); };
   }, [rest, known]);
+  const tied = useApp((a) => (a.view.filter.tied ? a.view.filter.ids : undefined));
+  useEffect(() => { scene.current?.keepTied(tied ? [tied[0], tied[1]] : null); }, [tied]);
   // A row that goes away under the pointer never says that the pointer left it.
   useEffect(() => { setSome(null); }, [panel, sight.kind, goal > 0.5]);
   useEffect(() => { setOver(null); setSome(null); }, [flying, filming]);

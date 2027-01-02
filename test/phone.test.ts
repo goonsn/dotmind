@@ -10,13 +10,14 @@ import { type Wire, greet, nearby } from "../server/link.ts";
 import { record } from "../phone/record.ts";
 import { Copies } from "../server/backup.ts";
 import { core } from "../server/core.ts";
-import { endKey, looseEnds } from "../server/ends.ts";
-import { imports, lastImports, takeFile, takeOut, takeSlowly } from "../server/importers.ts";
+import { endKey, looseEnds, setEnd } from "../server/ends.ts";
+import { halfImports, imports, lastImports, takeFile, takeOut, takeSlowly } from "../server/importers.ts";
 import { type Answer, type Knock, Host } from "../server/host.ts";
 import { type Ask, type Mind, apply, nexts, think } from "../server/next.ts";
 import { takeRows } from "../server/rows.ts";
 import type { Shelf } from "../server/replica.ts";
 import { Store } from "../server/store.ts";
+import { marksOf, swings } from "../server/swings.ts";
 import { keysOf, lock, pairUp, unlock } from "../shared/channel.ts";
 import { LOCAL, isLocal, rename } from "../shared/ids.ts";
 
@@ -30,13 +31,13 @@ const keys = () => { let kept = ""; return { load: () => kept, save: (t: string)
 const silent = { open: async () => 1, close() {}, addresses: () => [] };
 
 /** A PC with a small record, and a phone beside it. Nothing leaves this computer. */
-function pair(mind?: Mind) {
+function pair(mind?: Mind, lends: object = {}) {
   const home = mkdtempSync(join(tmpdir(), "dotmind-phone-")), pc = new Store(join(home, "record.db")), at = (port += 10);
   homes.push(home); stores.push(pc);
   const said: string[] = [], held = keys();
   const phones = new Host({
     mine: pc, air: air(at), name: "PC", keys: held, changed: () => {}, state: () => {}, stop: () => {}, forget: () => {},
-    about: async () => ({ name: "PC", engine: "claude", claudeModel: "haiku", claude: { in: true, plan: "", known: true }, found: { claude: true, ollama: [] } }),
+    about: async () => ({ name: "PC", engine: "claude", claudeModel: "haiku", claude: { in: true, plan: "", known: true }, found: { claude: true, ollama: [] }, ...lends }),
     chat: async (text, engine, seat, tell) => {
       said.push(`${engine}: ${text}`);
       seat.perform("write_note", { title: "From the PC", lines: [{ text: "Made by the assistant" }] }, "Claude");
@@ -245,6 +246,23 @@ test("the assistant answers through the PC, and its note is on the phone when it
   same(t.pc, t.mine);
 });
 
+test("Stop counts while the phone still catches up, and nothing is asked any more", async () => {
+  const t = pair(), post = t.wire.post;
+  await join2(t);
+  t.events.length = 0;
+  let stopped: unknown;
+  t.wire.post = (...a) => { stopped ??= t.phone.call("POST /api/chat/stop", {}); return post.apply(t.wire, a); };
+  await t.phone.call("POST /api/chat", { text: "write it down", engine: "claude" });
+  for (let i = 0; i < 100 && !t.events.some((e) => e.type === "chat" && e.data.done); i++) await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual(t.said, []);
+  assert.deepEqual(t.events.filter((e) => e.type === "chat").map((e) => e.data.error).filter(Boolean), ["Stopped."]);
+  // The next question is heard as always.
+  t.wire.post = post; t.events.length = 0;
+  await t.phone.call("POST /api/chat", { text: "write it down", engine: "claude" });
+  for (let i = 0; i < 100 && !t.events.some((e) => e.type === "chat" && e.data.done); i++) await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual(t.said, ["claude: write it down"]);
+});
+
 test("away from home, plain commands still answer and Claude says why it can't", async () => {
   const t = pair();
   entry(t.pc, "The boat needs paint", "b");
@@ -354,6 +372,8 @@ test("a file brought in on the laptop is on the main copy's list, and can be tak
   takeFile(lap.store, "early.md", say("From before they met"));
   await connect(pc, lap);
   takeFile(pc.store, "own.md", say("Only here"));
+  // An import is known by its time, so the two must not fall into the same millisecond.
+  await new Promise((ok) => setTimeout(ok, 5));
   const came = await takeSlowly(lap.store, "laptop.zip", zipSync({ "Boat/Hull.md": say("Two coats"), "Garden/Leeks.md": say("Sow in March") }), 1.7e12);
   assert.equal(came.kept, 2);
   lap.copy.brought(imports(lap.store).slice(-1));
@@ -368,6 +388,13 @@ test("a file brought in on the laptop is on the main copy's list, and can be tak
   assert.deepEqual(list(pc).find((x) => x[0] === "laptop.zip"), ["laptop.zip", 2, true]);
   takeOut(pc.store, { ...lastImports(pc.store).find((i) => i.name === "laptop.zip")!, back: true });
   assert.equal(visible(pc.store).length, 4);
+  // One the laptop could not finish gets there as soon as Mindspeck starts again.
+  const papers = zipSync(Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`Logs/Day ${i}.md`, say(`Mile ${i}`)])));
+  await new Promise<void>((stopped) => { void takeSlowly(lap.store, "logs.zip", papers, 1.7e12, () => { stopped(); throw new Error("closed"); }).catch(() => {}); });
+  lap.copy.brought(halfImports(lap.store));
+  await lap.sync(true);
+  assert.deepEqual(list(pc).at(0), ["logs.zip", 50, false]);
+  assert.deepEqual(list(lap), list(pc));
 });
 
 test("a program that may not take a change back on the laptop doesn't take it back on the main copy either", async () => {
@@ -523,6 +550,31 @@ test("a phone asks for a connection, and the AI on the computer explains it and 
   assert.equal((await nexts(t.pc)).asked[0].told?.say, "Both follow the wind.");
   t.wire.off = true;
   assert.match((await done({ doing: "tell", key })).error, /can't be reached/);
+});
+
+test("the computer finds a change of mind for the phone, and the choice reaches both, also one made on the way", async () => {
+  const mind: Mind = { name: "Claude", web: false, think: async (q) => q.prompt.includes("Check each one")
+    ? { pairs: [{ number: 1, kind: "changed", first: "I never want a boat of my own.", later: "I want a boat of my own after all.", about: "a boat", change: "Now you want one." }] }
+    : { pairs: [{ first: +q.prompt.match(/^(\d+) .*never want/m)![1], later: +q.prompt.match(/^(\d+) .*after all/m)![1], about: "a boat" }] } };
+  const t = pair(mind), day = 86_400_000;
+  for (const [k, text] of ["I never want a boat of my own.", "Reef the sail early.", "I want a boat of my own after all."].entries()) t.pc.add({ source: "written", sourceId: `b${k}`, kind: "note", speaker: "me", ts: Date.UTC(2026, 0, 1) + k * 40 * day, text });
+  await join2(t);
+  await t.phone.call("POST /api/setting", { key: "engine", value: "claude" });
+  await t.phone.call("POST /api/next/think", { doing: "swings" });
+  for (let i = 0; i < 200 && !t.events.some((e) => e.type === "next" && !e.data.job); i++) await new Promise((ok) => setTimeout(ok, 50));
+  const list = async () => (await t.phone.call("GET /api/next", {}) as any).swings, [one] = await list();
+  assert.deepEqual([one.then.quote, one.now.quote, one.about], ["I never want a boat of my own.", "I want a boat of my own after all.", "a boat"]);
+  await t.phone.call("POST /api/next/swing", { key: one.key, pick: "newer" });
+  await t.phone.sync(true);
+  assert.equal(swings(t.pc)[0].pick, "newer");
+  assert.equal(marksOf(t.pc, one.then.id)[0].id, one.now.id);
+  t.wire.off = true;
+  await t.phone.call("POST /api/next/swing", { key: one.key, pick: "both" });
+  assert.equal((await list())[0].pick, "both");
+  t.wire.off = false;
+  await t.phone.sync(true);
+  assert.equal(swings(t.pc)[0].pick, "both");
+  assert.deepEqual(marksOf(t.pc, one.then.id), []);
 });
 
 // ---- nothing gets lost between the two ----
@@ -785,5 +837,66 @@ test("going back to a copy on a device that follows leaves newer work on the mai
     assert.deepEqual(row(late), ["A thought, put better", "todo", 1]);
     assert.equal(row(secret)[0], "");
     assert.equal(s.threadRow(chat)!.mine, 0);
+  }
+});
+
+test("a key on the computer answers on the phone too, and the phone only hears that it is there", async () => {
+  const lends = { engine: "key:gemini", claude: { in: false, plan: "", known: true }, keys: [{ service: "gemini", model: "gemini-3.5-flash" }, { service: "made-up", model: "x" }] }, t = pair(undefined, lends);
+  await t.phones.start();
+  await join2(t);
+  const state = async () => (await t.phone.call("GET /api/state", {})) as any;
+  assert.equal((await state()).engine, "lent:gemini"); assert.deepEqual((await state()).lent, [{ service: "gemini", model: "gemini-3.5-flash" }]); assert.deepEqual((await state()).keys, {});
+  await t.phone.call("POST /api/chat", { text: "Write it down", engine: "lent:gemini" });
+  for (let i = 0; i < 200 && !t.events.some((e) => e.type === "chat" && e.data.done); i++) await new Promise((r) => setTimeout(r, 25));
+  assert.deepEqual(t.said, ["key:gemini: Write it down"]);
+  // A phone without a key of its own doesn't take the word of anybody that it has one.
+  await t.phone.call("POST /api/setting", { key: "engine", value: "key:claude" });
+  assert.equal((await state()).engine, "lent:gemini");
+  await t.phone.call("POST /api/setting", { key: "engine", value: "none" });
+  assert.equal((await state()).engine, "none");
+});
+
+test("a device that joins keeps its own projects in its own spaces, and so does the one it joined", async () => {
+  const pc = device("Desk"), phone = device("Phone"), a = pc.store, b = phone.store;
+  const put = (s: Store, spaces: Record<string, string[]>) => s.setSetting("spaces", JSON.stringify(Object.fromEntries(Object.entries(spaces).map(([k, l]) => [k, l.map((n) => s.makeFolder(n))]))));
+  const named = (s: Store) => Object.fromEntries(Object.entries(JSON.parse(s.setting("spaces")!) as Record<string, number[]>).map(([k, l]) => [k, l.map((id) => s.folders().find((f) => f.id === id)?.name)]));
+  put(a, { work: ["Taxes", "Roof"], home: ["Garden"] });
+  put(b, { life: ["Diary", "Recipes"] });
+  await connect(pc, phone);
+  await phone.sync(true);
+  const want = { work: ["Taxes", "Roof"], home: ["Garden"], life: ["Diary", "Recipes"] };
+  assert.deepEqual(named(a), want);
+  assert.deepEqual(named(b), want);
+  phone.w.off = true;
+  b.setSetting("spaces", JSON.stringify({ ...JSON.parse(b.setting("spaces")!), life: [...JSON.parse(b.setting("spaces")!).life, b.makeFolder("Boat")] }));
+  await phone.call("POST /api/main/leave", {});
+  assert.deepEqual(named(b), { ...want, life: ["Diary", "Recipes", "Boat"] });
+});
+
+test("a device that joins brings its connections and the loose ends it put off", async () => {
+  const pc = device("Desk"), phone = device("Phone"), a = pc.store, b = phone.store;
+  const talk = (s: Store, folder: string, text: string, ts: number) => s.add({ source: "written", speaker: "me", ts, text, folderId: s.makeFolder(folder) })!.id;
+  const link = (s: Store, one: string, two: string, cites: number[], say: string, at: number) => {
+    const side = (name: string) => ({ name, folderId: s.makeFolder(name) }), x = side(one), y = side(two);
+    apply(s, { do: "put", link: { key: [`f${x.folderId}`, `f${y.folderId}`].sort().join("|"), a: x, b: y, mine: true, at, told: { say, real: true, a: [cites[0]], b: [cites[1]], by: "Claude", at }, next: [{ q: "What next?" }] } });
+  };
+  const old = [talk(a, "Roof", "The roof needs patience", 1), talk(a, "Garden", "So do the leeks", 2)];
+  link(a, "Roof", "Garden", old, "Both ask for patience.", 5);
+  const now = Date.now(), c = [talk(b, "Work", "Slow is smooth", 3), talk(b, "Garden", "Smooth soil", 4)];
+  link(b, "Work", "Garden", c, "Both are about going slowly.", 6);
+  const calls = talk(b, "Work", "I still need to call the plumber about the sink.", now - 1000), paint = talk(b, "Work", "I still need to buy paint for the fence.", now - 2000);
+  setEnd(b, "You", { id: calls }, "no"); setEnd(b, "You", { id: paint }, "later");
+  assert.deepEqual(looseEnds(b).found, []);
+  await connect(pc, phone);
+  await phone.sync(true);
+  same(a, b);
+  for (const s of [a, b]) {
+    const kept = JSON.parse(s.setting("next")!).kept, text = (id: number) => s.entry(id)!.text, name = (id: number) => s.folders().find((f) => f.id === id)!.name;
+    assert.deepEqual(kept.map((k: any) => [k.told.say, name(k.a.folderId), name(k.b.folderId), text(k.told.a[0]), text(k.told.b[0]), k.next.length]), [
+      ["Both ask for patience.", "Roof", "Garden", "The roof needs patience", "So do the leeks", 1], ["Both are about going slowly.", "Work", "Garden", "Slow is smooth", "Smooth soil", 1]]);
+    for (const k of kept) assert.equal(k.key, [`f${k.a.folderId}`, `f${k.b.folderId}`].sort().join("|"));
+    assert.deepEqual([looseEnds(s).open, looseEnds(s).found], [[], []]);
+    const ends = JSON.parse(s.setting("ends")!);
+    assert.deepEqual([ends.no.length, Object.keys(ends.later).length], [1, 1]);
   }
 });

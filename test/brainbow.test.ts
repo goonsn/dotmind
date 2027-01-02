@@ -66,6 +66,33 @@ test("editing keeps every version, and the chain notices tampering", () => {
   assert.equal(s.verify().ok, false);
 });
 
+test("a correction finds the number or word itself, not one it is only a part of", () => {
+  const s = fresh(), put = (text: string) => s.add({ source: "written", speaker: "me", ts: now, text })!.id, fix = (id: number, find: any, replace: any) => { ACTION.get("correct_entry")!.run(ctx(s), { id: `e${id}`, find, replace }); return s.entry(id)!.text; };
+  assert.equal(fix(put("I owe 14000, 24,000 and 4000"), "4000", "400"), "I owe 14000, 24,000 and 400");
+  assert.equal(fix(put("I washed it as it was red"), "was", "is"), "I washed it as it is red");
+  assert.equal(fix(put("It is 40km, not 140"), "40", "30"), "It is 30km, not 140");
+  // One letter here is two when it is made small.
+  assert.equal(fix(put("İstanbul is cold"), "COLD", "warm"), "İstanbul is warm");
+  assert.equal(fix(put("room 12 costs 400"), 400, 500), "room 12 costs 500");
+  // Only a part of something is never changed without asking.
+  const id = put("We came first. I washed it."), r = understand("it should say is, not was", ctx(s, { selected: id }));
+  assert.equal(r.steps.length, 0); assert.match(r.ask!, /in this one: “I washed it\.”/); assert.equal(r.then?.args.id, `e${id}`);
+  assert.equal(understand("it should say we, not I", ctx(s, { selected: id })).steps[0].call, "correct_entry");
+});
+
+test("what changes something needs the name itself, and Unsorted is no project", () => {
+  const s = fresh(), run = (name: string, args: any, actor = "Claude") => ACTION.get(name)!.run(ctx(s, { actor }), args), at = (text: string, folder: string) => { const id = (run("remember", { text, folder }) as any).id; return s.folders().find((f) => f.id === s.entry(id)!.folderId)?.name; };
+  for (const name of ["Cardio", "Boat", "Artemis launch"]) assert.equal(at("something", name), name);
+  assert.equal(at("needs oil", "Car"), "Car"); assert.equal(at("insured", "Boat insurance claim"), "Boat insurance claim"); assert.equal(at("more", "the boat project"), "Boat");
+  for (const [name, args] of [["rename_folder", { folder: "Card", name: "Garage" }], ["merge_folders", { from: "Art", into: "Boat" }], ["file_entries", { ids: ["e1"], folder: "Artemis" }], ["write_note", { title: "N", lines: [{ text: "x" }], folder: "Artemis" }]] as const) assert.throws(() => run(name, args), /no project called/, name);
+  run("rename_folder", { folder: "Cardio", name: "Running" }); assert.equal(at("5k", "cardio"), "Running");
+  // Looking may be looser.
+  assert.match(run("show", { folder: "Artemis" }).chip, /Artemis launch/);
+  assert.equal(at("buy soil", "Unsorted"), undefined);
+  for (const actor of ["You", "Claude"]) { assert.throws(() => run("make_folder", { name: "unsorted" }, actor), /already a project/); assert.throws(() => run("rename_folder", { folder: "Boat", name: "Unsorted" }, actor), /already a project/); }
+  assert.ok(!s.folders().some((f) => f.name === "Unsorted"));
+});
+
 test("the check notices words that were changed around the history", () => {
   const s = fresh();
   const { out } = s.change("You", "x", () => s.add({ source: "written", speaker: "me", ts: now, text: "It costs 4,000 euros." })!);

@@ -46,9 +46,11 @@ function between(text: string, now: number): Found | null {
   const Y = new Date(now).getFullYear();
   const make = (match: string, d1: number, m1: number, y1: number | null, d2: number, m2: number, y2: number | null): Found | null => {
     if (Math.max(d1, d2) > 31 || !d1 || !d2) return null;
-    let y = y2 ?? Y;
-    if (!y2 && at(y, m1 > m2 ? m2 : m1, d1) > now) y--;
-    const from = at(y1 ?? (m1 > m2 ? y - 1 : y), m1, d1), to = at(y, m2, d2 + 1);
+    // Over the turn of the year it ends a year after it began, and the latest one that has begun counts.
+    const over = m1 > m2 ? 1 : 0;
+    let y = y2 ?? (y1 ?? Y) + over;
+    if (!y2 && !y1 && at(y - over, m1, d1) > now) y--;
+    const from = at(y1 ?? y - over, m1, d1), to = at(y, m2, d2 + 1);
     return to > from ? { match, period: { from, to: to - 1, label: `${d1}${m1 === m2 ? "" : ` ${cap(MONTHS[m1])}`} to ${d2} ${cap(MONTHS[m2])} ${y}` } } : null;
   };
   let m: RegExpMatchArray | null;
@@ -150,11 +152,13 @@ function one(text: string, now: number): Found | null {
     return make(m[0], at(y, start), at(y, start + 3), `${cap(m[2])} ${y}`);
   }
 
+  /** The same day so many months ago, or the last one of a month that is shorter. */
+  const monthsAgo = (n: number) => at(Y, M - n, Math.min(today.getDate(), new Date(Y, M - n + 1, 0).getDate()));
   const D = today.getDate(), ago = (n: number) => at(Y, M, D - n), named = (t: number) => { const d = new Date(t); return `${d.getDate()} ${cap(MONTHS[d.getMonth()])} ${d.getFullYear()}`; };
   if ((m = text.match(new RegExp(`(?:\\b(?:from|in|on|about|around) )?(?:the )?\\b${NUMBER_RE} (hour|day|week|month|year)s? ago(?: (today|this month))?\\b`)))) {
     const n = NUMBERS[m[1]] ?? +m[1], monday = D - ((today.getDay() + 6) % 7) - n * 7;
     if (m[2] === "hour") return make(m[0], now - (n + 1) * HOUR, now - (n - 1) * HOUR, `${n} hour${n === 1 ? "" : "s"} ago`);
-    if (m[2] === "day" || m[3] === "today") { const t = m[2] === "day" ? ago(n) : m[2] === "week" ? ago(n * 7) : m[2] === "month" ? at(Y, M - n, D) : at(Y - n, M, D); return make(m[0], t, new Date(t).setHours(24, 0, 0, 0), named(t)); }
+    if (m[2] === "day" || m[3] === "today") { const t = m[2] === "day" ? ago(n) : m[2] === "week" ? ago(n * 7) : monthsAgo(m[2] === "month" ? n : n * 12); return make(m[0], t, new Date(t).setHours(24, 0, 0, 0), named(t)); }
     if (m[2] === "week") return make(m[0], at(Y, M, monday), at(Y, M, monday + 7), `the week of ${named(at(Y, M, monday))}`);
     if (m[2] === "year" && n > 1 && !m[3]) return make(m[0], at(Y - n, 0), at(Y - n + 1, 0), String(Y - n));
     const t = m[2] === "month" ? at(Y, M - n) : at(Y - n, M), d = new Date(t);
@@ -165,7 +169,7 @@ function one(text: string, now: number): Found | null {
     return make(m[0], now - n * HOUR, now + 1, n === 1 ? "the last hour" : `last ${n} hours`);
   }
   if ((m = text.match(/\b(?:in |over |during |from )?(?:the )?past (day|week|month|year)\b/))) {
-    return make(m[0], m[1] === "day" ? ago(1) : m[1] === "week" ? ago(6) : m[1] === "month" ? at(Y, M - 1, D) : at(Y - 1, M, D), at(Y, M, D + 1), `the past ${m[1]}`);
+    return make(m[0], m[1] === "day" ? ago(1) : m[1] === "week" ? ago(6) : monthsAgo(m[1] === "month" ? 1 : 12), at(Y, M, D + 1), `the past ${m[1]}`);
   }
   if ((m = text.match(/\b(?:from |in |during )?(this morning|this afternoon|this evening|tonight|last night|yesterday morning|yesterday afternoon|yesterday evening)\b/))) {
     const d = /^(?:last|yesterday)/.test(m[1]) ? D - 1 : D, [from, to] = /morning/.test(m[1]) ? [0, 12] : /afternoon/.test(m[1]) ? [12, 18] : m[1] === "last night" ? [18, 30] : [18, 24];
@@ -185,7 +189,7 @@ function one(text: string, now: number): Found | null {
     const n = NUMBERS[m[1]] ?? +m[1];
     const from = m[2] === "day" ? days(now, 1 - n)
       : m[2] === "week" ? days(now, -7 * n)
-      : m[2] === "month" ? at(Y, M - n, today.getDate()) : at(Y - n, M, today.getDate());
+      : monthsAgo(m[2] === "month" ? n : n * 12);
     return make(m[0], from, days(now, 1), `last ${n} ${m[2]}${n === 1 ? "" : "s"}`);
   }
   if ((m = text.match(/\b(?:from |in |during )?(today|yesterday|this week|last week|this month|last month|this year|last year)\b/))) {
@@ -209,10 +213,12 @@ function one(text: string, now: number): Found | null {
       (m = text.match(new RegExp(`\\b${MONTH_RE} (\\d{4})\\b`))) ||
       (m = text.trim().match(new RegExp(`(?<=^(?:show me )?)${MONTH_RE}()$`)))) {
     const mo = monthIndex(m[1]);
-    const y = latestYear(mo, m[2]);
+    // The one that is running is not the last one.
+    const y = latestYear(mo, m[2]) - (!m[2] && mo === M && /\blast /.test(m[0]) ? 1 : 0);
     return make(m[0], at(y, mo), at(y, mo + 1), `${cap(MONTHS[mo])} ${y}`);
   }
-  if ((m = text.match(/\b(?:in |from |during )(20\d\d)\b/)) || (m = text.trim().match(/(?<=^(?:show me )?)(20\d\d)$/))) {
+  // "for 2000 euros" is no year.
+  if ((m = text.match(/\b(?:in |from |during |for (?=20\d\d\s*(?:$|[.,!?]|(?:and|or|as|with|using|in|for|by|on)\b)))(20\d\d)\b/)) || (m = text.trim().match(/(?<=^(?:show me )?)(20\d\d)$/))) {
     return make(m[0], at(+m[1], 0), at(+m[1] + 1, 0), m[1]);
   }
   return null;

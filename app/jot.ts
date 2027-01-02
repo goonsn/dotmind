@@ -9,12 +9,13 @@ const MAC = process.platform === "darwin", KEYS = "CommandOrControl+Shift+Space"
 export interface Anywhere { on: boolean; held: boolean }
 
 export function jotter(page: string, look: () => { color: string; size: number }) {
-  let box: BrowserWindow | null = null, there = false, on = false, high = 0, area: Box = { x: 0, y: 0, width: 0, height: 0 };
+  let box: BrowserWindow | null = null, there = false, real = false, on = false, high = 0, area: Box = { x: 0, y: 0, width: 0, height: 0 };
   const place = () => box?.setBounds(jotPlace(area, look().size, high));
   const hide = () => { if (!there) return; there = false; box?.webContents.send("jot", false); box?.hide(); };
   /** Made ahead of time, so the first letters typed after the keys are not lost. */
   function make() {
-    if (box) return;
+    // While the notes could not be opened, it got an error in place of its page.
+    if (box) { if (!real && !box.webContents.isLoadingMainFrame()) load(); return; }
     box = new BrowserWindow({
       show: false, frame: false, resizable: false, minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, roundedCorners: false, title: tr("Write a thought"), backgroundColor: look().color, ...(MAC && { type: "panel" as const }),
       webPreferences: { preload: join(import.meta.dirname, "preload.cjs"), sandbox: true, contextIsolation: true, nodeIntegration: false, spellcheck: MAC, backgroundThrottling: false },
@@ -26,8 +27,9 @@ export function jotter(page: string, look: () => { color: string; size: number }
     web.on("will-navigate", (e) => e.preventDefault());
     web.on("dom-ready", () => web.setZoomFactor(look().size));
     web.on("render-process-gone", () => { box?.destroy(); });
-    void box.loadURL(page).catch(() => {});
+    load();
   }
+  function load() { real = false; void box!.loadURL(page).catch(() => {}); }
   function toggle() {
     if (there) return hide();
     make();
@@ -39,6 +41,8 @@ export function jotter(page: string, look: () => { color: string; size: number }
     box!.webContents.send("jot", true);
   }
   const ours = (e: { sender: unknown }) => !!box && e.sender === box.webContents;
+  // The page hears from now on. It may have been opened while it was still on its way.
+  ipcMain.on("jot-here", (e) => { if (ours(e)) { real = true; if (there) box!.webContents.send("jot", true); } });
   ipcMain.on("jot-hide", (e) => { if (ours(e)) hide(); });
   ipcMain.on("jot-high", (e, n: unknown) => { if (ours(e) && typeof n === "number" && n > 0 && n < 2000 && n !== high) { high = n; if (there) place(); } });
   return {
@@ -50,5 +54,7 @@ export function jotter(page: string, look: () => { color: string; size: number }
       if (yes) globalShortcut.register(KEYS, toggle); else { box?.destroy(); box = null; there = false; }
     },
     ready() { if (on) make(); },
+    /** Another language was picked, and the page begins with its words. */
+    anew() { if (box && !there) load(); },
   };
 }

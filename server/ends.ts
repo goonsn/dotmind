@@ -113,6 +113,21 @@ const parse = (store: Store): { later: Record<string, number>; no: string[] } =>
   try { const e = JSON.parse(store.setting("ends", "{}")); return { later: e.later ?? {}, no: Array.isArray(e.no) ? e.no : [] }; } catch { return { later: {}, no: [] }; }
 };
 
+/** What was put off and what never was one, on its way to another device. As a list, since numbers are only swapped in values. */
+export interface KeptEnds { later: [string, number][]; no: string[] }
+export const keptEnds = (store: Store): KeptEnds | null => { const { later, no } = parse(store), all = Object.entries(later); return all.length || no.length ? { later: all, no } : null; };
+/** The same with other numbers for the entries and notes. What has none goes. */
+export function movedEnds(e: KeptEnds, to: (table: "entries" | "notes", id: number) => number | null): KeptEnds {
+  const now = (key: unknown) => { const m = String(key).match(/^([en])(\d+)(\|[0-9a-f]{12})?$/), id = m && to(m[1] === "e" ? "entries" : "notes", +m[2]); return id ? [`${m[1]}${id}${m[3] ?? ""}`] : []; };
+  return { later: (e.later ?? []).flatMap(([k, t]) => now(k).map((x): [string, number] => [x, Number(t) || 0])), no: (e.no ?? []).flatMap(now) };
+}
+/** Puts them beside what was put off here. What one of both calls no loose end is none. */
+export function takeEnds(store: Store, e: KeptEnds, is: (id: number) => number | null) {
+  const own = parse(store), more = movedEnds(e, (_, id) => is(id)), no = [...new Set([...more.no, ...own.no])].slice(-2000);
+  for (const [k, t] of more.later) own.later[k] = Math.max(t, own.later[k] ?? 0);
+  store.setSetting("ends", JSON.stringify({ later: Object.fromEntries(Object.entries(own.later).filter(([k]) => !no.includes(k))), no }));
+}
+
 /** Everything you still mean to do, newest first, and what only sounds like it. Nothing private is in it. */
 export function looseEnds(store: Store, now = Date.now()): Ends {
   const { later, no } = parse(store), gone = new Set(no), open: End[] = [], put = (e: Omit<End, "key">) => { const key = endKey(e); if (!gone.has(key)) open.push({ ...e, key }); };

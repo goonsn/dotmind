@@ -150,7 +150,7 @@ export function Select({ value, onPick, ...rest }: Omit<ComponentProps<"select">
 }
 
 /** Closes on a click outside of what it hangs on. The button that opened it closes it by itself. */
-export function Popover({ children, close, className = "" }: { children: ReactNode; close: () => void; className?: string }) {
+export function Popover({ children, close, className = "", back = true }: { children: ReactNode; close: () => void; className?: string; /** Off where the focus never goes into it. */ back?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const out = (e: PointerEvent) => { if (!ref.current?.parentElement?.contains(e.target as Node)) close(); };
@@ -159,14 +159,14 @@ export function Popover({ children, close, className = "" }: { children: ReactNo
     document.addEventListener("keydown", esc, true);
     return () => { document.removeEventListener("pointerdown", out, true); document.removeEventListener("keydown", esc, true); };
   }, [close]);
-  useFocusBack();
+  useFocusBack(back);
   return <div className={`pop ${className}`} ref={ref}>{children}</div>;
 }
 
 /** Something that opened by itself or over the page: the focus goes back to where it was when it closes. */
-export function useFocusBack() {
+export function useFocusBack(back = true) {
   const [from] = useState(() => document.activeElement as HTMLElement | null);
-  useEffect(() => () => focusBack(from), []);
+  useEffect(() => () => { if (back) focusBack(from); }, []);
 }
 const lost = () => !document.activeElement || document.activeElement === document.body;
 // A row that was drawn again, as after a change of its project, is found by its number.

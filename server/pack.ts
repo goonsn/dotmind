@@ -2,6 +2,8 @@
 import { Gunzip, gzipSync, strFromU8, strToU8 } from "fflate";
 import { random } from "../shared/channel.ts";
 import { LOCAL } from "../shared/ids.ts";
+import { movedEnds } from "./ends.ts";
+import { movedNext } from "./next.ts";
 import { type Batch, type ByHand, everything, takeRows } from "./rows.ts";
 import type { Store } from "./store.ts";
 import { count as many } from "./say.ts";
@@ -77,6 +79,7 @@ export async function unpack(store: Store, bytes: Uint8Array, password = ""): Pr
   const batches = await read(bytes, password);
   if (!batches) return { locked: true };
   const count = () => ({ entries: store.get("SELECT COUNT(*) n FROM entries WHERE private <> 2")!.n as number, notes: store.get("SELECT COUNT(*) n FROM notes WHERE gone = 0")!.n as number, seals: store.get("SELECT COUNT(*) n FROM versions")!.n as number, drafts: store.get("SELECT COUNT(*) n FROM note_versions")!.n as number });
+  const last = (t: string) => store.get(`SELECT MAX(id) n FROM ${t}`)!.n as number ?? 0, had = { entries: last("entries"), notes: last("notes") };
   const before = count(), empty = !before.entries && !before.notes, real = new Map<number, number>(), given = new Map<string, number>();
   let next = FILED;
   const to = (table: string, id: unknown) => { if (id == null) return null; const k = `${table}:${Number(id)}`; return given.get(k) ?? (given.set(k, next++), next - 1); };
@@ -89,6 +92,10 @@ export async function unpack(store: Store, bytes: Uint8Array, password = ""): Pr
     notes: b.notes?.map((r) => ({ ...r, id: to("notes", r.id), folder_id: to("folders", r.folder_id), lines: lines(r.lines), past: r.past?.map((p: Row) => ({ ...p, lines: lines(p.lines) })) })),
     // What somebody keeps out of their record is not for a file to decide here. On an empty record it is your own coming back.
     rules: empty ? b.rules?.map((r) => (r.kind === "folder" ? { ...r, value: String(to("folders", r.value)) } : r)) : undefined,
+    swings: Array.isArray(b.swings) ? b.swings.filter((s) => s?.a && s.b).map((s) => ({ ...s, a: { ...s.a, id: to("entries", s.a.id)! }, b: { ...s.b, id: to("entries", s.b.id)! } })) : undefined,
+    // Only for what the file itself brought, since this would hide something that was here.
+    ends: b.ends && movedEnds(b.ends, (t, id) => { const now = to(t, id)!; return (real.get(now) ?? 0) > had[t] ? now : null; }),
+    next: b.next && movedNext({ ...b.next, ...(!empty && { hidden: [], seen: [], no: [] }) }, to),
     spaces: b.spaces && Object.fromEntries(Object.entries(b.spaces).map(([k, l]) => [k, l.map((id) => to("folders", id)!)])),
     groups: b.groups && Object.fromEntries(Object.entries(b.groups).map(([k, v]) => [/^\d+$/.test(k) ? String(to("folders", k)) : k, v])),
   });

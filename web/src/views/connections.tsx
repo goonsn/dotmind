@@ -3,6 +3,7 @@ import { api, clock, count, day, detect, fail, num, open, set, toast, useApp } f
 import { SignIn } from "../chat.tsx";
 import { Switch } from "../ui.tsx";
 import { PHONE } from "../device.ts";
+import { Keys } from "../keys.tsx";
 import { Devices } from "../devices.tsx";
 import { OneFile } from "../one-file.tsx";
 import { Copies } from "../copies.tsx";
@@ -11,7 +12,7 @@ import { AutoSave } from "./auto-save.tsx";
 import { tr } from "../../../shared/lang.ts";
 
 interface Req { id: number; at: number; agent: string; tool: string; detail: string; entries: number }
-const DID: Record<string, string> = { look_around: tr("looked around"), search: "searched", first_mention: tr("looked for a first mention"), read_entry: tr("read an entry"), timeline: tr("read a stretch of time"), organise: tr("organised your chats"), read_note: tr("read a note"), stale_notes: tr("checked the notes"), unsorted: tr("read unsorted entries"), show: tr("lit entries"), table: tr("made a table"), open_view: tr("opened a view"), save_chat: tr("saved a chat"), remember: tr("kept something"), correct_entry: tr("corrected an entry"), write_note: tr("wrote a note"), review_note: tr("reviewed a note"), where_was_i: tr("looked where you were"), loose_ends: tr("looked at your loose ends"), loose_end: tr("changed a loose end") };
+const DID: Record<string, string> = { look_around: tr("looked around"), search: "searched", first_mention: tr("looked for a first mention"), read_entry: tr("read an entry"), timeline: tr("read a stretch of time"), organise: tr("organised your chats"), read_note: tr("read a note"), stale_notes: tr("checked the notes"), unsorted: tr("read unsorted entries"), show: tr("lit entries"), table: tr("made a table"), open_view: tr("opened a view"), save_chat: tr("saved a chat"), remember: tr("kept something"), correct_entry: tr("corrected an entry"), write_note: tr("wrote a note"), review_note: tr("reviewed a note"), where_was_i: tr("looked where you were"), loose_ends: tr("looked at your loose ends"), loose_end: tr("changed a loose end"), changed_mind: tr("looked for changes of mind") };
 /** What was done, in the words the window showed for it. Lines from before that was kept have only the name of it. */
 const did = (r: Req) => {
   if (r.detail.startsWith("refused")) return tr("was refused, because reading is off");
@@ -79,9 +80,13 @@ export function Connections() {
           <li><div><b>{tr("Codex")}</b><p>{tr("Copy the command, open a terminal, paste it there and press Enter.")}</p></div><button className="line" disabled={!found} onClick={() => copy(tr("codex mcp add mindspeck {0}-- \"{1}\" \"{2}\"", Object.entries(found!.mcp.env ?? {}).map(([k, v]) => `--env ${k}=${v} `).join(""), found!.mcp.command, found!.mcp.args[0]), tr("Command"))}>{tr("Copy command")}</button></li>
         </ul>
 
+        <Keys />
+
         <h2>{tr("What they did")}</h2>
         {log && !log.length && <p className="soft">{tr("No assistant has asked for anything yet.")}</p>}
         {!!log?.length && <ul className="log">{log.slice(0, 14).map((r) => <li key={r.id}><time>{day(r.at, false)}, {clock(r.at)}</time><span><b>{r.agent}:</b> {did(r)}</span><em>{r.entries ? count(r.entries) : ""}</em></li>)}</ul>}</>}
+
+        {PHONE && <Keys />}
 
         {s.rules.length > 0 && <><h2>{tr("Kept out of the record")}</h2><ul className="sources-list">{s.rules.map((r) => <li key={r.id}><div><b>{r.kind === "word" ? tr("Anything containing “{0}”", r.value) : r.value}</b></div><button className="line" onClick={() => api("rule/drop", { id: r.id }).catch(fail)}>{tr("Allow again")}</button></li>)}</ul></>}
 

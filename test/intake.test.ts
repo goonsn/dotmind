@@ -4,11 +4,11 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { strToU8, zipSync } from "fflate";
-import { catchUp, lastImports, takeFile, takeOut, takeSlowly, waitingExports } from "../server/importers.ts";
+import { alsoImports, catchUp, halfImports, imports, lastImports, takeFile, takeOut, takeSlowly, waitingExports } from "../server/importers.ts";
 import { decode, front, pieces, related } from "../server/papers.ts";
 import { Store } from "../server/store.ts";
 import { moment } from "../server/takeout.ts";
-import { lookAgain, moveFolder, places, settleGone } from "../server/vault.ts";
+import { lookAgain, moveFolder, places, samePath, settleGone } from "../server/vault.ts";
 import { toDo } from "../server/arrange.ts";
 import { ACTION } from "../server/actions.ts";
 
@@ -100,6 +100,19 @@ test("notes that are renamed or moved go on as the same entry", async () => {
   } finally { v.end(); }
 });
 
+test("a very long note that got shorter is not found by what was cut from it, until it is back", async () => {
+  const long = Array.from({ length: 12_000 }, (_, i) => `Mile ${i} past the lighthouse`).join("\n\n"), v = vault({ "Log.md": long });
+  const shown = () => v.s.search("lighthouse", {}, 9).length;
+  try {
+    await catchUp(v.s);
+    assert.ok(shown() > 1);
+    v.put("Log.md", "Only this is left", new Date(+old + 60_000)); await catchUp(v.s);
+    assert.equal(shown(), 0);
+    v.put("Log.md", `${long}\n\nHome`, new Date(+old + 120_000)); await catchUp(v.s);
+    assert.ok(shown() > 1);
+  } finally { v.end(); }
+});
+
 test("a correction made here survives the note's move, and an erased note doesn't come back with it", async () => {
   const v = vault({ "Hull.md": "Two coats of varnish.", "Diary.md": "Something I want gone." });
   try {
@@ -186,6 +199,17 @@ test("dates in other languages are read, and one with slashes has its day first"
   assert.ok(Number.isNaN(moment("Prompted something at 9:32")));
 });
 
+test("a ChatGPT message without a date goes where it was said, and a chat without any is not from 1970", () => {
+  const s = fresh(), at = 1_700_000_000, say = (id: string, parent: string | null, role: string, text: string, create_time: number | null) => [id, { id, parent, message: { id, author: { role }, create_time, content: { content_type: "text", parts: [text] } } }];
+  const chat = (id: string, create_time: number | null, map: unknown[][]) => ({ conversation_id: id, title: id, create_time, mapping: Object.fromEntries(map) });
+  const r = takeFile(s, "conversations.json", Buffer.from(JSON.stringify([
+    chat("one", at, [say("a", null, "user", "How tall is the mast?", at + 100), say("b", "a", "assistant", "Nine metres", null), say("c", "b", "user", "And the boom?", at + 200)]),
+    chat("two", null, [say("d", null, "user", "Nobody knows when", null)]),
+  ])));
+  assert.deepEqual(s.all("SELECT text, ts FROM entries ORDER BY ts, id").map((e) => [e.text, e.ts]), [["How tall is the mast?", (at + 100) * 1000], ["Nine metres", (at + 100) * 1000], ["And the boom?", (at + 200) * 1000]]);
+  assert.match(r.skipped![0].why, /1 message without a date/);
+});
+
 test("voice chats and pictures come in, and what ChatGPT told its tools doesn't", () => {
   const s = fresh(), at = Date.UTC(2025, 1, 2) / 1000, node = (id: string, parent: string | null, role: string, parts: unknown[], more = {}) => [id, { id, parent, message: { id, author: { role }, create_time: at + +id.slice(1), content: { content_type: "text", parts }, ...more } }];
   takeFile(s, "conversations.json", json([{ conversation_id: "c", title: "Fox", create_time: at, current_node: "n6", mapping: Object.fromEntries([
@@ -263,6 +287,14 @@ test("an import can be taken out and put back, and leaves what was there before"
   assert.equal(s.list({}, 10).length, 3);
 });
 
+test("files that came in at the same moment on two devices stand in the same order on both", () => {
+  const a = fresh(), b = fresh(), now = Date.now, still = now();
+  Date.now = () => still;
+  try { takeFile(a, "own.md", Buffer.from("Only here")); takeFile(b, "laptop.md", Buffer.from("Two coats")); } finally { Date.now = now; }
+  const more = imports(a); alsoImports(a, imports(b)); alsoImports(b, more);
+  assert.deepEqual(lastImports(a).map((i) => i.name), lastImports(b).map((i) => i.name));
+});
+
 test("files that come in right behind each other are taken out one by one", () => {
   const s = fresh();
   for (let k = 0; k < 8; k++) takeFile(s, `n${k}.md`, strToU8(`Note number ${k}.`));
@@ -283,6 +315,11 @@ test("exports in Downloads are known by their whole list, and large ones come in
     assert.equal((await takeSlowly(s, "data.zip", join(dir, "data.zip"), Date.now(), (p) => told.push(p.done))).kept, 120);
     assert.deepEqual(told, [50, 100]);
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("a folder written with a slash at its end is the same folder", () => {
+  assert.ok(samePath("C:\\Notes\\", "C:\\Notes") && samePath("/home/me/notes", "/home/me/notes/"));
+  assert.ok(!samePath("C:\\Notes", "C:\\Notes 2"));
 });
 
 test("a vault that lies somewhere else now goes on there", async () => {
@@ -324,4 +361,26 @@ test("a text of many pieces loses no word, and no piece is too long", () => {
     const back = all.map((p, i) => title && i ? p.slice(`${title}, part ${i + 1}\n\n`.length) : p).join(" ");
     assert.deepEqual(back.split(/\s+/), words.trim().split(/\s+/));
   }
+});
+
+test("an import that was stopped halfway is on the list, and all of it can be taken out", async () => {
+  const s = fresh(), many = (n: number) => strToU8(JSON.stringify(Array.from({ length: n }, (_, i) => ({ uuid: `c${i}`, name: `Chat ${i}`, created_at: "2026-02-01T10:00:00Z", chat_messages: [{ uuid: `m${i}`, sender: "human", created_at: "2026-02-01T10:00:00Z", text: `Question ${i}` }] })))), file = many(120);
+  const shown = () => s.get("SELECT COUNT(*) n FROM entries e LEFT JOIN threads t ON t.id = e.thread_id WHERE e.private = 0 AND t.mine = 1")!.n;
+  // The program is closed in the middle: nothing of this import ever runs again.
+  await new Promise<void>((stopped) => { void takeSlowly(s, "conversations.json", file, 1, (p) => { if (p.done === 100) { stopped(); throw new Error("closed"); } }).catch(() => {}); });
+  assert.equal(shown(), 100);
+  assert.deepEqual(lastImports(s), [], "while it may still be going on it can't be taken out");
+  assert.deepEqual(halfImports(s).map((i) => i.n), [100]);
+  assert.deepEqual(halfImports(s), []);
+  assert.equal((await takeSlowly(s, "conversations.json", file, 1)).kept, 20);
+  assert.deepEqual(lastImports(s).map((i) => i.n), [20, 100]);
+  for (const i of lastImports(s)) takeOut(s, i);
+  assert.equal(shown(), 0);
+  assert.equal((await takeSlowly(s, "conversations.json", file, 1)).back, 120);
+  assert.equal(shown(), 120);
+  // One that ran through is there once.
+  const whole = fresh();
+  await takeSlowly(whole, "conversations.json", file, 1);
+  assert.deepEqual(lastImports(whole).map((i) => i.n), [120]);
+  assert.equal("half" in imports(whole)[0], false);
 });

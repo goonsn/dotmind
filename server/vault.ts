@@ -43,7 +43,8 @@ interface Seen { gone: boolean; blind: string[]; missing: string[]; next: number
 const seen = new WeakMap<Store, Map<string, Seen>>();
 const WINDOWS = process.platform === "win32";
 /** Windows doesn't tell big letters from small ones in a path. */
-export const samePath = (a: string, b: string) => (WINDOWS ? a.toLowerCase() === b.toLowerCase() : a === b);
+const plain = (p: string) => (WINDOWS ? p.toLowerCase() : p).replace(/[\\/]+$/, "");
+export const samePath = (a: string, b: string) => plain(a) === plain(b);
 const keyOf = (p: string) => (WINDOWS ? p.toLowerCase() : p);
 
 export const followed = (store: Store): FollowedFolder[] => JSON.parse(store.setting("follow", "[]"));
@@ -97,7 +98,10 @@ function takeNote(store: Store, f: FollowedFolder, path: string, known: Known, f
       if (id && !known.list.some((k) => k.id === id)) known.list = null;
       folderId = id;
     }
-    if (note.body) pieces(`${note.title}\n\n${note.body}`, note.title).forEach((text, i) => {
+    const all = note.body ? pieces(`${note.title}\n\n${note.body}`, note.title) : [];
+    // A very long note that got shorter leaves its last pieces without anything to say.
+    if (all.length) for (const e of there) if (Number(e.s.slice(path.length + 1)) > all.length) store.setAside(e.id);
+    all.forEach((text, i) => {
       const r = store.add({
         source: "folder", sourceId: i ? `${path}#${i + 1}` : path, kind: "file", speaker: f.whose, author: f.whose === "me" ? "You" : f.whose === "ai" ? "Assistant" : "Someone else",
         ts: note.ts, text, folderId, ...(note.tags.length && { tags: [...new Set([...guessTags(text), ...note.tags])] }),

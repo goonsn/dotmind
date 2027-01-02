@@ -1,15 +1,17 @@
 /** Finds what two of your subjects have in common. The person's own AI does the finding, and only when it is asked to. Words that entries share decide nothing: they only help to pick what it reads. */
-import type { Answered, Entry, Linked, LinkSide, NextJob, Nexts, NextStep, Question } from "../shared/types.ts";
+import type { Answered, Entry, Linked, LinkSide, NextAt, NextJob, Nexts, NextStep, Question } from "../shared/types.ts";
 import type { Store } from "./store.ts";
+import { type SwingChange, applySwing, seekSwings } from "./swings.ts";
 import { stem, words } from "./words.ts";
 import { type Lang, inLanguage, isLang, tr } from "../shared/lang.ts";
+import { dayText } from "../shared/when.ts";
 
 /** One subject: a project, one unsorted conversation, or anything you typed. `look` holds other words to search for. */
 export interface Side { name: string; folderId?: number | null; threadId?: number; look?: string[] }
 /** A connection that was asked for or explained. Entries are only ever kept by number, so what goes private or is erased goes from here too. */
 export interface Kept { key: string; a: Side; b: Side; mine: boolean; at: number; ask?: string; told?: { say: string; real: boolean; a: number[]; b: number[]; by: string; at: number }; next: Question[] }
 /** `no`: what an AI compared for nothing, and how many entries there were then. */
-interface Saved { kept: Kept[]; hidden: string[]; seen: string[]; no: { key: string; n: number }[] }
+export interface Saved { kept: Kept[]; hidden: string[]; seen: string[]; no: { key: string; n: number }[] }
 
 /** A word in more entries than this says nothing about what two of them share. */
 const COMMON = 60, SHOWN = 8, SENT = 36;
@@ -274,9 +276,53 @@ function save(store: Store, change: (s: Saved) => void) {
   s.kept = s.kept.slice(-40); s.hidden = s.hidden.slice(-300); s.seen = s.seen.slice(-300); s.no = s.no.slice(-300);
   store.setSetting("next", JSON.stringify(s));
 }
+/** All of it, on its way to another device. */
+export const keptNext = (store: Store): Saved | null => { const s = saved(store); return s.kept.length || s.hidden.length || s.seen.length || s.no.length ? s : null; };
+type To = (table: "folders" | "threads" | "entries", id: number) => number | null;
+/** A key with other numbers in it. Words come after the numbers and can hold anything, so those are left alone. */
+function movedKey(key: string, to: To): string | null {
+  const m = String(key).match(/^([ft])(\d+)\|(?:([ft])(\d+)$)?/), one = (t: string, id: string) => { const now = to(t === "f" ? "folders" : "threads", +id); return now ? `${t}${now}` : null; };
+  if (!m) return String(key);
+  const a = one(m[1], m[2]), b = m[3] ? one(m[3], m[4]) : key.slice(m[0].length);
+  return a && b && a !== b ? [a, b].sort().join("|") : null;
+}
+/** The same with other numbers for the projects, chats and entries. What an AI made of an entry goes when that entry has none. */
+export function movedNext(s: Saved, to: To): Saved {
+  const keys = (l?: string[]) => (l ?? []).flatMap((k) => movedKey(k, to) ?? []);
+  const side = ({ folderId, threadId, ...s }: Side): Side => { const f = folderId && to("folders", folderId), t = threadId && to("threads", threadId); return { ...s, ...(f && { folderId: f }), ...(t && { threadId: t }) }; };
+  return {
+    kept: (s.kept ?? []).flatMap(({ told, ...k }) => {
+      if (!k.a || !k.b) return [];
+      const key = movedKey(k.key, to), on = [told?.a, told?.b].map((l) => (l ?? []).map((id) => to("entries", id))), whole = told && on.flat().every((id) => id);
+      return key ? [{ ...k, key, a: side(k.a), b: side(k.b), next: whole ? k.next ?? [] : [], ...(whole && { told: { ...told, a: on[0] as number[], b: on[1] as number[] } }) }] : [];
+    }),
+    hidden: keys(s.hidden), seen: keys(s.seen), no: (s.no ?? []).flatMap((o) => { const key = movedKey(o.key, to); return key ? [{ key, n: o.n }] : []; }),
+  };
+}
+/** Puts them beside the connections that are here. Of one that is on both, the newer explanation counts. */
+export function takeNext(store: Store, more: Saved, is: (id: number) => number | null) {
+  // Words that were erased here must not come back in what an AI said about them.
+  const m = movedNext(more, (t, id) => { const now = is(id); return now && (t !== "entries" || store.get("SELECT 1 FROM entries WHERE id = ? AND text <> ''", now)) ? now : null; });
+  const side = (s: Side): Side => ({ ...s, name: line(String(s.name ?? ""), 80) });
+  save(store, (s) => {
+    for (const k of m.kept) {
+      const told = k.told && { ...k.told, say: line(String(k.told.say), 600), by: line(String(k.told.by), 40), at: Number(k.told.at) || 0 }, at = Number(k.at) || 0;
+      const next = k.next.map(({ q, found }) => ({ q: line(String(q), 160), ...(found && { found: { text: String(found.text).slice(0, 2500), by: line(String(found.by), 40), at: Number(found.at) || 0, sources: pages(found.sources) } }) }));
+      const was = s.kept.find((o) => o.key === k.key);
+      if (was) { was.mine ||= !!k.mine; if (told && told.at > (was.told?.at ?? 0)) Object.assign(was, { told, next }); continue; }
+      const later = s.kept.findIndex((o) => o.at > at);
+      s.kept.splice(later < 0 ? s.kept.length : later, 0, { key: k.key, a: side(k.a), b: side(k.b), mine: !!k.mine, at, ...(k.ask && { ask: line(String(k.ask), 300) }), ...(told && { told }), next });
+    }
+    const here = new Set(s.kept.map((k) => k.key)), both = (p: string[], q: string[]) => [...new Set([...p, ...q])];
+    s.hidden = both(m.hidden, s.hidden).filter((k) => !here.has(k));
+    s.seen = both(m.seen, s.seen);
+    s.no = [...m.no.filter((o) => !s.no.some((x) => x.key === o.key)), ...s.no];
+  });
+}
 /** Every change here is one of these, so another device can do it again. */
-export type Change = { do: "put"; link: Kept } | { do: "found"; key: string; q: string; found: Answered } | { do: "hide" | "saw"; key: string } | { do: "no"; key: string; n: number };
+export type Change = { do: "put"; link: Kept } | { do: "found"; key: string; q: string; found: Answered } | { do: "hide" | "saw"; key: string } | { do: "no"; key: string; n: number } | { do: "swing"; swing: SwingChange };
 export function apply(store: Store, c: Change) {
+  if (c.do === "swing") { applySwing(store, c.swing); return; }
   save(store, (s) => {
     const not = (list: string[], key: string) => list.filter((k) => k !== key);
     if (c.do === "put" && c.link?.key) { s.kept = [...s.kept.filter((k) => k.key !== c.link.key), c.link]; s.hidden = not(s.hidden, c.link.key); }
@@ -367,7 +413,7 @@ export async function explain(store: Store, k: Partial<Kept> & Pick<Kept, "a" | 
     const first = new Set([...hits, ...tied].slice(0, SENT)); return [...first, ...spread(x, store, on, SENT - first.size, first)].map((i) => x.ids[i]);
   };
   const A = pick(all.a, top.map((t) => t.i), guess?.a), B = pick(all.b, top.map((t) => t.j), guess?.b);
-  const rows = (ids: number[]) => store.entries(ids).sort((p, q) => p.ts - q.ts).map((e) => `${e.id} (${new Date(e.ts).toISOString().slice(0, 10)}, ${e.speaker === "me" ? "the person" : "an assistant or someone else"}): ${part(e.text, guess ? [...guess.a, ...guess.b] : by, 480)}`).join("\n");
+  const rows = (ids: number[]) => store.entries(ids).sort((p, q) => p.ts - q.ts).map((e) => `${e.id} (${dayText(e.ts)}, ${e.speaker === "me" ? "the person" : "an assistant or someone else"}): ${part(e.text, guess ? [...guess.a, ...guess.b] : by, 480)}`).join("\n");
   const { ask } = k;
   if (!A.length || !B.length) throw new Error(tr("Those notes are gone. Look for the connection again."));
   const got = await mind.think({
@@ -422,6 +468,8 @@ export async function search(store: Store, mind: Mind, change: (c: Change) => vo
 }
 
 /** Lets an AI look a question up on the web. It gets the question and the names of the subjects, and none of the entries. */
+/** Pages that can be opened from the window, which only real addresses may be. */
+const pages = (list: unknown): Answered["sources"] => (Array.isArray(list) ? list : []).flatMap((s: any) => { const url = String(s?.url ?? ""); return /^https:\/\/[^\s"'<>]+$/.test(url) ? [{ title: line(String(s.title || new URL(url).hostname), 140), url: url.slice(0, 600) }] : []; }).slice(0, 5);
 export async function research(store: Store, key: string, q: string, mind: Mind): Promise<Answered> {
   const k = saved(store).kept.find((o) => o.key === key), at = k?.next.findIndex((n) => n.q === q) ?? -1;
   if (!k || at < 0) throw new Error(tr("That question is gone. Explain the connection again."));
@@ -434,7 +482,7 @@ export async function research(store: Store, key: string, q: string, mind: Mind)
   });
   const answer = String(got.answer ?? "").trim().slice(0, 2500);
   if (!answer) throw new Error(tr("{0} found nothing. Try again.", mind.name));
-  const found: Answered = { text: answer, by: mind.name, at: Date.now(), sources: (got.sources ?? []).flatMap((s: any) => { const url = String(s?.url ?? ""); return /^https:\/\/[^\s"'<>]+$/.test(url) ? [{ title: line(String(s.title || new URL(url).hostname), 140), url: url.slice(0, 600) }] : []; }).slice(0, 5) };
+  const found: Answered = { text: answer, by: mind.name, at: Date.now(), sources: pages(got.sources) };
   store.logRequest(mind.name, "research", q, 0);
   return found;
 }
@@ -442,9 +490,10 @@ export async function research(store: Store, key: string, q: string, mind: Mind)
 /** What the window can ask an AI for. A phone sends the two subjects along, because its suggestions may not be this computer's. */
 export type Ask = NextJob & { ask?: string; pair?: Pick<Kept, "a" | "b">; engine?: string; model?: string; /** The language of the device that asks. */ lang?: Lang };
 /** Does one job from start to end and gives back the connection it was about. `found` hears of it as soon as that is known. */
-export async function think(store: Store, a: Ask, by: Mind, change: (c: Change) => void, found: (key: string) => void, on: (at: { reads: number; steps: NextStep[] }) => void = () => {}): Promise<string> {
+export async function think(store: Store, a: Ask, by: Mind, change: (c: Change) => void, found: (key: string) => void, on: (at: NextAt) => void = () => {}): Promise<string> {
   const say = inLanguage(isLang(a.lang) ? a.lang : undefined), mind: Mind = say ? { ...by, think: (q) => by.think({ ...q, system: q.system + say }) } : by;
   if (a.doing === "search") return search(store, mind, change, on);
+  if (a.doing === "swings") return seekSwings(store, mind, (swing) => change({ do: "swing", swing }), on);
   let key = String(a.key ?? "");
   if (a.doing === "research") { change({ do: "found", key, q: String(a.q), found: await research(store, key, String(a.q), mind) }); return key; }
   if (a.doing === "ask") {

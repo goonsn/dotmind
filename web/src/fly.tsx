@@ -59,7 +59,7 @@ export function Cockpit({ hear, scene }: { hear: React.RefObject<((a: Air) => vo
   useEffect(() => {
     const main = root.current!.closest<HTMLElement>(".main")!, canvas = main.querySelector("canvas")!;
     const catchPointer = () => { try { void Promise.resolve(canvas.requestPointerLock()).catch(() => {}); } catch { /* a click catches it later */ } };
-    let was = false;
+    let was = false, over = false;
     const full = () => { if (document.fullscreenElement) was = true; else if (was) set({ flying: false }); };
     const lock = () => { const on = document.pointerLockElement === canvas; setHeld(on); if (!on) scene()?.letGoKeys(); };
     const key = (e: KeyboardEvent) => {
@@ -73,10 +73,11 @@ export function Cockpit({ hear, scene }: { hear: React.RefObject<((a: Air) => vo
     addEventListener("keydown", key); addEventListener("keyup", key); addEventListener("blur", away);
     // The pointer first: going full screen uses up the click that allows both.
     catchPointer();
-    main.requestFullscreen().then(() => { const k = (navigator as any).keyboard; void k?.lock?.(["Escape"])?.catch?.(() => {}); }).catch(() => {});
+    // Full screen can come after the flight has ended already.
+    main.requestFullscreen().then(() => { if (over) return void document.exitFullscreen().catch(() => {}); const k = (navigator as any).keyboard; void k?.lock?.(["Escape"])?.catch?.(() => {}); }).catch(() => {});
     const t = setTimeout(() => setFresh(false), 11000);
     return () => {
-      clearTimeout(t);
+      over = true; clearTimeout(t);
       document.removeEventListener("fullscreenchange", full); document.removeEventListener("pointerlockchange", lock);
       removeEventListener("keydown", key); removeEventListener("keyup", key); removeEventListener("blur", away);
       (navigator as any).keyboard?.unlock?.();

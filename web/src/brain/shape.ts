@@ -34,6 +34,16 @@ export function noise(x: number, y: number, z: number) {
     mix(mix(grad(P[(AA + 1) & 511], x, y, z - 1), grad(P[(BA + 1) & 511], x - 1, y, z - 1), u), mix(grad(P[(AB + 1) & 511], x, y - 1, z - 1), grad(P[(BB + 1) & 511], x - 1, y - 1, z - 1), u), v), w);
 }
 
+/** How far to turn from `front` so that all of these places look at you, with the least turning. */
+export function bestTurn(at: number[][], front: number) {
+  let best = front, most = -9;
+  for (let k = 0; k < 72; k++) {
+    const turn = (k % 2 ? 1 : -1) * Math.ceil(k / 2) * (Math.PI / 36), y = front + turn, near = Math.min(...at.map(([X, , Z]) => Z * Math.cos(y) - X * Math.sin(y)));
+    if (near - Math.abs(turn) * 0.12 > most + 1e-6) { most = near - Math.abs(turn) * 0.12; best = y; }
+  }
+  return best;
+}
+
 export const Part = { Cortex: 0, Cerebellum: 1 } as const;
 export type Part = (typeof Part)[keyof typeof Part];
 

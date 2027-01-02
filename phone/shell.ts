@@ -26,6 +26,12 @@ interface Droid {
   /** Lets other devices reach this phone while the app is open. */
   listen(id: number): void; unlisten(): void;
   reply(knock: number, status: number, body: string): void; say(heard: number, text: string): void;
+  /** Which services have a key on this phone. No key ever comes back from here. */
+  keys(): string;
+  /** Locks a key away, or forgets it. */
+  keep(id: number, service: string, key: string): void; drop(id: number, service: string): void;
+  /** Asks a service with the key that is kept, or with one that is only being tried. The answer comes in parts to `tell`, under the number in `flow`. */
+  ask(id: number, flow: number, service: string, path: string, body: string, key: string): void; halt(flow: number): void;
   /** Fetches the note about the newest version, or that version itself. Both report to `fresh`. */
   look(): void; renew(size: number, sha512: string): void;
 }
@@ -106,7 +112,7 @@ window.dotmindPhone = {
 
 worker.onmessage = ({ data: m }) => {
   if (m.native) {
-    const [a, b, c, d] = m.args;
+    const [a, b, c, d, e] = m.args;
     try {
       if (m.what === "about") hears(m.native, true, window.Droid.about());
       else if (m.what === "post") window.Droid.post(m.native, a, b, c);
@@ -116,8 +122,13 @@ worker.onmessage = ({ data: m }) => {
       else if (m.what === "part") window.Droid.part(m.native, a, b, c, d);
       else if (m.what === "save") window.Droid.save!(m.native, a);
       else if (m.what === "write") window.Droid.write(m.native, a, b);
+      else if (m.what === "keep") window.Droid.keep(m.native, a, b);
+      else if (m.what === "drop") window.Droid.drop(m.native, a);
+      else if (m.what === "ask") window.Droid.ask(m.native, a, b, c, d, e);
+      else if (m.what === "keys") hears(m.native, true, window.Droid.keys());
       else {
-        if (m.what === "unlisten") window.Droid.unlisten();
+        if (m.what === "halt") window.Droid.halt(a);
+        else if (m.what === "unlisten") window.Droid.unlisten();
         else if (m.what === "reply") window.Droid.reply(a, b, c);
         else window.Droid.say(a, b);
         hears(m.native, true, "");

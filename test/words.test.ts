@@ -33,3 +33,12 @@ test("no sentence in the window is left without tr", () => {
   ].map((m) => `${f}:${i + 1} ${m[1]}`))).filter((s) => !/ (?:Mindspeck|Claude|Codex|Gemini|Antigravity|Ollama|ChatGPT|Obsidian)(?: Code| CLI)?$/.test(s) && !s.startsWith("web/src/rich.tsx") && !/rich\("/.test(s));
   assert.deepEqual(bare, []);
 });
+
+test("nothing is said about none of something, and the record only hears its own word for Unsorted", () => {
+  for (const f of files("web/src")) {
+    const s = readFileSync(join(ROOT, f), "utf8");
+    // `n && n === 1 ? one : many` says many when there are none: the choice needs its own brackets.
+    assert.ok(!/([\w.]+) && \1 === 1 \?/.test(s), f);
+    assert.ok(!/(?:\bfile\(|folder: )[^;\n]{0,80}\?\? tr\("Unsorted"\)/.test(s), f);
+  }
+});

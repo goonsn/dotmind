@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { passes, weekStart } from "../../shared/table.ts";
+import { passes, weekEnd, weekStart } from "../../shared/table.ts";
 import { count, day, filterBy, useApp } from "./store.ts";
 import { onPast, scrub } from "./past.ts";
 import { Tip, useSize } from "./ui.tsx";
+import { chosen, moved } from "./weeks.ts";
 import { place as locale, tr } from "../../shared/lang.ts";
 
 const WEEK = 7 * 86400000;
@@ -39,12 +40,13 @@ export function PeriodStrip() {
   const bar = Math.max(1, Math.floor(step) - 1);
   const p = filter.period;
   const sel: [number, number] | null = drag ? [Math.min(...drag), Math.max(...drag)]
-    : p ? [Math.max(0, weeks.findIndex((x) => x.t + WEEK > p.from)), Math.max(0, weeks.findLastIndex((x) => x.t <= p.to))] : null;
+    : p ? chosen(weeks.map((x) => x.t), p) : null;
   const span = weeks.length * WEEK;
   place.current = (t) => Math.max(0, Math.min(w - 1, ((t - weeks[0].t) / span) * w));
   const seek = (e: React.PointerEvent) => scrub(weeks[0].t + ((e.clientX - box.current!.getBoundingClientRect().left) / w) * span);
   const index = (e: React.PointerEvent) => Math.max(0, Math.min(weeks.length - 1, Math.floor((e.clientX - box.current!.getBoundingClientRect().left) / step)));
-  const label = (a: number, b: number) => tr("{0} to {1}", day(weeks[a].t, false), day(weeks[b].t + WEEK - 1));
+  const label = (a: number, b: number) => tr("{0} to {1}", day(weeks[a].t, false), day(weekEnd(weeks[b].t)));
+  const choose = (a: number, b: number) => filterBy({ ...filter, period: { from: weeks[a].t, to: weekEnd(weeks[b].t), label: label(a, b) } });
   const finish = () => {
     const d = live.current;
     live.current = null;
@@ -52,7 +54,7 @@ export function PeriodStrip() {
     if (!d) return;
     const [a, b] = [Math.min(...d), Math.max(...d)];
     if (a === b && sel && p) { filterBy({ ...filter, period: undefined }); return; }
-    filterBy({ ...filter, period: { from: weeks[a].t, to: weeks[b].t + WEEK - 1, label: label(a, b) } });
+    choose(a, b);
   };
   let lastX = -99;
   const months = weeks.flatMap((x, i) => {
@@ -73,22 +75,20 @@ export function PeriodStrip() {
           if (!past && sel && (e.shiftKey ? /^Arrow(?:Left|Right)$/.test(e.key) : false)) {
             e.preventDefault();
             const b = Math.max(sel[0], Math.min(weeks.length - 1, sel[1] + (e.key === "ArrowRight" ? 1 : -1)));
-            filterBy({ ...filter, period: { from: weeks[sel[0]].t, to: weeks[b].t + WEEK - 1, label: label(sel[0], b) } });
+            choose(sel[0], b);
             return;
           }
           if (!past && (e.key === "Home" || e.key === "End")) {
             e.preventDefault();
             const n = sel ? sel[1] - sel[0] : 3, a = e.key === "Home" ? 0 : Math.max(0, weeks.length - 1 - n), b = Math.min(weeks.length - 1, a + n);
-            filterBy({ ...filter, period: { from: weeks[a].t, to: weeks[b].t + WEEK - 1, label: label(a, b) } });
+            choose(a, b);
             return;
           }
           const move = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
           if (!move) return;
           e.preventDefault();
           if (past) { scrub(past.t + move * WEEK); return; }
-          const a = Math.max(0, Math.min(weeks.length - 4, (sel?.[0] ?? weeks.length - 5) + move));
-          const b = a + (sel ? sel[1] - sel[0] : 3);
-          if (b < weeks.length) filterBy({ ...filter, period: { from: weeks[a].t, to: weeks[b].t + WEEK - 1, label: label(a, b) } });
+          choose(...moved(weeks.length, sel, move));
         }}
         onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); if (past) { seek(e); return; } const i = index(e); live.current = [i, i]; setDrag([i, i]); }}
         onPointerMove={(e) => { if (past) { if (e.buttons & 1) seek(e); return; } const i = index(e); setTip({ i, x: e.clientX, y: e.clientY }); if (live.current) { live.current = [live.current[0], i]; setDrag([...live.current]); } }}
@@ -97,7 +97,7 @@ export function PeriodStrip() {
         {sel && <rect x={sel[0] * step} y={0} width={(sel[1] - sel[0] + 1) * step} height={H} className="brush" />}
         {weeks.map((x, i) => {
           const h = (n: number) => (n ? Math.max(2, Math.round((n / max) * (H - 2))) : 0);
-          const inside = past ? x.t <= past.t : !sel || (i >= sel[0] && i <= sel[1]);
+          const inside = past ? x.t <= past.t : sel ? i >= sel[0] && i <= sel[1] : !p;
           return (
             <g key={x.t} transform={`translate(${Math.round(i * step)} 0)`}>
               {!x.n && <rect y={H - 1} width={bar} height={1} className="none" />}

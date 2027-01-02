@@ -1,5 +1,6 @@
 /** The line from a device to the one with the main copy. */
 import { type Keys, PORT, half, hex, keysOf, lock, meet, promise, random, unhex, unlock } from "../shared/channel.ts";
+import type { Service } from "../shared/keyed.ts";
 import { tr } from "../shared/lang.ts";
 
 type Bytes = Uint8Array<ArrayBuffer>;
@@ -12,6 +13,8 @@ export interface Wire {
 }
 export interface Pc { id: string; name: string; secret: string; host: string; port: number; phone: string }
 export interface About { name: string; engine: string; claudeModel: string; claude: { in: boolean; plan: string; known: boolean }; found: { claude: boolean; gemini?: boolean; ollama: string[] };
+  /** Services that answer there with a key. The key itself never leaves that computer. */
+  keys?: { service: Service; model: string }[];
   /** Missing when the computer still runs an older version. */
   gemini?: { in: boolean } }
 export interface Spot { id: string; name: string; host: string; port: number }

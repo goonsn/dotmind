@@ -23,6 +23,9 @@ test("a conversation is saved as one chat", () => {
   save(s, { asked: "And in the rain?", answer: "Still a bowline.", chat });
   assert.equal(s.count({}), 4);
   assert.equal(s.count({ speaker: "me" }), 2);
+  // The same short message again, with another answer, is a message of its own.
+  save(s, { asked: "And in the rain?", answer: "Then a double one.", chat });
+  assert.equal(s.count({}), 6);
   assert.notEqual(chatOf(save(s, { asked: "Something else", answer: "Yes.", chat: "c999" })), chat);
   assert.ok(s.verify().ok);
 });

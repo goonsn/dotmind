@@ -7,8 +7,9 @@ import { HOME, PIPE, call, running } from "../server/pipe.ts";
 import { diary, trace } from "./log.ts";
 import { placeOf, swapIn } from "./mac.ts";
 import { jotter } from "./jot.ts";
-import { type Box, inside, knownSize, least, textSize } from "./place.ts";
+import { type Box, inside, knownSize, least, textSize, saveIn } from "./place.ts";
 import { relayTo } from "./relay.ts";
+import { sealed } from "./seal.ts";
 import { unlink } from "./unlink.ts";
 import { wordsOf } from "../server/wordlist.ts";
 import { bring, isPlace, latest, newer, plain, same, sweep, type Latest, type UpdateState } from "./update.ts";
@@ -42,7 +43,7 @@ function keepPlace() {
 /** The language the window is in. The record knows it, and this keeps it for what is said before the record is open. */
 function talkIn(l: unknown) { if (isLang(l) && l !== lang) speak(l, wordsOf(join(import.meta.dirname, "..", "web", "dist", "words"), l)); }
 talkIn(last.lang);
-const { handle: relay, bringing } = relayTo(PIPE, colors, { spoke: (l) => { if (!isLang(l) || l === lang) return; talkIn(l); last.lang = l; keepPlace(); macMenu(); byTheClock(); } });
+const { handle: relay, bringing } = relayTo(PIPE, colors, { spoke: (l) => { if (!isLang(l) || l === lang) return; talkIn(l); last.lang = l; keepPlace(); macMenu(); byTheClock(); jot.anew(); } });
 
 /** The record lives in its own process, so a long import never freezes the window. */
 let starting: Promise<void> | null = null, ends: number[] = [];
@@ -55,6 +56,7 @@ async function keepTrying(): Promise<void> {
     if (ends.length) await nap(500 * 2 ** ends.length);
     let over = false, waits = true;
     const child = utilityProcess.fork(join(import.meta.dirname, "server.js"), [], { serviceName: "Mindspeck record", stdio: "ignore", env: { ...process.env, DOTMIND_HOME: HOME, DOTMIND_APP: process.execPath } });
+    child.on("message", (m) => { const to = sealed(m); if (to) child.postMessage(to); });
     child.on("exit", () => { over = true; ends.push(Date.now()); if (!waits && !quitting) void startRecord(); });
     // A large record takes a while. As long as the process lives, nothing is wrong.
     for (let i = 0; i < 100 && !over; i++) { if (await running()) break; await nap(100); }
@@ -355,7 +357,7 @@ else {
     // The window only ever saves a video, a picture or all your notes, and you choose where.
     session.defaultSession.on("will-download", (_e, item) => {
       const name = item.getFilename(), notes = name.endsWith(".mindspeck"), png = name.endsWith(".png");
-      item.setSaveDialogOptions({ title: notes ? tr("Save all your notes") : png ? tr("Save your picture") : tr("Save your video"), defaultPath: join(app.getPath(notes ? "downloads" : png ? "pictures" : "videos"), name), ...(png && { filters: [{ name: tr("Picture"), extensions: ["png"] }] }), ...(notes && { filters: [{ name: "Mindspeck", extensions: ["mindspeck"] }] }) });
+      item.setSaveDialogOptions({ title: notes ? tr("Save all your notes") : png ? tr("Save your picture") : tr("Save your video"), defaultPath: join(saveIn(notes ? "downloads" : png ? "pictures" : "videos", (n) => app.getPath(n)), name), ...(png && { filters: [{ name: tr("Picture"), extensions: ["png"] }] }), ...(notes && { filters: [{ name: "Mindspeck", extensions: ["mindspeck"] }] }) });
       // From its folder it is one drag to wherever it should go.
       if (notes) item.once("done", (_d, how) => { if (how === "completed") shell.showItemInFolder(item.getSavePath()); });
     });

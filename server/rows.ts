@@ -3,8 +3,11 @@ import { createHash } from "node:crypto";
 import { guessSpaces, type SpaceMap } from "../shared/spaces.ts";
 import type { NoteLine } from "../shared/types.ts";
 import { isLocal, rename } from "../shared/ids.ts";
+import { type KeptEnds, keptEnds, takeEnds } from "./ends.ts";
 import { type Import, alsoImports } from "./importers.ts";
-import type { Store } from "./store.ts";
+import { type Saved, keptNext, movedNext, takeNext } from "./next.ts";
+import { type Store, start } from "./store.ts";
+import { type KeptSwing, keptSwings, renumbered, takeSwings } from "./swings.ts";
 
 type Row = Record<string, any>;
 type Pairs = [number, number][];
@@ -16,6 +19,12 @@ export interface Batch {
   groups?: Record<string, string>;
   spaces?: SpaceMap;
   imports?: Import[];
+  /** Changes of mind, and which side counts. */
+  swings?: KeptSwing[];
+  /** Loose ends that were put off or are none. */
+  ends?: KeptEnds;
+  /** Connections between projects, and what was said about them. */
+  next?: Saved;
 }
 /** A file that was opened by hand may be anybody's, so it never takes anything away here. Counts what it would have. */
 export interface ByHand { erased: number; both: number }
@@ -77,6 +86,11 @@ export function* everything(store: Store): Generator<Batch> {
   for (let i = 0; i < notes.length; i += 100) yield { notes: notes.slice(i, i + 100) };
   const rules = store.rules().map((r) => ({ kind: r.kind, value: r.value }));
   if (rules.length) yield { rules };
+  const swings = keptSwings(store);
+  if (swings.length) yield { swings };
+  const ends = keptEnds(store), next = keptNext(store);
+  if (ends) yield { ends };
+  if (next) yield { next };
 }
 
 /** Gives rows new numbers, and everything that points at them. The maps are per table. */
@@ -100,8 +114,12 @@ export function renumber(store: Store, maps: Record<string, Map<number, number>>
     for (const r of store.all("SELECT id, value FROM rules WHERE kind = 'folder'")) store.run("UPDATE rules SET value = ? WHERE id = ?", String(to("folders", +r.value)), r.id);
     try { const g = JSON.parse(store.setting("groups", "")); store.setSetting("groups", JSON.stringify(Object.fromEntries(Object.entries(g).map(([k, v]) => [/^\d+$/.test(k) ? to("folders", +k) : k, v])))); } catch { /* none were made */ }
     try { const h = JSON.parse(store.setting("homes", "")); store.setSetting("homes", JSON.stringify(Object.fromEntries(Object.entries(h).map(([k, v]) => [to("folders", +k), v])))); } catch { /* not dealt yet */ }
+    try { const s = JSON.parse(store.setting("spaces", "")); store.setSetting("spaces", JSON.stringify(Object.fromEntries(Object.entries(s).map(([k, l]) => [k, Array.isArray(l) ? l.map((id) => to("folders", id)) : l])))); } catch { /* none were made */ }
+    try { const o = JSON.parse(store.setting("organised", "")); store.setSetting("organised", JSON.stringify(Object.fromEntries(Object.entries(o).map(([k, v]) => [to("folders", +k), to("entries", v)])))); } catch { /* never done */ }
+    try { store.setSetting("next", JSON.stringify(movedNext(JSON.parse(store.setting("next", "")), to))); } catch { /* none were found */ }
     const end = (k: string) => k.replace(/^([en])(\d+)/, (_, t, n) => `${t}${to(t === "e" ? "entries" : "notes", +n)}`);
     try { const e = JSON.parse(store.setting("ends", "")); store.setSetting("ends", JSON.stringify({ later: Object.fromEntries(Object.entries(e.later).map(([k, v]) => [end(k), v])), no: e.no.map(end) })); } catch { /* nothing was put off */ }
+    try { store.setSetting("swings", renumbered(store.setting("swings", ""), (id) => to("entries", id))); } catch { /* none were found */ }
     const index = () => {
       for (const [a, b] of maps.entries) {
         store.run("DELETE FROM entries_fts WHERE rowid = ?", a);
@@ -163,6 +181,9 @@ export function takeRows(store: Store, b: Batch, from: string, map = new Map<num
       if (value && !store.rules().some((x) => x.kind === r.kind && x.value === value)) store.addRule(r.kind, value);
     }
     if (b.imports) alsoImports(store, b.imports);
+    if (Array.isArray(b.swings)) takeSwings(store, b.swings, is);
+    if (b.ends) takeEnds(store, b.ends, is);
+    if (b.next) takeNext(store, b.next, is);
     if (b.groups) {
       let own: Record<string, string> = {};
       try { own = JSON.parse(store.setting("groups", "{}")); } catch { /* start afresh */ }
@@ -172,7 +193,8 @@ export function takeRows(store: Store, b: Batch, from: string, map = new Map<num
     if (b.spaces) {
       let own: SpaceMap;
       try { own = JSON.parse(store.setting("spaces", "")); } catch { own = guessSpaces(store.folders()); }
-      for (const [k, list] of Object.entries(b.spaces)) if (Array.isArray(list)) own[k] = [...new Set([...(own[k] ?? []), ...list.flatMap((id) => is(id) ?? [])])];
+      // Older versions left their own numbers here, which would be other projects.
+      for (const [k, list] of Object.entries(b.spaces)) if (Array.isArray(list)) own[k] = [...new Set([...(own[k] ?? []), ...list.flatMap((id) => (isLocal(id) ? is(id) : null) ?? [])])];
       store.setSetting("spaces", JSON.stringify(own));
     }
     for (const id of b.gone ?? []) if (!isLocal(id) && !store.get("SELECT 1 FROM entries WHERE thread_id = ? LIMIT 1", id)) store.run("DELETE FROM threads WHERE id = ?", id);
@@ -253,7 +275,7 @@ export function takeRows(store: Store, b: Batch, from: string, map = new Map<num
     if (n.gone) return;
     // Removed here after it had said this, so it stays removed. A file you open yourself may bring it back.
     if (!hand) for (const x of store.all("SELECT id FROM notes WHERE gone = 1 AND created = ?", n.created)) if (store.all("SELECT lines FROM note_versions WHERE note_id = ?", x.id).some((v) => flat(v.lines) === flat(n.lines))) { map.set(n.id, x.id); return; }
-    const past = (n.past ?? []).map((p: Row) => ({ ...p, lines: rename(p.lines, (id) => map.get(id)) })) as Row[], text = flat(n.lines), other = `${n.title.slice(0, 90)} (${from})`, low = (t: string) => t.toLowerCase();
+    const past = (n.past ?? []).map((p: Row) => ({ ...p, lines: rename(p.lines, (id) => map.get(id)) })) as Row[], text = flat(n.lines), other = `${start(n.title, 90)} (${from})`, low = (t: string) => t.toLowerCase();
     const there = store.all("SELECT * FROM notes WHERE gone = 0 AND (created = ? OR lower(title) IN (lower(?), lower(?)))", n.created, n.title, other), titled = there.filter((x) => low(x.title) === low(n.title));
     // The same note, carried over before: the newer one is kept, and what it said earlier stays in its history.
     for (const x of there.sort((p, q) => +(low(q.title) === low(n.title)) - +(low(p.title) === low(n.title)))) {
